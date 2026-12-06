@@ -1,0 +1,321 @@
+"""
+Chemistry output panel (Phase 3 spec item 4; restructured post-Phase-5):
+shows Phase 2's UMF table for whatever's currently in the recipe editor,
+with Si:Al ratio / COE / cone estimate / Stull chart / durability
+triangle / boron chart and the estimate warnings pulled out into a
+second, nested row of tabs ("Summary", "Boron Chart", "Warnings") above
+it. They used to sit inline on the same page as the UMF table, which
+left the UMF table -- the most information-dense part -- competing for
+space with two big text blocks below it. Splitting them out gives the
+UMF table the room, while Summary/Boron Chart/Warnings are still one
+click away, not lost. The Summary tab plots the Stull chart and
+durability triangle as actual charts (ui/stull_chart_widget.py, ui/
+durability_triangle_widget.py); the Boron Chart tab plots the current
+recipe's B2O3 UMF against Katz/Ceramic Materials Workshop's target line
+(ui/boron_chart_widget.py) -- each chart keeps its numeric summary as a
+caption underneath.
+
+Every number here is exactly what core.chemistry produces -- this
+module does not add its own chemistry logic, only display formatting
+(via ui/chemistry_formatting.py), plotting, and layout.
+
+Also takes an optional `conn` (added alongside clay body tracking):
+the Summary tab's "Compare to clay body" picker needs to query the
+clay_bodies table directly (core.chemistry.compatibility does the
+actual crazing/shivering comparison, this panel only wires it to a
+combo box + a color-coded label). `conn=None` still works -- the picker
+just stays empty -- so existing callers/tests that construct a
+ChemistryPanel without a database aren't required to change.
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QWidget,
+    QVBoxLayout,
+    QLabel,
+    QComboBox,
+    QTableWidget,
+    QTableWidgetItem,
+    QTextEdit,
+    QFormLayout,
+    QTabWidget,
+)
+
+from core.models import Material, list_clay_bodies
+from core.chemistry import (
+    compute_umf,
+    estimate_coe,
+    recommend_cone,
+    stull_chart_position,
+    durability_triangle_position,
+    boron_chart_position,
+    check_glaze_body_compatibility,
+)
+from ui.chemistry_formatting import (
+    NO_MATERIALS_MESSAGE,
+    UMF_UNDEFINED_MESSAGE,
+    format_umf_rows,
+    format_si_al_ratio,
+    format_coe_summary,
+    format_cone_summary,
+    format_stull_summary,
+    format_triangle_summary,
+    format_boron_summary,
+    format_compatibility_summary,
+    collect_all_warnings,
+)
+from ui.stull_chart_widget import (
+    StullChartWidget,
+    REGION_COLORS,
+    REGION_LABELS,
+    REGION_ORDER,
+)
+from ui.durability_triangle_widget import DurabilityTriangleWidget
+from ui.boron_chart_widget import BoronChartWidget
+
+NO_WARNINGS_MESSAGE = "No warnings for this recipe."
+
+
+class ChemistryPanel(QWidget):
+    def __init__(self, conn=None, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._conn = conn
+        self._current_coe = None  # COEResult, set in update_from_items -- needed to recompute compatibility on demand
+        self._current_compat = None  # CompatibilityResult, kept in sync by _update_compatibility()
+
+        self.placeholder_label = QLabel(NO_MATERIALS_MESSAGE, self)
+        self.placeholder_label.setStyleSheet("color: #666; font-style: italic;")
+
+        # -- second row of tabs: Summary | Warnings --------------------------------
+        self.detail_tabs = QTabWidget(self)
+
+        summary_tab = QWidget(self)
+        self.si_al_label = QLabel(self)
+        self.coe_label = QLabel(self)
+        self.cone_label = QLabel(self)
+        self.cone_label.setWordWrap(True)
+        self.clay_body_combo = QComboBox(self)
+        self.clay_body_combo.currentIndexChanged.connect(self._on_clay_body_changed)
+        self.compatibility_label = QLabel(self)
+        self.compatibility_label.setWordWrap(True)
+        summary_form = QFormLayout()
+        summary_form.addRow("Si:Al ratio", self.si_al_label)
+        summary_form.addRow("COE (estimate)", self.coe_label)
+        summary_form.addRow("Cone (estimate)", self.cone_label)
+        summary_form.addRow("Compare to clay body", self.clay_body_combo)
+        summary_form.addRow("Compatibility", self.compatibility_label)
+
+        self.stull_chart = StullChartWidget(self)
+        self.stull_legend = QLabel(self)
+        self.stull_legend.setTextFormat(Qt.TextFormat.RichText)
+        self.stull_legend.setWordWrap(True)
+        self.stull_legend.setText(
+            "&nbsp;&nbsp;".join(
+                f'<span style="color:{REGION_COLORS[key]};">&#9632;</span> {REGION_LABELS[key]}'
+                for key in REGION_ORDER
+            )
+        )
+        self.stull_legend.setStyleSheet("font-size: 11px; color: #444;")
+        self.stull_caption = QLabel(self)
+        self.stull_caption.setWordWrap(True)
+        self.stull_caption.setStyleSheet("color: #666;")
+
+        self.triangle_chart = DurabilityTriangleWidget(self)
+        self.triangle_caption = QLabel(self)
+        self.triangle_caption.setWordWrap(True)
+
+        summary_layout = QVBoxLayout(summary_tab)
+        summary_layout.addLayout(summary_form)
+        summary_layout.addWidget(QLabel("<b>Stull chart</b>", self))
+        summary_layout.addWidget(self.stull_chart)
+        summary_layout.addWidget(self.stull_legend)
+        summary_layout.addWidget(self.stull_caption)
+        summary_layout.addWidget(QLabel("<b>Durability triangle</b>", self))
+        summary_layout.addWidget(self.triangle_chart)
+        summary_layout.addWidget(self.triangle_caption)
+
+        boron_tab = QWidget(self)
+        boron_intro = QLabel(
+            "Rule of thumb (Matthew Katz / Ceramic Materials Workshop): "
+            "roughly 0.1 UMF B2O3 per 50°C below a natural cone 10 melt. "
+            "The background color shades by distance from that target "
+            "line, not CMW's own fired-test-tile data (which this app "
+            "doesn't have) -- an illustration of the same idea, not a "
+            "reproduction. Single-source estimate -- see the Warnings tab "
+            "for the full caveat.",
+            self,
+        )
+        boron_intro.setWordWrap(True)
+        boron_intro.setStyleSheet("color: #666; font-size: 11px;")
+        self.boron_chart = BoronChartWidget(self)
+        self.boron_caption = QLabel(self)
+        self.boron_caption.setWordWrap(True)
+        self.boron_caption.setStyleSheet("color: #666;")
+        boron_layout = QVBoxLayout(boron_tab)
+        boron_layout.addWidget(QLabel("<b>UMF Boron Addition</b>", self))
+        boron_layout.addWidget(boron_intro)
+        boron_layout.addWidget(self.boron_chart)
+        boron_layout.addWidget(self.boron_caption)
+        boron_layout.addStretch(1)
+
+        warnings_tab = QWidget(self)
+        self.warnings_text = QTextEdit(self)
+        self.warnings_text.setReadOnly(True)
+        self.warnings_text.setStyleSheet("color: #8a5a00;")
+        warnings_layout = QVBoxLayout(warnings_tab)
+        warnings_layout.addWidget(self.warnings_text)
+
+        self.detail_tabs.addTab(summary_tab, "Summary")
+        self.detail_tabs.addTab(boron_tab, "Boron Chart")
+        self.detail_tabs.addTab(warnings_tab, "Warnings")
+
+        # -- UMF table -- the main content, now with the room the tabs above used to take
+        self.umf_table = QTableWidget(0, 3, self)
+        self.umf_table.setHorizontalHeaderLabels(["Group", "Oxide", "UMF"])
+        self.umf_table.horizontalHeader().setStretchLastSection(True)
+        self.umf_table.verticalHeader().setVisible(False)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.placeholder_label)
+        layout.addWidget(self.detail_tabs)
+        layout.addWidget(QLabel("<b>UMF (flux-normalized to 1.0)</b>", self))
+        layout.addWidget(self.umf_table, stretch=1)
+
+        self.refresh_clay_bodies()
+        self._set_empty_state(NO_MATERIALS_MESSAGE)
+
+    # -- clay body compatibility -----------------------------------------------
+
+    def refresh_clay_bodies(self) -> None:
+        """Reloads the clay-body picker from the database, keeping the
+        current selection if that body still exists. Called once at
+        construction and again whenever the Clay Bodies tab changes
+        (main_window.py wires that up) -- this panel has no cache of its
+        own, clay bodies are a short, rarely-changing list."""
+        previous_id = self.clay_body_combo.currentData()
+        self.clay_body_combo.blockSignals(True)
+        self.clay_body_combo.clear()
+        self.clay_body_combo.addItem("(none selected)", None)
+        if self._conn is not None:
+            for cb in list_clay_bodies(self._conn):
+                self.clay_body_combo.addItem(f"{cb.name} ({cb.coe:g})" if cb.coe is not None else f"{cb.name} (COE unknown)", cb.id)
+        restore_index = self.clay_body_combo.findData(previous_id)
+        self.clay_body_combo.setCurrentIndex(restore_index if restore_index >= 0 else 0)
+        self.clay_body_combo.blockSignals(False)
+        self._update_compatibility()
+
+    def _on_clay_body_changed(self) -> None:
+        self._update_compatibility()
+
+    def _update_compatibility(self) -> None:
+        body_id = self.clay_body_combo.currentData()
+        body_coe = None
+        if body_id is not None and self._conn is not None:
+            body = next((cb for cb in list_clay_bodies(self._conn) if cb.id == body_id), None)
+            body_coe = body.coe if body else None
+        if self._current_coe is None:
+            self._current_compat = None
+            self.compatibility_label.setText("—")
+            self.compatibility_label.setStyleSheet("color: #666;")
+            return
+        result = check_glaze_body_compatibility(self._current_coe.coe_x10_7_per_c, body_coe)
+        self._current_compat = result
+        self.compatibility_label.setText(format_compatibility_summary(result))
+        if result.risk_zone == "high":
+            self.compatibility_label.setStyleSheet("color: #c62828; font-weight: bold;")
+        elif result.risk_zone == "moderate":
+            self.compatibility_label.setStyleSheet("color: #b35900; font-weight: bold;")
+        elif result.risk_zone == "low":
+            self.compatibility_label.setStyleSheet("color: #2e7d32;")
+        else:
+            self.compatibility_label.setStyleSheet("color: #666;")
+
+    def _set_empty_state(self, message: str) -> None:
+        self.placeholder_label.setText(message)
+        self.placeholder_label.setVisible(True)
+        self.umf_table.setRowCount(0)
+        self.umf_table.setVisible(False)
+        self.detail_tabs.setVisible(False)
+        self.si_al_label.setText("—")
+        self.coe_label.setText("—")
+        self.cone_label.setText("—")
+        self.stull_caption.setText("—")
+        self.triangle_caption.setText("—")
+        self.boron_caption.setText("—")
+        self._current_coe = None
+        self._update_compatibility()
+        self.stull_chart.set_position(None)
+        self.triangle_chart.set_position(None)
+        self.boron_chart.set_position(None)
+        self.warnings_text.setPlainText("")
+
+    def update_from_items(self, items: list[tuple[Material, float]]) -> None:
+        if not items:
+            self._set_empty_state(NO_MATERIALS_MESSAGE)
+            return
+
+        umf = compute_umf(items)
+        if not umf.flux and not umf.r2o3 and not umf.ro2:
+            self._set_empty_state(UMF_UNDEFINED_MESSAGE)
+            self.warnings_text.setPlainText(
+                "\n".join(f"• {w}" for w in umf.warnings) or NO_WARNINGS_MESSAGE
+            )
+            # Still worth showing if there's a warning explaining *why*
+            # UMF came back undefined, even though the Summary tab
+            # itself has nothing but placeholders in this state.
+            self.detail_tabs.setVisible(bool(umf.warnings))
+            return
+
+        self.placeholder_label.setVisible(False)
+        self.umf_table.setVisible(True)
+        self.detail_tabs.setVisible(True)
+
+        rows = format_umf_rows(umf)
+        self.umf_table.setRowCount(len(rows))
+        for i, (group, oxide, value) in enumerate(rows):
+            self.umf_table.setItem(i, 0, QTableWidgetItem(group))
+            self.umf_table.setItem(i, 1, QTableWidgetItem(oxide))
+            self.umf_table.setItem(i, 2, QTableWidgetItem(value))
+        self.umf_table.resizeRowsToContents()
+
+        coe = estimate_coe(umf)
+        cone = recommend_cone(umf)
+        stull = stull_chart_position(umf, target_cone=cone.closest_cone)
+        tri = durability_triangle_position(umf)
+        boron = boron_chart_position(umf, cone)
+
+        self.si_al_label.setText(format_si_al_ratio(umf))
+        self.coe_label.setText(format_coe_summary(coe))
+        self.cone_label.setText(format_cone_summary(cone))
+
+        self._current_coe = coe
+        self._update_compatibility()
+
+        self.stull_chart.set_position(stull)
+        self.stull_caption.setText(format_stull_summary(stull))
+
+        self.triangle_chart.set_position(tri)
+        triangle_text = format_triangle_summary(tri)
+        if tri.risk_zone in ("moderate", "high"):
+            self.triangle_caption.setStyleSheet("color: #c62828; font-weight: bold;")
+        else:
+            self.triangle_caption.setStyleSheet("color: #666;")
+        self.triangle_caption.setText(triangle_text)
+
+        self.boron_chart.set_position(boron)
+        self.boron_caption.setText(format_boron_summary(boron))
+
+        all_warnings = collect_all_warnings(umf, coe, cone, stull, tri, boron, self._current_compat)
+        # Durability oxide flags (lead, barium, etc.) aren't in `warnings`
+        # (they're structured data on tri.oxide_flags) -- surface them
+        # here too since they're exactly the kind of thing that shouldn't
+        # be easy to miss.
+        for flag in tri.oxide_flags:
+            all_warnings.append(f"[{flag.risk_level.upper()}] {flag.oxide}: {flag.note}")
+        self.warnings_text.setPlainText(
+            "\n\n".join(f"• {w}" for w in all_warnings) or NO_WARNINGS_MESSAGE
+        )

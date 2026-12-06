@@ -1,0 +1,70 @@
+"""
+Per-recipe file storage (Phase 5): each recipe gets its own folder,
+co-located with whatever database file is actually in use (derived from
+the connection itself via PRAGMA database_list, not a hardcoded path --
+so tests running against a throwaway database never touch the real
+app's files), for firing-test photo attachments. Deleting a recipe
+deletes this whole folder in one step (see core.models.delete_recipe)
+rather than needing to track down individual photo files scattered
+elsewhere.
+
+Photos are stored on disk and referenced by path only -- never as a
+BLOB in the database, per the Phase 5 brief.
+"""
+
+from __future__ import annotations
+
+import shutil
+import sqlite3
+from pathlib import Path
+
+RECIPE_FILES_SUBDIR = "recipe_files"
+
+
+def _data_dir(conn: sqlite3.Connection) -> Path:
+    row = conn.execute("PRAGMA database_list").fetchone()
+    return Path(row["file"]).resolve().parent
+
+
+def recipe_folder(conn: sqlite3.Connection, recipe_id: int) -> Path:
+    return _data_dir(conn) / RECIPE_FILES_SUBDIR / str(recipe_id)
+
+
+def store_photo(conn: sqlite3.Connection, recipe_id: int, source_path: str | Path) -> str:
+    """Copies `source_path` into this recipe's own folder (creating it
+    if needed), de-duplicating the filename if one already exists there
+    rather than overwriting it, and returns a path RELATIVE to the
+    database's own directory -- portable if the whole data folder is
+    moved or copied together, unlike an absolute path baked in at copy
+    time."""
+    source = Path(source_path)
+    folder = recipe_folder(conn, recipe_id)
+    folder.mkdir(parents=True, exist_ok=True)
+
+    dest = folder / source.name
+    counter = 1
+    while dest.exists():
+        dest = folder / f"{source.stem} ({counter}){source.suffix}"
+        counter += 1
+
+    shutil.copy2(source, dest)
+    # .as_posix() (forward slashes) rather than str() -- keeps the
+    # stored path portable if the data folder is ever moved to a
+    # non-Windows machine; pathlib accepts forward slashes fine on
+    # Windows too, so resolve_photo_path() below doesn't need to care.
+    return dest.relative_to(_data_dir(conn)).as_posix()
+
+
+def resolve_photo_path(conn: sqlite3.Connection, relative_path: str) -> Path:
+    """The absolute path for a photo_paths entry, for opening/displaying it."""
+    return _data_dir(conn) / relative_path
+
+
+def delete_photo(conn: sqlite3.Connection, relative_path: str) -> None:
+    """Removes one stored photo file. Missing files are a no-op --
+    whatever the caller's cleaning up for is already accomplished."""
+    resolve_photo_path(conn, relative_path).unlink(missing_ok=True)
+
+
+def delete_recipe_folder(conn: sqlite3.Connection, recipe_id: int) -> None:
+    shutil.rmtree(recipe_folder(conn, recipe_id), ignore_errors=True)

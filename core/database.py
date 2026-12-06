@@ -1,0 +1,244 @@
+"""
+Database connection and schema management.
+
+Pure sqlite3 (Python standard library) — no ORM, no UI dependency.
+This module is intentionally simple: it owns schema creation and
+connection setup. All actual reads/writes go through core.models,
+which contains the repository functions.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "glaze_analyzer.db"
+
+SCHEMA = """
+PRAGMA foreign_keys = ON;
+
+-- ---------------------------------------------------------------------
+-- Materials: the master materials database.
+-- Oxide analysis is stored as JSON (oxide symbol -> weight %) rather
+-- than fixed columns, since the set of oxides that matter varies by
+-- material (a colorant oxide is irrelevant for a feldspar, and new
+-- oxides show up occasionally in supplier data sheets). This keeps the
+-- schema stable as coverage grows.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS materials (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                TEXT NOT NULL UNIQUE,
+    aliases             TEXT NOT NULL DEFAULT '[]',   -- JSON list of strings
+    category            TEXT NOT NULL DEFAULT 'other',
+    oxide_analysis      TEXT NOT NULL DEFAULT '{}',   -- JSON dict: {"SiO2": 68.2, ...} weight %
+    loi                 REAL,                          -- loss on ignition, weight %
+    cost_per_unit       REAL,                          -- user-editable, optional
+    cost_unit           TEXT DEFAULT 'lb',              -- unit the cost_per_unit refers to
+    usage_count         INTEGER NOT NULL DEFAULT 0,     -- for autocomplete sorting (Phase 3)
+    source_notes        TEXT DEFAULT '',
+    verified            INTEGER NOT NULL DEFAULT 0,     -- 1 = known-good/seeded data, 0 = user-added/unconfirmed
+    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_materials_category ON materials(category);
+CREATE INDEX IF NOT EXISTS idx_materials_usage ON materials(usage_count DESC);
+
+-- ---------------------------------------------------------------------
+-- Recipes: a named collection of (material, amount) pairs. Test-firing
+-- results live in firing_tests below (one-to-many -- a recipe can be
+-- fired and evaluated more than once), not on the recipe itself; the
+-- recipe's own fields are just its formulation + notes.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS recipes (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                TEXT NOT NULL,
+    target_cone         TEXT,                           -- e.g. "cone 6", "cone 10 reduction"
+    notes               TEXT DEFAULT '',
+    amount_unit         TEXT NOT NULL DEFAULT 'percent'
+        CHECK (amount_unit IN ('percent', 'grams')),    -- the unit the recipe was saved under
+    batch_weight        REAL NOT NULL DEFAULT 1000.0,  -- batch size the recipe is mixed at, in batch_weight_unit
+    batch_weight_unit   TEXT NOT NULL DEFAULT 'g',
+    date_created        TEXT NOT NULL DEFAULT (datetime('now')),
+    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS recipe_items (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipe_id           INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    material_id         INTEGER NOT NULL REFERENCES materials(id) ON DELETE RESTRICT,
+    amount              REAL NOT NULL,
+    amount_unit         TEXT NOT NULL DEFAULT 'percent'  -- 'percent' or 'grams'
+        CHECK (amount_unit IN ('percent', 'grams')),
+    is_addition         INTEGER NOT NULL DEFAULT 0,      -- 1 = colorant/addition on top of the base 100%, 0 = base glaze material
+    UNIQUE (recipe_id, material_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_recipe_items_recipe ON recipe_items(recipe_id);
+CREATE INDEX IF NOT EXISTS idx_recipe_items_material ON recipe_items(material_id);
+
+-- ---------------------------------------------------------------------
+-- Firing tests: one row per test-firing of a recipe (Phase 5) -- a
+-- recipe can be fired and evaluated more than once (different kiln,
+-- different load, a reformulation attempt), so this is one-to-many
+-- against recipes rather than fields on the recipe itself. Photos are
+-- stored on disk (see core/recipe_files.py, one folder per recipe,
+-- deleted with the recipe) and referenced here by path only, never as
+-- BLOBs.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS firing_tests (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipe_id           INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    date_fired          TEXT,                            -- free-text date, e.g. "2026-08-20"
+    cone_fired          TEXT,                             -- actual cone reached, e.g. "6" -- may differ from the recipe's target_cone
+    atmosphere          TEXT DEFAULT '',                    -- e.g. "Oxidation", "Reduction" -- free text, common values suggested in the UI
+    surface_result      TEXT DEFAULT '',                     -- e.g. "Glossy", "Matte", "Satin" -- free text
+    clay_body_id        INTEGER REFERENCES clay_bodies(id) ON DELETE SET NULL,  -- which body it was on, if known
+    application         TEXT NOT NULL DEFAULT '',           -- e.g. "Dip", "Pour", "Spray" -- free text
+    coats               INTEGER,                            -- NULL = not recorded
+    specific_gravity    REAL,                               -- applied slip's SG, NULL = not recorded
+    defects             TEXT NOT NULL DEFAULT '[]',           -- JSON list of strings, e.g. ["Crazing", "Pinholing"]
+    notes               TEXT DEFAULT '',
+    photo_paths         TEXT NOT NULL DEFAULT '[]',            -- JSON list of paths, relative to the database's own directory
+    created_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_firing_tests_recipe ON firing_tests(recipe_id);
+
+-- ---------------------------------------------------------------------
+-- Inventory: user's on-hand materials.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS inventory (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    material_id         INTEGER NOT NULL UNIQUE REFERENCES materials(id) ON DELETE CASCADE,
+    quantity            REAL NOT NULL DEFAULT 0,
+    unit                TEXT NOT NULL DEFAULT 'lb',
+    reorder_threshold   REAL,
+    updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ---------------------------------------------------------------------
+-- Write guards.
+-- These are triggers rather than CHECK constraints on
+-- recipe_items.amount / inventory.quantity because SQLite can't add a
+-- CHECK to a table that already exists without rebuilding it, and
+-- rebuilding a user's table is a far riskier migration than this: the
+-- triggers install on old and new databases alike through CREATE TRIGGER
+-- IF NOT EXISTS, and they leave rows that already exist untouched (only a
+-- hand-edited database could hold a non-positive amount, since the recipe
+-- editor has always refused to save one).
+-- ---------------------------------------------------------------------
+CREATE TRIGGER IF NOT EXISTS trg_recipe_items_amount_positive_insert
+BEFORE INSERT ON recipe_items
+WHEN NEW.amount <= 0
+BEGIN
+    SELECT RAISE(ABORT, 'recipe_items.amount must be greater than 0');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_recipe_items_amount_positive_update
+BEFORE UPDATE OF amount ON recipe_items
+WHEN NEW.amount <= 0
+BEGIN
+    SELECT RAISE(ABORT, 'recipe_items.amount must be greater than 0');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_inventory_quantity_non_negative_insert
+BEFORE INSERT ON inventory
+WHEN NEW.quantity < 0
+BEGIN
+    SELECT RAISE(ABORT, 'inventory.quantity must not be negative');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_inventory_quantity_non_negative_update
+BEFORE UPDATE OF quantity ON inventory
+WHEN NEW.quantity < 0
+BEGIN
+    SELECT RAISE(ABORT, 'inventory.quantity must not be negative');
+END;
+
+-- ---------------------------------------------------------------------
+-- Clay bodies: the user's own tracked clay bodies, for comparing a
+-- glaze's estimated COE against a real body's COE (crazing/shivering
+-- risk -- see core/chemistry/compatibility.py). A body's COE is
+-- whatever the user enters -- typically taken from a supplier data
+-- sheet or their own dilatometer test, not computed by this app (this
+-- app has no clay-body oxide-chemistry model, only the glaze side).
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS clay_bodies (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                TEXT NOT NULL UNIQUE,
+    cone_range          TEXT DEFAULT '',                 -- e.g. "cone 5-6", free text
+    coe                 REAL,                              -- x10^-7/degC, same units as coe.py's estimate -- NULL if unknown
+    notes               TEXT DEFAULT '',
+    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+"""
+
+
+def _add_missing_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
+    """`ALTER TABLE ... ADD COLUMN` for whichever of `columns` are missing.
+
+    `CREATE TABLE IF NOT EXISTS` can't add a column to a table that already
+    exists, so this is the one migration step the app needs. Each definition
+    is a complete "name TYPE [DEFAULT ...]" clause whose default keeps every
+    existing row valid.
+    """
+    existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+    for name, definition in columns.items():
+        if name not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {definition}")
+    conn.commit()
+
+
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    """Idempotent schema migrations, safe to run on every connection
+    open. Missing TABLES/indexes (a brand new one, like firing_tests
+    when Phase 5 shipped) are handled by simply re-running SCHEMA --
+    every statement in it is IF NOT EXISTS, so this is a no-op on a
+    database that already has them. That alone can't add a COLUMN to a
+    table that already existed under an older schema version (SQLite's
+    CREATE TABLE IF NOT EXISTS doesn't retroactively alter an existing
+    table), which is the only reason this function needs any special-
+    case logic beyond just running SCHEMA."""
+    conn.executescript(SCHEMA)
+    conn.commit()
+
+    _add_missing_columns(conn, "recipe_items", {
+        "is_addition": "is_addition INTEGER NOT NULL DEFAULT 0",
+    })
+    # Batch size is part of the recipe (it decides every row's weight, and the
+    # Inventory tab's needs), and a firing test now records the body and the
+    # application it was tested on. Existing rows take the defaults.
+    _add_missing_columns(conn, "recipes", {
+        "amount_unit": "amount_unit TEXT NOT NULL DEFAULT 'percent'",
+        "batch_weight": "batch_weight REAL NOT NULL DEFAULT 1000.0",
+        "batch_weight_unit": "batch_weight_unit TEXT NOT NULL DEFAULT 'g'",
+    })
+    _add_missing_columns(conn, "firing_tests", {
+        "clay_body_id": "clay_body_id INTEGER REFERENCES clay_bodies(id) ON DELETE SET NULL",
+        "application": "application TEXT NOT NULL DEFAULT ''",
+        "coats": "coats INTEGER",
+        "specific_gravity": "specific_gravity REAL",
+    })
+
+
+def get_connection(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
+    """Open a connection with sane defaults (foreign keys on, row factory
+    set) and the schema already migrated to the current version."""
+    db_path = Path(db_path)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    _migrate_schema(conn)
+    return conn
+
+
+def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
+    """Create the schema if it doesn't exist yet and return an open
+    connection. get_connection() already does this (see
+    _migrate_schema) -- kept as its own name since it reads clearly at
+    the CLI-setup call site in init_db.py."""
+    return get_connection(db_path)

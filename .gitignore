@@ -1,0 +1,33 @@
+# The app's live data -- the real database, its rotating backups and the
+# per-recipe photo folders. None of it belongs in version control; use
+# File -> Back up database now (or copy the folder) to protect it.
+data/
+
+# Python caches and build output
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Half-written files (backup copies are written as *.part, then renamed)
+*.part
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# Local tooling metadata
+.freebuff/
+
+# Local secrets, if any ever land here
+.env
+.env.*
+*.key
+*.pem

@@ -1,0 +1,1115 @@
+# Ceramic Glaze Analyzer — Phase 1 + Phase 2 + Phase 3 + Phase 4 + Phase 5
+
+Phase 1: **core data model & materials database**. Phase 2: **chemistry
+engine** (UMF, COE, cone estimate, Stull chart data, durability triangle,
+formulation solver). Phase 3: **desktop UI** (PySide6) — recipe entry,
+searchable material autocomplete, add-new-material flow, and a live
+chemistry readout. Phase 4: **inventory & shopping list** — an on-hand
+materials screen, a live recipe-vs-inventory cross-reference for a given
+batch size, a derived shopping list, and an optional cost estimate.
+Phase 5 (**final phase**): **recipe log / history** — structured
+test-firing records (one recipe can have many), a searchable/filterable
+log of every saved recipe, and opening a logged recipe shows its
+formulation, chemistry, inventory status, and firing history together.
+All built on Phases 1 & 2 without those layers ever importing from the UI.
+
+## What's here
+
+```
+glaze_analyzer/
+  core/
+    __init__.py
+    database.py             # SQLite schema + connection setup + migrations (Phase 1, extended every phase since)
+    models.py                # dataclasses + CRUD repository functions (Phase 1, extended every phase since)
+    recipe_files.py           # per-recipe on-disk folder for firing-test photos (Phase 5)
+    seed_data.py                # ~90 common studio materials with oxide analyses (Phase 1)
+    seed.py                      # idempotent seeding logic (Phase 1)
+    chemistry/                # Phase 2 — pure calculation engine, built on core.models
+      __init__.py
+      reference_data.py        # molecular weights, oxide roles, COE factors, cone/surface/safety tables (all sourced/cited)
+      umf.py                    # UMF calculator + Si:Al ratio
+      coe.py                     # thermal expansion ESTIMATE (English & Turner)
+      cone.py                     # firing-range ESTIMATE
+      stull.py                     # Stull chart plotting data + region estimate
+      durability_triangle.py        # Flux:Alumina:Silica safety/durability data
+      solver.py                      # formulation solver + substitution suggester
+  ui/                        # Phase 3 — PySide6 desktop UI, built on core/ (never the reverse)
+    __init__.py
+    search_logic.py            # material name/alias filtering + exact-match — pure, no Qt
+    material_form_logic.py      # add-material validation — pure, no Qt
+    chemistry_formatting.py      # formats Phase 2 results for display — pure, no Qt
+    recipe_editor_logic.py        # row/total/save-validation bookkeeping — pure, no Qt
+    materials_cache.py             # shared, refreshable materials list (Qt: QObject)
+    material_search_field.py        # searchable material combo box (Qt widget)
+    add_material_dialog.py           # "Add new material" form (Qt dialog)
+    recipe_editor.py                  # recipe metadata + material/amount rows (Qt widget)
+    chemistry_panel.py                 # live UMF/COE/cone/Stull/triangle readout (Qt widget)
+    unit_conversion.py                   # g/kg/lb/oz weight conversion -- pure, no Qt (Phase 4)
+    inventory_logic.py                    # batch needs/shopping-list/cost-estimate math -- pure, no Qt (Phase 4)
+    inventory_screen.py                    # on-hand materials view/add/edit dialog (Qt, Phase 4)
+    inventory_panel.py                      # recipe <-> inventory cross-reference + shopping list (Qt, Phase 4)
+    materials_browser.py                     # full searchable materials database + add flow (Qt, post-Phase-4)
+    firing_test_dialog.py                     # add/edit one test-firing record, incl. photos (Qt, Phase 5)
+    firing_history_panel.py                    # firing-test history for the loaded recipe (Qt, Phase 5)
+    photo_gallery.py                             # cross-firing-test photo viewer w/ prev/next (Qt, post-Phase-5)
+    recipe_log_logic.py                         # search/filter logic for the Recipe Log -- pure, no Qt (Phase 5)
+    recipe_log_screen.py                         # searchable/filterable log of every saved recipe (Qt, Phase 5)
+    main_window.py                                # ties it all together + owns the DB connection (Qt)
+  tests/
+    verify_phase1.py   # smoke-test suite for the Phase 1 model (extended every phase since -- schema/repository layer)
+    verify_phase2.py    # validation suite for the chemistry engine
+    verify_phase3_logic.py  # validation suite for the UI's non-Qt logic modules
+    verify_phase4_logic.py   # validation suite for unit_conversion.py + inventory_logic.py
+    verify_phase5_logic.py    # validation suite for recipe_log_logic.py
+  main.py              # Phase 3 desktop app entry point: `python main.py`
+  init_db.py           # CLI: creates + seeds data/glaze_analyzer.db
+  requirements.txt
+  README.md
+```
+
+`core/` (including `core/chemistry/`) has **zero UI imports** (no PyQt,
+PySide, or Tkinter) — verified by `grep -rn "pyqt\|pyside\|tkinter" core/`
+turning up nothing but this note. That's intentional: it's the boundary
+that lets a later mobile front end reuse this exact engine. `ui/` is the
+only package that imports PySide6, and only `ui/` imports from `core/` —
+never the other way around.
+
+## Data model
+
+- **materials** — name, aliases, category, oxide analysis (stored as a
+  JSON dict of oxide → weight %, e.g. `{"SiO2": 71.4, "Al2O3": 15.8, ...}`
+  rather than fixed columns, so new oxides don't require a schema
+  migration), LOI, optional cost, usage counter (for Phase 3
+  autocomplete), source notes, and a `verified` flag (seed data vs.
+  user-added/unconfirmed).
+- **recipes** — name, target cone, notes, created date, and a set of
+  **recipe_items** (material + amount as either % or grams, plus
+  `is_addition` marking a colorant/addition on top of the base 100% --
+  Phase 4). Test-firing results are *not* fields on the recipe itself
+  (see **firing_tests** below).
+- **inventory** — on-hand quantity, unit, and an optional reorder
+  threshold per material, used for low-stock flags.
+- **firing_tests** (Phase 5) — one row per test-firing of a recipe
+  (one-to-many, since a recipe can be fired and evaluated more than
+  once): date fired, cone actually reached, kiln atmosphere, surface
+  result, a list of defect tags, notes, and photo paths. Photos
+  themselves live on disk in a per-recipe folder (see
+  `core/recipe_files.py`), never as a BLOB in the database.
+
+## Seed data
+
+`core/seed_data.py` ships 87 materials covering feldspars, silica
+sources, kaolins/ball clays/fireclays, carbonate and borate fluxes,
+common Ferro frits, alumina sources, colorant oxides/carbonates,
+opacifiers, a handful of commercial stains, and a few notably variable
+materials (Gerstley Borate, wood ash).
+
+**These analyses are approximate**, drawn from commonly published
+figures (Digitalfire-style typical analyses and standard references).
+Real materials vary by supplier, mine, and batch — Gerstley Borate and
+ball clays especially. A few entries reflect that explicitly: proprietary
+stains have no oxide breakdown (manufacturer-only data) and are marked
+`verified=False`; wood ash and volcanic ash are marked unverified since
+they're inherently source-dependent. Treat this seed set as a solid
+starting point, not a certificate of analysis — especially for anything
+food-safety-relevant.
+
+## Running it
+
+```bash
+pip install -r requirements.txt        # Phase 3 adds PySide6 (Phase 2 needs numpy+scipy)
+python init_db.py                      # creates + seeds data/glaze_analyzer.db
+python tests/verify_phase1.py          # Phase 1 smoke-test suite
+python tests/verify_phase2.py          # Phase 2 chemistry-engine validation suite
+python tests/verify_phase3_logic.py    # Phase 3's non-Qt logic validation suite
+python tests/verify_phase4_logic.py    # Phase 4's non-Qt logic validation suite
+python tests/verify_phase5_logic.py    # Phase 5's non-Qt logic validation suite
+python tests/verify_atomic_saves.py    # recipe-write atomicity suite
+python tests/verify_ui_write_handlers.py  # UI failure dialogs + debounce (offscreen)
+python tests/verify_material_field.py  # material field: no duplicate name, dropdown (offscreen)
+python tests/verify_backup_restore.py  # backup copies, rotation, restore, refusals
+python main.py                         # launches the desktop app
+```
+
+Every suite is standalone and exits non-zero on failure, so all of them can
+be run at once with:
+
+```bash
+for f in tests/verify_*.py; do python "$f" || break; done
+```
+
+`init_db.py` and the seeding step are both idempotent — safe to run
+repeatedly without creating duplicate materials.
+
+### A note on how Phase 3 was verified
+
+This build session ran in a cloud sandbox with no network access to
+install PySide6 (both pip and apt were blocked), so **the GUI itself
+could not be run or screenshotted from here** — only statically
+reviewed (every file syntax-checked with `py_compile`, plus a careful
+manual read-through that caught and fixed a few real bugs: a usage-
+counter double-increment risk, a table row-removal button that
+wouldn't have reliably found its row, and a couple of Qt "current vs.
+selected" signal-timing edge cases).
+
+To compensate, as much of Phase 3's actual logic as possible was
+factored out into plain-Python modules with zero Qt imports (see the
+`*_logic.py` / `*_formatting.py` files above) specifically so it could
+be verified for real, headlessly, in this sandbox —
+`tests/verify_phase3_logic.py` covers material search/filtering,
+add-material validation, chemistry-result formatting, and recipe-row
+bookkeeping (52 checks, all passing). The Qt widget files themselves
+are comparatively thin wiring on top of that tested logic, but they
+still need a real run on your machine to fully confirm — please try it
+out and let me know if anything misbehaves (a specific error message
+or what you clicked when it happened is the fastest way for me to fix
+it without being able to reproduce it here).
+
+**Update, post-Phase-4:** that real run surfaced a genuine crash this
+static review couldn't have caught — focusing any material search field
+(e.g. clicking into the first row of a new recipe) crashed the app
+immediately with a stack overflow. Root cause: `material_search_field.py`
+shows its results dropdown as a `Qt::Popup` window, and showing that
+popup was itself triggering a `FocusOut` on the search field, which the
+field's own event filter reacted to by hiding the popup, which handed
+focus back and fired a `FocusIn`, which showed the popup again —
+unbounded recursion. Fixed with a reentrancy guard around the
+show/hide logic (`ui/material_search_field.py`'s `eventFilter`), plus
+`WA_ShowWithoutActivating` on the popup itself. Verified with a headless
+PySide6 run driving real focus/type/click/remove-row interactions
+end-to-end (not just `py_compile`), since PySide6 turned out to be
+available after all in the session that found this.
+
+## Verification
+
+`tests/verify_phase1.py` runs against a temporary throwaway database
+(never touches your real data) and checks: seeding + re-seeding
+behavior, name/alias lookup, category filtering, the verified/unverified
+distinction, usage-count tracking, full recipe create/read/update/delete
+round-tripping (including the 100%-total case, in-place amount updates,
+and `is_addition` for colorants), inventory add/update/low-stock
+detection, and (Phase 5) firing-test CRUD, the Recipe Log's aggregate
+view, per-recipe photo storage, and that deleting a recipe cascades its
+firing tests and removes its whole file folder. All 64 checks currently
+pass.
+
+`tests/verify_phase2.py` checks the chemistry engine against: hand-
+computable sanity cases (single-material UMF, mass-balance, scale
+invariance), a set of well-known reference glazes (Cone 6 Clear, Shino,
+Magnesia Matte, Celadon, Tenmoku — all built from Phase 1's existing
+seed materials) for chemically sensible/internally-consistent results,
+a solver round-trip test (recovering a known recipe's weight percentages
+from its own target UMF), solver behavior when a target oxide has no
+available source, and the substitution suggester. All 35 checks
+currently pass.
+
+`tests/verify_phase3_logic.py` checks the UI's non-Qt logic: material
+search filtering/exact-matching (name and alias, case-insensitive),
+add-material form validation (duplicate names, out-of-range weights,
+the informational-not-blocking oxide-total warning), chemistry-result
+formatting, and recipe-editor row bookkeeping (totals, save validation,
+catching a material used in two rows). All 52 checks currently pass.
+
+`tests/verify_phase4_logic.py` checks the inventory/shopping-list math:
+weight-unit conversion (g/kg/lb/oz, including round-tripping and
+rejecting unrecognized units), batch-needs calculation for both
+percent-basis (scaled against an entered batch size) and grams-basis
+(absolute amounts) recipes, the on-hand-vs-needed sufficiency call
+(including the "no inventory record = zero on hand" and "unrecognized
+inventory unit = can't tell" cases), shopping-list derivation, and the
+cost estimate's per-material unit conversion and its handling of
+unpriced/unconvertible materials, and the batch-deduction plan. All 42 checks
+currently pass.
+
+`tests/verify_phase5_logic.py` checks the Recipe Log's search/filter
+logic: cone matching against both a recipe's target and every cone it
+was actually fired at, result-tag matching against both surface results
+and defects across a recipe's firing history, search/cone/material/tag
+filters combining with AND semantics, the distinct-value helpers that
+populate the filter dropdowns, and picking the most recent firing test
+out of an already-sorted history. All 22 checks currently pass.
+
+This session's sandbox has PySide6 installed and no blocking network
+restrictions, so unlike Phase 3, Phase 4's Qt widgets were **actually
+run and visually verified** (not just statically reviewed) — driven
+headlessly via `QT_QPA_PLATFORM=offscreen` (with `QT_QPA_FONTDIR`
+pointed at Windows' font directory, needed for legible text under that
+platform plugin) with screenshots captured at each step: an empty
+inventory dialog, adding/editing/removing rows, a percent-basis recipe
+cross-referenced against partial stock (correct shortfalls and a
+shopping list), the same recipe re-checked on a grams basis, an
+unrecognized inventory unit correctly falling back to "can't compare"
+instead of a wrong answer, and the cost estimate correctly excluding
+unpriced materials by name. See "A note on how Phase 3 was verified"
+above for why that wasn't possible for the earlier phase.
+
+## Phase 2 — Chemistry engine
+
+Everything in `core/chemistry/` operates on `core.models.Material` /
+`Recipe` / `RecipeItem` objects (or plain weight-percent lists for
+quick testing) and returns dataclasses carrying both the numbers and a
+`warnings` list — every estimate-producing function surfaces its own
+caveats rather than presenting a bare number. See each module's
+docstring for full sourcing notes; short version:
+
+- **UMF** (`umf.py`): standard flux-normalized (unity=1) formula —
+  Li2O/Na2O/K2O/CaO/MgO/SrO/BaO/ZnO/PbO as flux, Al2O3+B2O3 as R2O3,
+  SiO2+TiO2+ZrO2 as RO2, colorant/opacifier oxides tracked separately.
+  Plus the Si:Al molar ratio.
+- **COE** (`coe.py`): *estimate only, not a substitute for a
+  dilatometer reading.* English & Turner (1927) weight-fraction
+  factors, cross-checked against two independent published
+  reproductions. B2O3 and Li2O are flagged low-confidence (the "boric
+  oxide anomaly" and lithium's documented non-linearity above ~5 mol%
+  are real, disputed-in-the-literature effects, not implementation
+  gaps).
+- **Cone estimate** (`cone.py`): *a starting estimate, not a
+  guarantee.* Matches UMF against Stull-1912-derived per-cone
+  Al2O3/SiO2/B2O3 windows (Digitalfire/Glazy/Ceramic Arts Network
+  extensions). Reports both a narrow "best estimate" (closest-centered
+  cone(s)) and a wider honest "compatible" range, since the published
+  windows are intentionally generous guidance zones that often overlap
+  many cones.
+- **Stull chart data** (`stull.py`): SiO2/Al2O3 UMF coordinates plus an
+  approximate region classification (underfired-immature / devitrification-
+  dry-risk / mature-matte / mature-satin / mature-glossy /
+  outside-mapped-range). Chart *rendering* is a later UI-phase concern —
+  this produces the coordinates and labels only.
+- **Durability triangle** (`durability_triangle.py`): Flux : Alumina :
+  Silica convention (as selected) — B2O3 grouped with flux for this
+  chart specifically. Flags a risk zone from flux/silica/alumina
+  proportions plus specific known-risk oxides (Pb, Cd, Ba, Li, Mn, Ni).
+  *Not a certified food-safety test* — leach-test anything food-contact.
+- **Solver** (`solver.py`): given a target UMF and an available-materials
+  pool (e.g. Phase 1 inventory), solves for weight percentages (≥0,
+  sum=100) via SciPy SLSQP against the real forward UMF model (multiple
+  restarts against local minima), reports a 0–100 fit score, and flags
+  oxides the pool simply can't supply. Also includes a substitution
+  suggester (cosine similarity over oxide-analysis vectors).
+
+## Phase 3 — Desktop UI
+
+Run with `python main.py` (needs `data/glaze_analyzer.db` to already
+exist — run `init_db.py` first). Three panes: a recipe list sidebar,
+the recipe editor (name/target cone/notes/unit + material rows), and a
+live chemistry readout that recomputes on every change.
+
+- **Material search field** (`material_search_field.py`): focusing an
+  empty field shows every material sorted by usage count (most-used
+  first, per `core.models.list_materials(order_by_usage=True)`);
+  typing filters that list live against name OR alias; clicking a
+  result (or typing a full exact name and tabbing/clicking away) fills
+  the field and bumps `usage_count` — but only once per genuine
+  selection, not on every focus-in/out, and not when a saved recipe is
+  merely loaded/viewed. A field whose text is already a material's exact
+  name shows nothing underneath it, and the completion dropdown closes
+  as soon as the text resolves — so the material is never drawn twice,
+  once in the field and once again under it. Typing an *alias* is the
+  one case that still adds a line: "✓ " plus the canonical name it
+  resolved to, which is information the field itself doesn't show.
+- **Unknown material handling**: text that doesn't match anything shows
+  "⚠ Material not found in database" with an "Add new material…"
+  button. That opens `add_material_dialog.py` — manual entry of name,
+  category, aliases, an oxide-analysis table, LOI, and cost, always
+  saved with `verified=False` per the Phase 1 schema. On save, the new
+  material is immediately applied to the row that triggered it (and any
+  other open row that happened to have the same not-yet-added text).
+  The web-search-prefill **stretch goal was intentionally skipped** —
+  it would require the standalone desktop app itself to make a live web
+  request and parse the result at runtime (a search API key and/or an
+  LLM call baked into the app), which is a materially different and
+  riskier feature than the rest of this phase, not just "more UI." Manual
+  entry is the complete path for now, per the brief's own fallback
+  instruction.
+- **Chemistry panel** (`chemistry_panel.py`): recomputes from Phase 2 on
+  every recipe change and shows the full UMF table, Si:Al ratio, COE
+  estimate, and cone recommendation, plus every warning Phase 2
+  attaches to those results (COE/cone estimate caveats, food-safety
+  oxide flags, etc.) in one place so they're hard to miss. Stull chart
+  and durability-triangle data are shown as text/numbers (coordinates,
+  percentages, region/risk labels) rather than a rendered chart —
+  Phase 2 already computes the underlying data; actually plotting it on
+  an axes figure is left for a later UI pass, per the brief's "your
+  call" on sequencing.
+- **Phase 1 addition**: `core/models.py` gained the ability to edit and
+  re-save an existing recipe, because Phase 1 only ever had `add_recipe`
+  (insert) — there was no way to save an existing recipe's fields or item
+  list, which Phase 3's editor needs. That is now one call,
+  `save_recipe(conn, recipe, items)`, which writes the recipe's own fields
+  and its full item list inside a single transaction. The earlier split
+  into `update_recipe()` + `set_recipe_items()` committed each step on its
+  own, so a failure between them could rename a recipe while leaving the
+  old formulation attached. Covered by `verify_phase1.py` and
+  `verify_atomic_saves.py`.
+
+## Phase 4 — Inventory & Shopping List
+
+Built entirely on Phase 1's existing `inventory` table and repository
+functions (`upsert_inventory` / `list_inventory` / `get_inventory_item` /
+`list_low_stock` / `remove_inventory_item`) — no schema changes. Two new
+Qt surfaces, both built on two new pure logic modules:
+
+- **Inventory screen** (`inventory_screen.py`, opened via the "Inventory…"
+  button in the sidebar): a non-modal dialog listing on-hand materials —
+  quantity, unit, and an optional reorder threshold. Existing rows save
+  immediately on edit (no separate save step/draft state to lose). New
+  materials are added via the same searchable `MaterialSearchField`
+  combo box Phase 3 built for recipe rows, including its "not found →
+  add new material" flow; adding a material already tracked is blocked
+  with a message pointing at the existing row instead of creating a
+  duplicate.
+- **Recipe ↔ inventory cross-reference** (`inventory_panel.py`, a tab
+  next to the Chemistry panel, live-updating on every recipe edit): for
+  a percent-basis recipe, enter a batch size (any of g/kg/lb/oz) and it
+  scales each row's percentage into grams needed; a grams-basis recipe's
+  amounts are already absolute, so the batch-size input is disabled and
+  needed amounts are the row values directly. Each material shows
+  needed vs. on-hand (inventory quantity converted to grams for a real
+  comparison) and a clear ✓/⚠/? status. A material with no inventory
+  record at all is treated as zero on hand (fully short), not silently
+  skipped. A material whose on-hand unit isn't one of g/kg/lb/oz is
+  flagged as "can't compare" rather than guessed at.
+- **Shopping list**: derived directly from the cross-reference — every
+  material with a definite shortfall, with the quantity (in grams)
+  needed to make up the difference. The "can't compare" (unrecognized
+  unit) cases are listed separately rather than folded into a shopping
+  quantity that might be wrong.
+- **Cost estimate** (optional per the brief, included): if a material's
+  Phase 1 `cost_per_unit`/`cost_unit` is set, the needed amount is
+  converted into that material's own cost unit and priced; the panel
+  totals whatever's priceable and names anything excluded (no cost
+  entered, or a cost unit this app can't convert) rather than silently
+  omitting it from the total with no explanation.
+- `unit_conversion.py` is the one new piece of shared infrastructure:
+  nothing before Phase 4 needed to compare two numbers that could
+  legitimately be in different units (recipe amounts, inventory
+  quantities, and cost units were previously just labels attached to a
+  number). It covers g/kg/lb/oz only — anything else is reported as
+  unconvertible rather than guessed at, consistent with this codebase's
+  existing preference for an honest "can't tell" over a wrong answer.
+
+## Post-Phase-4: dropdown cap bug + Materials Database tab
+
+A second real bug turned up once actual usage was possible: the recipe
+editor's material search field showed every material sorted by
+`(usage_count DESC, name ASC)` when you focused it empty to browse, but
+`ui/search_logic.py`'s `visible_results()` silently truncated that list
+to its top 50 (`MAX_DROPDOWN_RESULTS`). With ~87 seed materials that
+happened not to bite; once the database grew past 50 (see the inventory
+import above), everything alphabetically past roughly "I" — Nepheline
+Syenite, Silica, Whiting, Zinc Oxide, 45 others — silently disappeared
+from the empty-query dropdown despite being right there in the
+database. Typed searches were unaffected (a real query rarely matches
+>50 materials), which is why this hid for as long as it did. Fixed by
+raising the cap to 2000 — a true safety net rather than a UX limit,
+since the popup already scrolls.
+
+That gap also motivated a **Materials Database tab** (`materials_browser.py`,
+third tab alongside Chemistry and Inventory & Shopping List) — a full,
+searchable, unfiltered view of every material in the database (not
+scoped to the current recipe or to inventory), with:
+
+- **Add** — an "Add material…" button wired to the same
+  `AddMaterialDialog` Phase 3 built, so new materials no longer have to
+  be added inline via a recipe row's "not found" flow.
+- **Edit** — an Edit button per row reuses that same dialog in a second
+  mode (`existing_material=...`): every field pre-fills from the current
+  record and saves via `update_material()` instead of `add_material()`.
+  Two things behave deliberately differently in edit mode: (1) a
+  material's `usage_count` (drives "most-used first" ordering) isn't
+  shown in the form at all, but is explicitly carried forward on save so
+  editing a material never resets its ranking back to zero; (2) new
+  manual entries are always saved unverified per the original Phase 3
+  spec, but editing shows the `verified` flag as a checkbox instead of
+  silently forcing it off — fixing a typo in an already-verified seeded
+  material shouldn't downgrade its status.
+- **Delete** — checks for saved-recipe usage *before* attempting the
+  delete (`recipe_items.material_id` is `ON DELETE RESTRICT` precisely
+  so a recipe can't silently lose an ingredient) and names which
+  recipes are in the way, rather than surfacing a raw foreign-key error.
+  A material only referenced by inventory (`ON DELETE CASCADE` there)
+  can be deleted freely; the confirmation prompt says so, since that
+  inventory row goes with it.
+- Edit/Delete sit immediately next to the Name column (not at the far
+  right) specifically so they stay reachable without horizontal
+  scrolling even when the panel is narrow — the purely informational
+  columns (Category, Verified, Oxide analysis, Cost) are what scroll
+  instead.
+
+## Post-Phase-4: recipe editor search + layout fixes
+
+Two more real issues turned up from actual use:
+
+- **The material search field's typing was unreliable** — this took
+  several rounds to actually resolve, worth recording honestly:
+  1. The original crash fix (an infinite popup show/hide recursion,
+     documented further up) started reacting to `line_edit`'s own
+     `FocusOut` by hiding the just-shown popup, which broke typing
+     entirely (only the first character ever landed).
+  2. Switching that to `QApplication.focusChanged`-based hiding, plus a
+     deferred `deselect()` via `QTimer.singleShot`, fixed the crash and
+     passed every test written against it (including a paced-typing
+     test with real 150ms pauses) -- but real-world use still lost text
+     on any natural pause between keystrokes, just less often.
+  3. Root cause: the hand-rolled `Qt::Popup` dropdown's window-
+     activation handshake with `line_edit` on real Windows was
+     fundamentally fighting Qt's own focus model in a way this
+     project's headless sandbox couldn't reproduce to verify fixes
+     against -- confirmed directly, since the same `QTest` paced-typing
+     script passed identically whether or not step 2's fix was even
+     applied.
+
+  Rather than keep patching a hand-rolled mechanism this sandbox can't
+  validate against real timing, `material_search_field.py` was rewritten
+  on top of **`QCompleter`** -- Qt's own purpose-built, cross-platform-
+  tested widget for exactly this interaction, used throughout Qt itself.
+  It doesn't have this problem because its popup/focus handling isn't
+  something this project has to get right from scratch. This also
+  directly delivered what was asked for along the way: `setFilterMode(Qt.MatchFlag.MatchContains)`
+  means typing "oxide" finds every material with "oxide" anywhere in its
+  name or an alias (previously prefix-only via the hand-rolled version's
+  own substring logic, which was correct but moot given the typing bug).
+  The one design change: since `QCompleter` matches against a single
+  flat string list, the completer's model now contains each material's
+  name **and every alias** as independently matchable/pickable entries
+  (e.g. both "Custer Feldspar" and "Custer Spar" appear); picking either
+  one still normalizes the field to the canonical name, unchanged from
+  before. Usage-based "most-used first" ordering is preserved by feeding
+  the model in that order and setting `setModelSorting(UnsortedModel)`
+  so the completer doesn't re-sort it. `ui/search_logic.py`'s
+  `visible_results()`/`MAX_DROPDOWN_RESULTS` (the capped-dropdown helper
+  the hand-rolled popup needed) were removed as dead code — `filter_materials()`
+  and `find_exact_match()` are still used and still fully tested.
+
+  Verified end-to-end against the real running app: the exact reported
+  paced-typing scenario (real 150ms pauses, character by character) now
+  keeps every character and never loses a selection; typing "oxide"
+  returns every material containing it; searching by an alias resolves
+  to the right material and normalizes the field to its canonical name;
+  and usage-based ordering still holds (a just-selected material moved
+  to the front of the empty-field "browse everything" list). All 672
+  automated checks pass (52 of them in the Phase 3 suite).
+
+  One follow-up after the `QCompleter` switch: its default popup
+  placement sat close enough above `line_edit` to overlap the text being
+  typed. Two things made this fiddlier than expected -- worth recording
+  since it's a good example of why direct verification beat guessing
+  here. First attempt was passing a shifted anchor `QRect` to
+  `complete()`; direct testing showed QCompleter accepts that
+  positioning initially but then repositions/resizes the popup again,
+  asynchronously, to fit its actual row count -- so the one-time anchor
+  call didn't stick. Fixed by installing an event filter on
+  `completer.popup()` itself that reacts to its own `Move`/`Resize`
+  events and corrects the position back to a fixed gap below
+  `line_edit`'s real bottom edge every time (guarded against infinite
+  recursion: it only calls `.move()` when the position is actually
+  wrong, so the follow-up correction it triggers is a no-op). Verified
+  directly against the real embedded app (not just a standalone widget,
+  which showed a same-looking but actually-different position-tracking
+  quirk that turned out to be a red herring in an early verification
+  pass): a consistent 4px gap in the focus/browse-all case, while
+  typing, and across multiple rows.
+- **A recipe with several material rows could run out of visible room**,
+  with nothing to scroll to reach the rest or the Save button. Three
+  changes together: the recipe name/target cone/amount unit/notes form
+  spacing was tightened (`recipe_editor.py`); the material-rows table
+  got a `setMinimumHeight(180)` floor so it can't get squeezed down to
+  an unusably small sliver; and the whole recipe editor pane is now
+  wrapped in a `QScrollArea` in `main_window.py` (the same pattern
+  `chem_scroll`/`inventory_scroll` already used) as a safety net for
+  when even that floor doesn't fit. In practice the material table's own
+  internal scrollbar ends up doing most of the work — confirmed with 22
+  rows in a shrunk window, every row stays reachable via the table's own
+  scrollbar.
+
+## Post-Phase-4: two-section recipe editor (base + colorants)
+
+The recipe editor's single material table is now two: a larger **Glaze
+Materials** table (expected to total ~100%) and a smaller **Colorants**
+table below it for colorants/stains/opacifiers, added on top of the base
+-- conventional ceramics practice specifies these as "+X%" additions
+rather than folding them into the base recipe's own 100%. The colorants
+section's own total label is deliberately the *combined* total (base +
+colorants), so it reads e.g. "Colorants: 3.0% — Recipe total (with
+base): 103.0%" rather than just "3.0%" on its own, per what was asked
+for.
+
+- **Persistence**: `recipe_items` gained an `is_addition` column
+  (`core/database.py`) -- 1 = colorant/addition, 0 = base material.
+  Existing databases (yours included) are migrated automatically and
+  losslessly the next time the app opens one (`_migrate_schema()` in
+  `core/database.py`, idempotent -- checks for the column before adding
+  it, does nothing on a database that already has it). Verified directly
+  against a copy of the real database: materials, inventory, and the
+  migration itself all came through intact.
+- **Which table a row lives in *is* the record of its section** -- there
+  was no separate "is this a colorant" flag to manage on top of that;
+  `RowState.is_addition` (`recipe_editor_logic.py`) is set once, when
+  building the combined row list from each table, not stored per-row in
+  the UI itself.
+- **Chemistry and inventory are unaffected by the split**: both already
+  operate on the full combined row list regardless of section
+  (`build_umf_items()`, the inventory cross-reference), and colorants
+  genuinely do contribute real oxides to a glaze's chemistry (e.g.
+  cobalt oxide contributes CoO) -- excluding them from UMF would have
+  been wrong. Verified directly: a saved recipe with Cobalt Oxide and
+  Red Iron Oxide colorants shows CoO and Fe2O3 in the chemistry panel's
+  UMF table under "Minor/colorant" alongside the base materials' oxides.
+- Verified end-to-end against the real running app: building a 100%
+  base + colorants recipe, saving it, and reloading it splits rows back
+  into the correct table based on `is_addition`; both total labels
+  compute correctly (100.0% base, colorants + combined total in the
+  second section); and all 672 automated checks still pass (52 in the
+  Phase 3 suite and 64 in Phase 1, covering the new split-total
+  functions and the `is_addition` round-trip through
+  `rows_to_db_items`/`add_recipe_item`/`save_recipe`).
+
+## Phase 5 — Recipe Log / History (final phase)
+
+- **Test-firing metadata** (`firing_test_dialog.py`): date fired, cone
+  actually reached, kiln atmosphere (free-text combo with Oxidation/
+  Reduction/Neutral/Wood/Salt-Soda presets), surface result (free-text
+  combo with Glossy/Satin/Matte presets), defect checkboxes (Crazing/
+  Crawling/Pinholing/Running, plus a free-text "Other"), notes, and
+  optional photo attachments. This isn't fields on the recipe itself --
+  a recipe can be fired and evaluated more than once (different kiln,
+  different load, a reformulation attempt), so **firing_tests** is a
+  proper one-to-many table (`core/database.py`, `core/models.py`'s
+  `FiringTest` + `add_firing_test`/`list_firing_tests`/
+  `update_firing_test`/`delete_firing_test`). Existing databases pick up
+  the new table automatically (`_migrate_schema()` now re-runs the full
+  schema script, which is safe since every statement is `IF NOT
+  EXISTS` -- verified against a copy of the real database).
+- **Photos are file-path references, never BLOBs**, per the brief. Where
+  they live was an explicit choice: each recipe gets its own on-disk
+  folder (`core/recipe_files.py`, e.g. `data/recipe_files/<recipe_id>/`),
+  so a photo attached to any of that recipe's firing tests lands in one
+  place, and deleting the recipe deletes that whole folder in one step
+  -- no separate photo-cleanup bookkeeping needed. Filenames are
+  de-duplicated (not overwritten) if the same name is attached twice.
+  Stored paths are relative to the database's own directory (portable if
+  the data folder is moved) and resolved via `PRAGMA database_list`, not
+  a hardcoded path, specifically so tests running against a throwaway
+  database never touch real files.
+- **Firing History tab** (`firing_history_panel.py`): every test-firing
+  logged for whichever recipe is currently loaded, with add/edit/delete.
+  A recipe has to be saved (have a real id) before it can have firing
+  tests attached -- shown as a plain-language placeholder rather than a
+  disabled-with-no-explanation button.
+- **Recipe Log tab** (`recipe_log_screen.py` + `recipe_log_logic.py`,
+  the latter pure/no-Qt and fully unit-tested): every saved recipe,
+  searchable by name and filterable by cone, material used, and result
+  tag. "Filterable by cone" matches a recipe's target cone *or* any cone
+  it was actually fired at (they can differ); "result tags" covers both
+  surface results and defect tags across a recipe's firing history.
+  Opening a row (double-click or the Open button) loads that recipe into
+  the main editor through the exact same path as clicking it in the
+  sidebar (`main_window.open_recipe_by_id()`), so the Chemistry,
+  Inventory & Shopping List, and Firing History tabs all immediately
+  reflect it too -- "see everything together" per the brief. This tab
+  supplements rather than replaces the plain sidebar list.
+- **A real, pre-existing bug found and fixed along the way**: on
+  startup, Qt's `QListWidget` was silently auto-selecting and loading
+  the first recipe in the sidebar, but only once the window was actually
+  shown -- deferred past the code that was trying to prevent exactly
+  that. Invisible through Phase 4 because every earlier verification ran
+  against an empty database with nothing to auto-select. Since the
+  recipe list is already ordered most-recently-created-first, "whichever
+  recipe was first" was actually always the most recent one -- rather
+  than fight Qt's timing to force a blank start, `main_window.py` now
+  does this on purpose: the app reopens to whatever recipe you were last
+  working on, deterministically, confirmed by checking `current_recipe_id`
+  immediately after construction rather than after a show()/event-loop
+  pass. If you'd prefer it to always start blank instead, easy to flip.
+- Verified end-to-end against the real running app, not just reviewed:
+  saved a recipe, added two firing tests (including a photo attachment)
+  through the real dialog, confirmed the history shows most-recent-first,
+  confirmed Recipe Log's cone/material/result-tag filters and search all
+  narrow correctly and its "last fired" columns match the latest firing
+  test, confirmed opening a recipe from the log loads it into the editor,
+  and confirmed deleting a recipe removes its firing tests (via `ON
+  DELETE CASCADE`) and its entire photo folder. All 672 automated checks
+  pass (22 in `verify_phase5_logic.py`; `verify_phase1.py` covers the
+  firing-test/recipe-log/recipe-files layer on top of that).
+
+### Post-Phase-5: photo gallery across a recipe's whole firing history
+
+Multiple photos per firing test already worked (`photo_paths` was
+always a list), but viewing them didn't: "View" opened one photo at a
+time in the OS's external image viewer, scoped to whichever single
+firing test's edit dialog happened to be open, with no way to see every
+photo a glaze has accumulated across all its firings in one place.
+Added `ui/photo_gallery.py` -- an in-app viewer, embedded in the Firing
+History tab below the firing-tests table, that aggregates every photo
+across *all* of the current recipe's firing tests (most-recent-firing-
+first, matching the table above it) with Previous/Next navigation and a
+caption naming which firing each photo is from. Stays in sync with
+add/edit/delete automatically (it refreshes from `FiringHistoryPanel`'s
+own `refresh()`, which already runs after every one of those). The
+per-firing "View" button in the edit dialog is unchanged -- still useful
+for a quick look at one photo without leaving that dialog.
+
+Verified against the real running app with actual decodable images (not
+placeholder bytes): three real JPEGs/PNGs across two firing tests
+aggregate correctly, Previous/Next both wrap around at the ends, the
+caption and image update together, and deleting a firing test correctly
+drops just its photos from the gallery's count.
+
+### Post-Phase-5: Chemistry tab restructure + Stull/durability charts
+
+The Chemistry tab used to put the UMF table, the Si:Al/COE/cone summary,
+and the full warnings text all on one page, with the summary and
+warnings competing with the UMF table -- the most information-dense
+part -- for vertical space. Pulled the summary and warnings out into a
+second, nested row of tabs (`ChemistryPanel.detail_tabs`: "Summary" and
+"Warnings") that sits above the UMF table, which now gets `stretch=1`
+and visibly more room.
+
+The Summary tab also stopped being text-only: it now plots the Stull
+chart and durability triangle as actual charts, not just their
+coordinate/percentage captions (which stay, underneath each chart, from
+the existing `chemistry_formatting.format_stull_summary()` /
+`format_triangle_summary()`). This was one of the two stretch goals
+flagged as skipped back in Phase 3 -- no new dependency was pulled in for
+it; both are hand-painted with `QPainter`:
+
+- `ui/stull_chart_widget.py` plots the recipe's SiO2/Al2O3 UMF position
+  against light reference rectangles for every published per-cone
+  window (`core.chemistry.reference_data.CONE_UMF_RANGES`), so it's
+  visible *why* a point lands in a given maturity region, not just that
+  it does. The plotted point is colored by `stull.StullPosition.region`.
+- `ui/durability_triangle_widget.py` plots the recipe's Flux/Alumina/
+  Silica ternary position on an equilateral triangle, with dashed
+  reference lines at `durability_triangle.py`'s own moderate/high-risk
+  flux and silica thresholds, colored by `TrianglePosition.risk_zone`
+  (green/orange/red).
+- `ui/durability_triangle_geometry.py` holds the (Qt-free) barycentric-
+  to-Cartesian math for the ternary plot, verified independently in
+  `tests/verify_chart_geometry.py` (16 checks: triangle corners, edges,
+  centroid, normalization invariance, the degenerate 0/0/0 case, and
+  colinearity of sample points against their own threshold lines) since
+  that kind of math is easy to get subtly backwards and is not something
+  a screenshot alone would catch.
+
+Both chart widgets show a plain "No data" state when there's nothing to
+plot (no recipe, or UMF undefined), matching the existing empty-state
+handling elsewhere in the panel.
+
+Verified against the real running app, not just reviewed: built two
+real recipes (a balanced cone 6-ish base and a deliberately high-flux
+one), confirmed the nested Summary/Warnings tabs render and the UMF
+table has visibly more room, confirmed both charts plot a real point
+with the right region/risk color for each recipe (including the
+durability triangle's point and caption switching from green/"Low risk"
+to orange/"Moderate risk" between the two), and confirmed the Warnings
+tab still surfaces every caveat. All 672 automated checks pass (16
+in `tests/verify_chart_geometry.py`; no existing test or other module
+depended on the `ChemistryPanel` attributes this restructure removed).
+
+### Post-Phase-5: Stull chart colored regions + Highest Gloss line
+
+The first version of the Stull chart plotted only a single point against
+faint per-cone reference rectangles. Repainted it as a fully colored
+region map instead, plus a named "Highest Gloss" reference line, per
+request. Two things worth knowing about how this was built:
+
+- **The colored background is a literal rasterization of the same
+  classifier a plotted point is scored against**
+  (`core.chemistry.stull.classify_stull_region()`, factored out of
+  `stull_chart_position()` so both share one implementation). The
+  widget (`ui/stull_chart_widget.py`) evaluates that function on a grid
+  spanning the plot and fills each cell with its region's color, so the
+  chart can never visually disagree with what the app tells you about
+  an actual recipe -- there's no second, hand-drawn approximation of
+  the boundaries to drift out of sync.
+- **Two new named regions were added** beyond the original
+  underfired/devitrification/matte/satin/glossy/outside-mapped set:
+  "unfused" (SiO2 *and* Al2O3 UMF both beyond the highest published
+  cone-11 window at once -- too refractory to melt regardless of
+  firing) and "crazed" (promoted from an existing low-Al2O3 warning
+  into its own filled zone -- thin, weak glass network outside the
+  devitrification corner). "Highest Gloss" is drawn as a dashed line at
+  the Si:Al ratio where this model's mature band reaches its glossiest
+  tier (`stull.highest_gloss_ratio()`), the same threshold already used
+  for the glossy/satin split, just exposed as a line instead of only a
+  cutoff. A compact color-swatch legend sits under the chart
+  (`ChemistryPanel.stull_legend`) naming all eight regions.
+- **A real classification bug found and fixed before shipping this**:
+  the first "unfused" definition triggered on SiO2 *or* Al2O3 alone
+  exceeding the cone-11 window. Al2O3 alone running high is completely
+  normal for matte glazes (mattes are typically higher-Al2O3 than
+  glossy glazes at the same cone) -- so this OR-based rule
+  misclassified a real, well-known "Magnesia Matte" reference recipe
+  (already used elsewhere in this test suite) as "too refractory to
+  ever melt," which is simply false. Changed to require SiO2 *and*
+  Al2O3 both excessive at once, confirmed against that exact recipe's
+  real computed UMF, and locked in as a permanent regression test
+  (`tests/verify_stull_regions.py`) so it can't silently come back.
+  Separately, that same investigation surfaced a pre-existing property
+  of `reference_data.py`'s published per-cone windows (unrelated to
+  this change, not touched here): no point inside any of them produces
+  a Si:Al ratio low enough to actually reach the "matte" classification
+  -- the windows apparently model glossier "quality glaze" targets more
+  tightly than true mattes. `mature_matte` stays a defined, colored,
+  legend-listed region for correctness, but is rare-to-unreachable with
+  today's window data; a real matte recipe still gets an honest (if
+  less specific) `outside_mapped_range` rather than a wrong label.
+
+New: `tests/verify_stull_regions.py` (20 checks -- one representative
+point per region, the matte-recipe regression case above, priority-
+order/mutual-exclusivity checks, and confirmation the new thresholds
+are derived from `CONE_UMF_RANGES`/`SURFACE_THRESHOLDS_BY_FIRE_RANGE`
+rather than separately invented). Verified against the real running
+app: built a cone 6 clear (lands in the glossy/blue zone, right where
+expected relative to the Highest Gloss line) and a battery of synthetic
+positions covering every reachable region, confirmed the legend renders
+and matches the fill colors, and confirmed the "No data" state stays
+legible over the colored background. All 672 automated checks pass.
+
+### Post-Phase-5: Boron Chart tab (Katz / Ceramic Materials Workshop)
+
+Added a third nested tab, "Boron Chart," between Summary and Warnings,
+plotting a rule of thumb popularized by Matthew Katz (Ceramic Materials
+Workshop): roughly 0.1 UMF B2O3 should be added for every 50°C drop in
+firing temperature below a natural cone-10 melt (~1300°C), since
+lower-fire glazes need proportionally more of a strong, low-temperature
+flux like boron to reach a full glass melt. New `core/chemistry/
+boron_chart.py` implements it as a straight line
+(`target_b2o3_umf = max(0, (1300 - temp_c) / 500)`) that passes almost
+exactly through the three checkpoints given (cone 10 → ~0.0, cone 6 →
+~0.15, cone 04 → ~0.45-0.50); `ui/boron_chart_widget.py` plots it
+against the current recipe's actual B2O3 UMF at its own estimated
+firing temperature (reusing `recommend_cone()`'s existing
+`closest_cone` estimate -- the same one the Summary tab's "Cone
+(estimate)" row already shows, so the boron chart never disagrees with
+it about which cone this recipe is aimed at).
+
+Two things worth flagging about how this was scoped:
+
+- **Single-source estimate, said so everywhere.** Unlike most of this
+  engine's reference numbers (cross-checked against multiple
+  tabulations -- see `reference_data.py`'s sourcing notes), this rule
+  of thumb comes from one source relayed by the user, at only three
+  checkpoints. It's labeled that way in the tab's own intro text, in
+  the caption, and in a warning appended every time a target is
+  computed -- never presented as equivalent-confidence to the rest of
+  the chemistry engine's output.
+- **Firing temperatures for cones other than 04/6/10 are not
+  separately sourced.** They're linearly interpolated between exactly
+  those three checkpoints, positioned by this engine's own cone
+  ordering, and extrapolated past cone 10 (or before cone 04) using the
+  nearest segment's slope -- clearly marked with a dashed line segment
+  (vs. solid across the sourced cone 04-10 span) and an "extrapolated"
+  warning/caption tag when a recipe's estimate lands out there.
+
+**A real display bug found during verification**: a heavily-fluxed test
+recipe (50% Gerstley Borate) came out to 0.85 UMF B2O3 -- comfortably
+past the chart's default 0.6 UMF ceiling -- and its point silently drew
+off the top of the canvas, invisible. Fixed by having
+`boron_chart_position()` stretch `plot_bounds.y_max` to comfortably fit
+the actual point whenever it exceeds the default range, confirmed with
+a dedicated regression test (`plot_bounds y_max stretches to fit an
+actual B2O3 UMF past the default 0.6 ceiling`) so a real ceramicist's
+own recipe can't quietly repeat it.
+
+New: `tests/verify_boron_chart.py` (27 checks -- the three checkpoints
+against the formula, interpolation/extrapolation correctness and
+monotonicity along the cone order, on/under/over-target warning
+thresholds, the no-cone-estimate edge case, the plot-bounds-stretch
+regression above, and confirmation the source-attribution caveat is
+always present). Verified against the real running app: a cone 6 clear
+plots on-target and green, the Gerstley-heavy recipe plots correctly
+now that the bounds fix is in (dashed extrapolated line segment visible
+at the low-temperature end, purple over-target point), and the Warnings
+tab correctly mixes the boron caveats in with everything else. All 261
+automated checks pass.
+
+### Post-Phase-5: Boron Chart restyled after the CMW reference image
+
+The user supplied the actual "UMF Boron Addition" reference image from
+Ceramic Materials Workshop and asked for the chart to match it. Redid
+`ui/boron_chart_widget.py` to match its layout: UMF Boron on the X
+axis (0.0-0.5, auto-stretching for heavily-fluxed recipes past that),
+firing temperature on the Y axis increasing upward, and cone 04/6/10
+drawn as bold reference lines with a triangle ("▲") glyph -- the same
+three cones this rule of thumb is actually checkpointed at (new
+`core.chemistry.boron_chart.checkpoint_temp_range()` /
+`anchor_cone_temps()` helpers, so the widget never hardcodes those
+numbers itself). `DEFAULT_PLOT_BOUNDS` and the auto-stretch logic moved
+from the Y axis to the X axis to match (a Gerstley-heavy recipe's 0.85
+UMF now stretches the X axis instead of the Y axis).
+
+One thing intentionally NOT reproduced: CMW's original chart shades its
+background by real empirical melt-quality assessment across a grid of
+actual fired test tiles -- data this app has no access to. Copying
+their exact gradient wasn't possible, so the background instead shades
+by this app's own already-sourced number: how far a given (boron, temp)
+point sits from the target line at that temperature, on the same blue
+(under) → green (near target) → red (over) idea their chart uses. It
+reads similarly at a glance but is explicitly labeled in the tab's own
+intro text as an illustration of the same idea, not a reproduction of
+CMW's data -- the target line itself remains the only sourced curve on
+the chart.
+
+Verified against the real running app with three scenarios: a cone 6
+clear (plots in the red/over-target zone near the cone 10 line, matches
+its actual chemistry), a Gerstley-Borate-heavy recipe (X axis stretches
+to fit 0.85 UMF, plots correctly in the red zone), and a zero-boron
+feldspathic recipe (plots green, right on the target line near the top
+-- exactly the "doesn't need boron at high fire" case the rule of
+thumb itself calls normal). All 672 automated checks still pass
+(`tests/verify_boron_chart.py` updated for the axis swap, no logic
+changes needed beyond that).
+
+### Post-Phase-5: five studio-workflow features (batch weight, SG, clay bodies, comparison, line blends)
+
+Asked "what am I missing that other people use to improve/diagnose a
+glaze," suggested five concrete gaps against what dedicated glaze
+software (Insight, HyperGlaze, Glazy) and common studio practice cover
+that this app didn't have yet, and built all five on request:
+
+**Batch weight scaling** (`ui/recipe_editor_logic.row_weight_grams`,
+wired into `ui/recipe_editor.py`). A "Batch weight" field (any of g/kg/
+lb/oz, via the existing `ui/unit_conversion.py`) plus a new read-only
+"Weight (g)" column on both the base and colorant tables, converting
+each row's percentage into actual grams to weigh out -- closing the gap
+between "the recipe is on screen as percentages" and "I need to weigh
+this out on a bench scale." Colorant percentages scale off the same
+base-100 reference the recipe already uses (matching how they're
+specified), not the combined total. Only meaningful in Percent mode --
+disabled in Grams mode, where each row's amount already IS its weight.
+
+**Specific gravity calculator** (`core/specific_gravity.py`, `ui/
+specific_gravity_dialog.py`, opened via a new button next to the batch-
+weight field). Two independent modes: "Measure SG" (weight ÷ volume of
+a weighed slurry sample -- exact, no assumptions) and "Water for target
+SG" (predicts water to add to a dry batch weight, which does require
+assuming an average specific gravity for the dry materials -- a single
+2.5 approximation across common glaze materials, clearly flagged as a
+starting prediction to confirm with an actual weighed sample, not a
+per-material computed value this app doesn't have the data for).
+
+**Clay body COE tracking + crazing/shivering check**
+(`core.chemistry.compatibility`, new `clay_bodies` table + CRUD, `ui/
+clay_body_dialog.py` + `ui/clay_bodies_screen.py` as a new "Clay
+Bodies" tab, a "Compare to clay body" picker added to the Chemistry
+tab's Summary). Unlike the Stull/boron-chart rules of thumb, the
+underlying physics here (glaze COE higher than the body -> tension ->
+crazing; lower -> compression -> shivering) is standard, non-
+controversial ceramics knowledge -- flagged as low/moderate/high risk
+by how far apart the two COE numbers are, both directions with their
+own explanatory warning text, still caveated that this compares two
+single numbers (the glaze's own COE is itself an estimate) and isn't a
+substitute for a real fired test.
+
+**Side-by-side recipe comparison** (`ui/recipe_comparison_logic.py`,
+new "Compare Recipes" tab). Pick any two saved recipes, see Si:Al/COE/
+cone/Stull region/durability risk/boron-vs-target in a two-column
+table plus both recipes' Stull charts and durability triangles plotted
+side by side. Deliberately computes both snapshots through the exact
+same `core.chemistry` functions and `ui.chemistry_formatting` format_*
+functions the Chemistry tab itself uses, rather than a second
+implementation of the same math that could quietly drift out of sync.
+
+**Line blends** (`core/blends.py`, new "Line Blend…" button next to
+the recipe sidebar). Pick two saved recipes and a step count, preview
+the generated series' chemistry, then save all of them as new recipes
+in one click -- the standard glaze-testing technique of firing a ratio
+series between two recipes to find a sweet spot. A material present in
+both parent recipes blends as a weighted sum; a material unique to one
+parent scales down proportionally rather than disappearing outright
+below 100%; base and colorant rows blend independently of each other.
+Lineage is recorded as plain text in each generated recipe's notes
+(e.g. `Line blend: 75% "Cone 6 Clear" + 25% "Gerstley Heavy".`) rather
+than a new schema column, since this app has no other recipe-lineage
+concept to fit into yet. Only Percent-unit recipes can be blended --
+blocked with a clear message otherwise, since a ratio blend isn't a
+coherent operation on a fixed-batch-weight (Grams) recipe.
+
+New: `tests/verify_specific_gravity.py` (20 checks, including an exact
+algebraic round-trip: the predicted water amount, mixed back in,
+reproduces the target SG to floating-point precision),
+`tests/verify_compatibility.py` (19 checks -- crazing/shivering
+direction and threshold correctness), `tests/verify_recipe_comparison.py`
+(16 checks), `tests/verify_blends.py` (22 checks, including a collision
+case where the same material is a base ingredient in one parent recipe
+and a colorant in the other, confirmed to merge into one row rather
+than violate the one-row-per-material database constraint), plus new
+`row_weight_grams` checks in `verify_phase3_logic.py` and new
+`ClayBody` CRUD checks in `verify_phase1.py`. Verified against the real
+running app for all five: batch weight/weight-column math, both SG
+calculator modes, clay body compatibility flagging correctly across a
+well-matched and a badly-mismatched body, a full side-by-side
+comparison between two chemically-distinct recipes with both charts
+rendering, and a complete 5-step line blend generated, previewed, saved,
+and spot-checked item-by-item against hand-calculated expected amounts.
+All 672 automated checks pass.
+
+### Post-Phase-5: batch-size fix — Inventory tab vs. the recipe editor
+
+The recipe editor's "Weight (g)" column and the Inventory & Shopping
+List tab's "Needed" column both answer "how many grams of this material
+does a <batch size> batch need?", but they disagreed whenever a recipe
+had colorant additions: 100% base + 3% cobalt at a 1000 g batch showed
+**1000 g** of a pure base ingredient in the editor's weight column and
+**970.9 g** in the Inventory tab. Cause: `ui/inventory_logic.
+compute_batch_needs` normalized percentages against the recipe's
+*combined* base+colorant total, so every colorant diluted every base
+row -- contradicting the convention recorded above (and implemented by
+`row_weight_grams`), that colorants scale off the same base-100
+reference the recipe already uses. Fixed by scaling against the
+**base-only** total, with a base-100 fallback for an all-colorants
+recipe instead of dividing by zero.
+
+Exact agreement between the two panels is now guaranteed for any recipe
+whose base sums to 100 -- i.e. every validated recipe. An unbalanced
+base (97%, say) still reads differently in the two places, by design:
+the Inventory tab maps the base's own percentages onto the requested
+batch weight (base rows total exactly the batch size, colorants scaling
+by that same factor so the recipe's proportions are preserved exactly),
+while the editor's column scales each percent row against a fixed 100.
+
+New `tests/verify_batch_scaling.py` (52 checks) asserts the agreement
+across several batch sizes (including a 10 lb one), a no-colorant
+recipe, a decimals-rounded base, an all-colorants recipe, and
+grams-basis recipes, and pins the unbalanced-base behavior so it can't
+change silently. It exists because each side was already individually
+well covered (`verify_phase3_logic.py`, `verify_phase4_logic.py`) --
+which is exactly how the disagreement survived both.
+
+### Post-Phase-5: unsaved-changes guard, database write guards, test isolation
+
+Three data-safety gaps closed together. None of them changes how the app
+looks when everything is going right:
+
+- **Unsaved edits are no longer discarded silently.** Clicking another
+  recipe, pressing "New recipe", or closing the window with edits in the
+  editor used to throw them away with no warning at all -- the write paths
+  had been made atomic, but this loss happened without any write.
+  `RecipeEditor.is_modified()` compares the editor against a snapshot taken
+  at load/save (so typing something and undoing it reads as unmodified, and
+  focusing a row is not an edit), and `MainWindow` asks Save / Don't save /
+  Cancel before replacing the editor. Choosing Save only counts if the save
+  actually went through: a validation refusal aborts the switch instead of
+  dropping the edits the user just chose to keep. Cancel also puts the
+  sidebar selection back, so the clicked row never looks open while the
+  previous recipe is still on screen.
+- **The database refuses impossible numbers itself.** `recipe_items.amount`
+  must be greater than 0 and `inventory.quantity` must not be negative.
+  These are `BEFORE INSERT`/`BEFORE UPDATE` triggers rather than `CHECK`
+  constraints because SQLite can't add a CHECK to a table that already
+  exists without rebuilding it; triggers install identically on old and new
+  databases and leave already-stored rows untouched. The editor has always
+  rejected those values, so this is a backstop for anything that bypasses
+  the UI (an importer, a script) rather than a change to normal saving.
+- **Three suites stopped opening the live database.** `verify_phase2.py`,
+  `verify_phase3_logic.py` and `verify_recipe_comparison.py` called
+  `get_connection()` with no path, which resolves to the app's real
+  `data/glaze_analyzer.db`: opening it runs the schema/migration script
+  against the user's own file, and the assertions depended on whatever
+  materials that file happened to contain. They now call `seeded_conn()`
+  from a shared `tests/support.py`, which builds a throwaway seeded
+  database and removes it on exit; running the whole suite leaves the live
+  file untouched, checked by comparing its mtime before and after.
+
+New checks: 8 in `verify_phase1.py` (zero and negative amounts refused on
+insert and on update, the stored value surviving a refused update, negative
+inventory refused, zero inventory allowed, and the guards re-installed when
+an existing database is reopened) and 16 in `verify_ui_write_handlers.py`
+(a loaded recipe counts as unmodified, editing marks it modified, Cancel
+keeps the recipe and the text, Don't save loads the clicked one, an
+untouched recipe prompts nothing, Save writes and then switches, a refused
+save aborts the switch, and New and close honour all three answers). All
+602 automated checks pass.
+
+### Post-Phase-5: database backups, restore, and a startup integrity check
+
+The studio's records live in one file (`data/glaze_analyzer.db`) that the app
+rewrites in place, in a folder that isn't a git repository -- so a bad edit, a
+corrupted file or an accidental delete had no undo beyond one hand-made copy.
+
+- **File → Back up database now** (Ctrl+B) writes a consistent snapshot into
+  `data/backups/` as `glaze_analyzer-YYYYMMDD-HHMMSS.db`, keeps the newest
+  five and deletes older ones. Copies go through sqlite3's online backup API
+  rather than a file copy, so they stay consistent while the app is running;
+  each is written to a `.part` file and renamed only once complete, so a crash
+  mid-copy can't leave a truncated file that later looks like a real backup.
+- **File → Restore from backup…** picks a copy, asks to confirm, and replaces
+  the database's contents. It saves what is currently there first, so a wrong
+  restore is itself undoable (the status message names that safety copy). The
+  chosen file is validated -- integrity check plus the app's own tables --
+  *before* anything is written, so picking a random `.db` is refused with a
+  clear message instead of wiping the library. The copy being restored is also
+  protected from pruning during that restore: restoring an old backup while
+  newer ones exist would otherwise delete it before use, and opening a missing
+  path creates an empty database, which would then be restored over the real
+  one.
+- **Startup integrity check**: `PRAGMA integrity_check` runs when the window
+  opens. A healthy file says nothing; a damaged one warns immediately, pointing
+  at the restore action, instead of surfacing later as a failed save.
+
+Restore replays the backup's pages INTO the live connection, so no widget has
+to be rebuilt or re-wired: the materials cache refreshes, the sidebar and every
+list reload, and the editor is cleared (it may have been showing a recipe that
+no longer exists). New `tests/verify_backup_restore.py` (26 checks) covers copy
+content, timestamped names including two copies in one second, rotation,
+restoring over newer data, restoring an old copy without pruning deleting it,
+the safety copy, and the refusal paths; the offscreen UI suite adds 9 checks
+for the menu actions, including that a restore refreshes the clay-bodies list.
+All 672 automated checks pass.
+
+### Post-Phase-5: batch sizes, firing-test bodies, and subtracting a batch
+
+Three gaps from the ranked next-steps list, all in the daily loop of "mix this
+glaze, test it, top up the stock":
+
+- **A recipe remembers its batch size and unit.** `recipes` gained
+  `amount_unit`, `batch_weight` and `batch_weight_unit`, and the editor loads
+  and saves them, so reopening a 2000 g batch no longer recomputes every
+  weight, the inventory verdict and the cost against a default 1000 g. The
+  Inventory tab follows the loaded recipe's batch size too
+  (`InventoryPanel.adopt_batch_weight`), while staying editable for "what if I
+  mix more". A batch-size edit marks the editor modified, so the
+  unsaved-changes guard covers it.
+- **A firing test records what it was tested on.** New `clay_body_id`
+  (`ON DELETE SET NULL`, so deleting a body never deletes test history),
+  `application` (dip/pour/spray/brush, free text), `coats` and
+  `specific_gravity` columns -- all optional, all shown in one "Body / applied"
+  column in the firing history. NULL means "not recorded" rather than a
+  guessed default.
+- **"Subtract this batch from inventory".** The needs table has a button that
+  deducts each material's grams from on-hand stock: the math is a pure
+  `deduction_plan()` in `ui/inventory_logic.py` (floors at zero, skips
+  materials with no inventory record or an unconvertible unit, and names the
+  ones it skipped), and the write goes through
+  `core.models.set_inventory_quantities` in one transaction, so a refused
+  write leaves every quantity untouched. It keeps each row's own unit and
+  reorder threshold, announces the change so an open Inventory screen reloads,
+  and reports failures through the shared failure dialog. It also re-reads the
+  editor's rows right before planning, because the panel is normally fed on a
+  debounce -- clicking straight after an edit would otherwise deduct the
+  amounts from before it.
+
+Existing databases upgrade in place: `_add_missing_columns` adds the columns
+with defaults that keep every old row valid (percent / 1000 g for recipes; no
+body and nothing recorded for firing tests), covered by a check that opens a
+database built with the old schema. New checks: 14 in `verify_phase1.py`,
+7 in `verify_phase4_logic.py` (`deduction_plan`), and 14 in
+`verify_ui_write_handlers.py` (the batch size survives save and reload, the
+firing dialog stores the body/application/coats/SG, and the subtract button
+reduces stock, announces it and explains when there is nothing to subtract,
+even when clicked inside the debounce window right after an edit).
+All 672 automated checks pass.
+
+## Not built yet / known limitations
+
+The web-search material-analysis prefill is the one stretch goal still
+skipped (flagged as such when its phase was built, per the brief's own
+"if this isn't feasible yet, skip it" instruction) -- Stull chart /
+durability triangle rendering, the other stretch goal flagged at the
+same time, was since added post-Phase-5 (see above). Editing or
+deleting an existing material's chemistry data has an edit flow
+(Materials Database tab); editing/deleting a *firing test* does too,
+but there's currently no edit for a firing test's individual photo
+captions/ordering beyond add/remove. See the final wrap-up summary for
+the full picture.

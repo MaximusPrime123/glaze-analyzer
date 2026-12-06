@@ -1,0 +1,12 @@
+# Phase 1 (core data model) uses only the Python standard library
+# (sqlite3, json, dataclasses).
+
+# Phase 2 (chemistry engine) adds:
+numpy==2.4.6
+scipy==1.18.0
+
+# Phase 3 (desktop UI) adds:
+PySide6==6.11.1
+
+# No plotting library is needed: the Stull chart, boron chart and durability
+# triangle are drawn directly in Qt with QPainter (see ui/*_widget.py).

@@ -1,0 +1,801 @@
+"""
+Data model + repository (CRUD) layer.
+
+Dataclasses describe the shape of each record; the *_repository functions
+do the actual SQLite reads/writes. No UI imports here — this module is
+safe to reuse from a desktop app, a REST API, or a mobile front end.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timezone
+from typing import Optional
+
+
+def _utc_now_iso() -> str:
+    """Current UTC time as an ISO-8601 string, for the *_at TEXT columns.
+
+    Derived from a timezone-aware `datetime.now(timezone.utc)` rather than
+    the deprecated `datetime.utcnow()` (which Python 3.12+ warns about and
+    has scheduled for removal).
+
+    The offset is then dropped from the *stored text* only, to keep this
+    exactly in the format previous versions wrote and that existing rows
+    already contain: this app's timestamps sit next to schema defaults
+    based on SQLite's `datetime('now')`, so introducing a `+00:00` suffix
+    partway through a column's history would mix three textual formats in
+    one field. The value itself is UTC either way -- the awareness is in
+    how it's obtained, not in the digits.
+    """
+    return datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds")
+
+
+@contextmanager
+def _transaction(conn: sqlite3.Connection):
+    """Group several statements into one atomic unit of work.
+
+    Commits once on success; on ANY exception (including KeyboardInterrupt)
+    rolls the whole group back and re-raises. That is what keeps a composite
+    write -- a recipe row plus its item rows, or a replaced item list -- from
+    ending up half-saved when one statement in the middle fails.
+
+    Inside a block, use the private non-committing helpers
+    (`_insert_recipe_item` / `_delete_recipe_item`), never the public
+    wrappers: `add_recipe_item()` and `remove_recipe_item()` commit on their
+    own and would end the transaction early.
+    """
+    try:
+        yield conn
+    except BaseException:
+        conn.rollback()
+        raise
+    else:
+        conn.commit()
+
+
+# =======================================================================
+# Dataclasses
+# =======================================================================
+
+@dataclass
+class Material:
+    id: Optional[int]
+    name: str
+    aliases: list[str] = field(default_factory=list)
+    category: str = "other"
+    oxide_analysis: dict[str, float] = field(default_factory=dict)  # {"SiO2": 68.2, ...} weight %
+    loi: Optional[float] = None
+    cost_per_unit: Optional[float] = None
+    cost_unit: str = "lb"
+    usage_count: int = 0
+    source_notes: str = ""
+    verified: bool = False
+
+    @staticmethod
+    def from_row(row: sqlite3.Row) -> "Material":
+        return Material(
+            id=row["id"],
+            name=row["name"],
+            aliases=json.loads(row["aliases"]),
+            category=row["category"],
+            oxide_analysis=json.loads(row["oxide_analysis"]),
+            loi=row["loi"],
+            cost_per_unit=row["cost_per_unit"],
+            cost_unit=row["cost_unit"],
+            usage_count=row["usage_count"],
+            source_notes=row["source_notes"],
+            verified=bool(row["verified"]),
+        )
+
+
+@dataclass
+class RecipeItem:
+    id: Optional[int]
+    recipe_id: int
+    material_id: int
+    amount: float
+    amount_unit: str = "percent"  # 'percent' or 'grams'
+    is_addition: bool = False  # True = colorant/addition on top of the base 100%, False = base glaze material
+    # convenience fields populated on read (not stored in recipe_items table)
+    material_name: Optional[str] = None
+
+    @staticmethod
+    def from_row(row: sqlite3.Row) -> "RecipeItem":
+        return RecipeItem(
+            id=row["id"],
+            recipe_id=row["recipe_id"],
+            material_id=row["material_id"],
+            amount=row["amount"],
+            amount_unit=row["amount_unit"],
+            is_addition=bool(row["is_addition"]),
+            material_name=row["material_name"] if "material_name" in row.keys() else None,
+        )
+
+
+@dataclass
+class Recipe:
+    id: Optional[int]
+    name: str
+    target_cone: Optional[str] = None
+    notes: str = ""
+    date_created: Optional[str] = None
+    items: list[RecipeItem] = field(default_factory=list)
+    # The unit the recipe was entered under and the batch size it is mixed at.
+    # Both are part of the recipe: without them, re-opening a 2000 g batch
+    # recomputes every weight, the inventory verdict and the cost against
+    # whatever default the editor happens to start with.
+    amount_unit: str = "percent"
+    batch_weight: float = 1000.0
+    batch_weight_unit: str = "g"
+
+    @staticmethod
+    def from_row(row: sqlite3.Row) -> "Recipe":
+        return Recipe(
+            id=row["id"],
+            name=row["name"],
+            target_cone=row["target_cone"],
+            notes=row["notes"],
+            date_created=row["date_created"],
+            amount_unit=row["amount_unit"],
+            batch_weight=row["batch_weight"],
+            batch_weight_unit=row["batch_weight_unit"],
+        )
+
+    def total_amount(self) -> float:
+        return sum(item.amount for item in self.items)
+
+
+@dataclass
+class FiringTest:
+    """One test-firing of a recipe (Phase 5) -- a recipe can have any
+    number of these (different kiln, different load, a reformulation
+    attempt), which is why this is its own table rather than fields on
+    Recipe itself."""
+    id: Optional[int]
+    recipe_id: int
+    date_fired: Optional[str] = None
+    cone_fired: Optional[str] = None
+    atmosphere: str = ""
+    surface_result: str = ""
+    defects: list[str] = field(default_factory=list)
+    notes: str = ""
+    photo_paths: list[str] = field(default_factory=list)  # paths relative to the db's own directory -- see core.recipe_files
+    created_at: Optional[str] = None
+    # What it was tested ON. Crazing and shivering are properties of the
+    # glaze/body pair, so a firing result is uninterpretable without it.
+    clay_body_id: Optional[int] = None  # NULL = not recorded; cleared if the body is deleted
+    application: str = ""  # e.g. "Dip", "Pour", "Spray" -- free text
+    coats: Optional[int] = None
+    specific_gravity: Optional[float] = None
+
+    @staticmethod
+    def from_row(row: sqlite3.Row) -> "FiringTest":
+        return FiringTest(
+            id=row["id"],
+            recipe_id=row["recipe_id"],
+            date_fired=row["date_fired"],
+            cone_fired=row["cone_fired"],
+            atmosphere=row["atmosphere"],
+            surface_result=row["surface_result"],
+            defects=json.loads(row["defects"]),
+            notes=row["notes"],
+            photo_paths=json.loads(row["photo_paths"]),
+            created_at=row["created_at"],
+            clay_body_id=row["clay_body_id"],
+            application=row["application"],
+            coats=row["coats"],
+            specific_gravity=row["specific_gravity"],
+        )
+
+
+@dataclass
+class RecipeLogEntry:
+    """Read-only aggregate view for the Recipe Log screen (Phase 5) --
+    not a table of its own, just a recipe plus the pieces of it that
+    the log's search/filters need. See list_recipe_log_entries()."""
+    recipe: Recipe
+    material_names: list[str]
+    firing_tests: list[FiringTest]
+
+
+@dataclass
+class ClayBody:
+    """A user-tracked clay body, for comparing a glaze's estimated COE
+    against a real body's COE (see core.chemistry.compatibility). `coe`
+    is whatever the user enters (a supplier data sheet figure or their
+    own dilatometer reading) -- this app has no clay-body oxide-
+    chemistry model to compute one itself."""
+    id: Optional[int]
+    name: str
+    cone_range: str = ""
+    coe: Optional[float] = None  # x10^-7/degC, same units as coe.py's COEResult.coe_x10_7_per_c
+    notes: str = ""
+
+    @staticmethod
+    def from_row(row: sqlite3.Row) -> "ClayBody":
+        return ClayBody(
+            id=row["id"],
+            name=row["name"],
+            cone_range=row["cone_range"],
+            coe=row["coe"],
+            notes=row["notes"],
+        )
+
+
+@dataclass
+class InventoryItem:
+    id: Optional[int]
+    material_id: int
+    quantity: float
+    unit: str = "lb"
+    reorder_threshold: Optional[float] = None
+    material_name: Optional[str] = None
+
+    @staticmethod
+    def from_row(row: sqlite3.Row) -> "InventoryItem":
+        return InventoryItem(
+            id=row["id"],
+            material_id=row["material_id"],
+            quantity=row["quantity"],
+            unit=row["unit"],
+            reorder_threshold=row["reorder_threshold"],
+            material_name=row["material_name"] if "material_name" in row.keys() else None,
+        )
+
+
+# =======================================================================
+# Materials repository
+# =======================================================================
+
+def add_material(conn: sqlite3.Connection, m: Material) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO materials
+            (name, aliases, category, oxide_analysis, loi, cost_per_unit,
+             cost_unit, usage_count, source_notes, verified)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            m.name,
+            json.dumps(m.aliases),
+            m.category,
+            json.dumps(m.oxide_analysis),
+            m.loi,
+            m.cost_per_unit,
+            m.cost_unit,
+            m.usage_count,
+            m.source_notes,
+            int(m.verified),
+        ),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def get_material(conn: sqlite3.Connection, material_id: int) -> Optional[Material]:
+    row = conn.execute("SELECT * FROM materials WHERE id = ?", (material_id,)).fetchone()
+    return Material.from_row(row) if row else None
+
+
+def get_material_by_name(conn: sqlite3.Connection, name: str) -> Optional[Material]:
+    row = conn.execute("SELECT * FROM materials WHERE name = ?", (name,)).fetchone()
+    return Material.from_row(row) if row else None
+
+
+def list_materials(
+    conn: sqlite3.Connection,
+    category: Optional[str] = None,
+    order_by_usage: bool = False,
+) -> list[Material]:
+    query = "SELECT * FROM materials"
+    params: tuple = ()
+    if category:
+        query += " WHERE category = ?"
+        params = (category,)
+    query += " ORDER BY usage_count DESC, name ASC" if order_by_usage else " ORDER BY name ASC"
+    rows = conn.execute(query, params).fetchall()
+    return [Material.from_row(r) for r in rows]
+
+
+def search_materials(conn: sqlite3.Connection, query: str) -> list[Material]:
+    """Match on name or aliases (simple substring match, case-insensitive)."""
+    like = f"%{query.lower()}%"
+    rows = conn.execute(
+        "SELECT * FROM materials WHERE lower(name) LIKE ? OR lower(aliases) LIKE ? "
+        "ORDER BY usage_count DESC, name ASC",
+        (like, like),
+    ).fetchall()
+    return [Material.from_row(r) for r in rows]
+
+
+def update_material(conn: sqlite3.Connection, m: Material) -> None:
+    if m.id is None:
+        raise ValueError("Material.id is required for update_material")
+    conn.execute(
+        """
+        UPDATE materials SET
+            name = ?, aliases = ?, category = ?, oxide_analysis = ?, loi = ?,
+            cost_per_unit = ?, cost_unit = ?, usage_count = ?, source_notes = ?,
+            verified = ?, updated_at = ?
+        WHERE id = ?
+        """,
+        (
+            m.name,
+            json.dumps(m.aliases),
+            m.category,
+            json.dumps(m.oxide_analysis),
+            m.loi,
+            m.cost_per_unit,
+            m.cost_unit,
+            m.usage_count,
+            m.source_notes,
+            int(m.verified),
+            _utc_now_iso(),
+            m.id,
+        ),
+    )
+    conn.commit()
+
+
+def increment_usage(conn: sqlite3.Connection, material_id: int) -> None:
+    """Bump a material's usage counter — used by the Phase 3 autocomplete to
+    push frequently-used materials to the top of the dropdown."""
+    conn.execute(
+        "UPDATE materials SET usage_count = usage_count + 1 WHERE id = ?",
+        (material_id,),
+    )
+    conn.commit()
+
+
+def delete_material(conn: sqlite3.Connection, material_id: int) -> None:
+    conn.execute("DELETE FROM materials WHERE id = ?", (material_id,))
+    conn.commit()
+
+
+def material_count(conn: sqlite3.Connection) -> int:
+    return conn.execute("SELECT COUNT(*) AS c FROM materials").fetchone()["c"]
+
+
+# =======================================================================
+# Recipes repository
+# =======================================================================
+
+def add_recipes(conn: sqlite3.Connection, recipes: list[Recipe]) -> list[int]:
+    """Insert several NEW recipes, each with its items, as ONE transaction.
+
+    All-or-nothing: if any recipe or any of its items fails (an invalid
+    amount_unit, a material_id with no matching material), the whole batch is
+    rolled back and nothing is saved. That is what the line-blend and
+    triaxial dialogs need -- a half-saved blend series is worse than none.
+    `r.id` is ignored on every entry, so the returned ids are always fresh and
+    are in the order the recipes were given.
+    """
+    recipe_ids: list[int] = []
+    with _transaction(conn):
+        for r in recipes:
+            recipe_ids.append(
+                _write_recipe(
+                    conn,
+                    replace(r, id=None),
+                    [(i.material_id, i.amount, i.amount_unit, i.is_addition) for i in r.items],
+                )
+            )
+    return recipe_ids
+
+
+def add_recipe(conn: sqlite3.Connection, r: Recipe) -> int:
+    """Insert ONE new recipe and its items as one transaction -- a one-recipe
+    add_recipes(). `r.id` is ignored and the returned id is always fresh."""
+    return add_recipes(conn, [r])[0]
+
+
+def _insert_recipe_item(
+    conn: sqlite3.Connection,
+    recipe_id: int,
+    material_id: int,
+    amount: float,
+    amount_unit: str = "percent",
+    is_addition: bool = False,
+) -> int:
+    """Upsert one recipe_items row WITHOUT committing -- the caller owns the
+    transaction (see _transaction). `add_recipe_item` is the public,
+    self-committing wrapper for single-row callers."""
+    if amount_unit not in ("percent", "grams"):
+        raise ValueError("amount_unit must be 'percent' or 'grams'")
+    cur = conn.execute(
+        """
+        INSERT INTO recipe_items (recipe_id, material_id, amount, amount_unit, is_addition)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(recipe_id, material_id) DO UPDATE SET
+            amount = excluded.amount, amount_unit = excluded.amount_unit,
+            is_addition = excluded.is_addition
+        """,
+        (recipe_id, material_id, amount, amount_unit, int(is_addition)),
+    )
+    return cur.lastrowid
+
+
+def add_recipe_item(
+    conn: sqlite3.Connection,
+    recipe_id: int,
+    material_id: int,
+    amount: float,
+    amount_unit: str = "percent",
+    is_addition: bool = False,
+) -> int:
+    """Add/replace a single item and commit it. For a whole-recipe save use
+    save_recipe(), which writes this row inside the recipe's own transaction."""
+    row_id = _insert_recipe_item(conn, recipe_id, material_id, amount, amount_unit, is_addition)
+    conn.commit()
+    return row_id
+
+
+def _replace_recipe_items(
+    conn: sqlite3.Connection,
+    recipe_id: int,
+    items: list[tuple[int, float, str, bool]],
+) -> None:
+    """Delete items no longer present, upsert the rest. Does NOT commit --
+    the caller owns the transaction.
+
+    Run inside one, the deletes roll back with any later failure: the recipe
+    keeps exactly the item list it had before the call, never a mix of old
+    and new rows."""
+    existing_rows = conn.execute(
+        "SELECT material_id FROM recipe_items WHERE recipe_id = ?", (recipe_id,)
+    ).fetchall()
+    existing_ids = {row["material_id"] for row in existing_rows}
+    new_ids = {material_id for material_id, _, _, _ in items}
+
+    for material_id in existing_ids - new_ids:
+        _delete_recipe_item(conn, recipe_id, material_id)
+    for material_id, amount, amount_unit, is_addition in items:
+        _insert_recipe_item(conn, recipe_id, material_id, amount, amount_unit, is_addition)
+
+
+def _write_recipe(
+    conn: sqlite3.Connection,
+    r: Recipe,
+    items: list[tuple[int, float, str, bool]],
+) -> int:
+    """Insert (when r.id is None) or update the recipe row, then replace its
+    item list. Does NOT commit -- the caller owns the transaction."""
+    if r.id is None:
+        recipe_id = conn.execute(
+            "INSERT INTO recipes (name, target_cone, notes, amount_unit, batch_weight, batch_weight_unit) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (r.name, r.target_cone, r.notes, r.amount_unit, r.batch_weight, r.batch_weight_unit),
+        ).lastrowid
+    else:
+        conn.execute(
+            "UPDATE recipes SET name = ?, target_cone = ?, notes = ?, amount_unit = ?, "
+            "batch_weight = ?, batch_weight_unit = ?, updated_at = ? WHERE id = ?",
+            (
+                r.name,
+                r.target_cone,
+                r.notes,
+                r.amount_unit,
+                r.batch_weight,
+                r.batch_weight_unit,
+                _utc_now_iso(),
+                r.id,
+            ),
+        )
+        recipe_id = r.id
+    _replace_recipe_items(conn, recipe_id, items)
+    return recipe_id
+
+
+def save_recipe(
+    conn: sqlite3.Connection,
+    r: Recipe,
+    items: list[tuple[int, float, str, bool]],
+) -> int:
+    """Save a recipe's own fields AND its full item list as ONE transaction.
+
+    This is what the recipe editor's Save button calls. Splitting it into two
+    self-committing calls -- one for the header, one for the items -- leaves a
+    window where a failure (an invalid amount_unit, a material_id with no
+    matching material, a disk error) commits the rename but not the
+    formulation, so the database holds a renamed recipe with its previous
+    item list.
+
+    `r.id is None` inserts a brand-new recipe; otherwise the existing row is
+    updated (and its updated_at bumped). `items` is a list of
+    (material_id, amount, amount_unit, is_addition) tuples describing the
+    complete item list. Returns the recipe id (the new one when inserting)
+    and rolls everything back if any part fails.
+
+    This is the only entry point that writes a recipe's fields together with
+    its items; add_recipe() is a create-only adapter over it. No committing
+    "update just the header" helper is exported on purpose -- that call is
+    what made the editor's save non-atomic.
+    """
+    with _transaction(conn):
+        return _write_recipe(conn, r, items)
+
+
+def set_inventory_quantities(
+    conn: sqlite3.Connection,
+    updates: list[tuple[int, float, str]],
+) -> None:
+    """Set several inventory rows' (quantity, unit) in ONE transaction.
+
+    Used by the Inventory tab's "subtract this batch from stock": a failure
+    partway through must not leave some materials deducted and not others.
+    Only rows that already exist are updated -- this never creates an
+    inventory record for a material that wasn't tracked.
+    """
+    with _transaction(conn):
+        for material_id, quantity, unit in updates:
+            conn.execute(
+                "UPDATE inventory SET quantity = ?, unit = ?, updated_at = ? WHERE material_id = ?",
+                (quantity, unit, _utc_now_iso(), material_id),
+            )
+
+
+def get_recipe(conn: sqlite3.Connection, recipe_id: int) -> Optional[Recipe]:
+    row = conn.execute("SELECT * FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
+    if not row:
+        return None
+    recipe = Recipe.from_row(row)
+    item_rows = conn.execute(
+        """
+        SELECT ri.*, m.name AS material_name
+        FROM recipe_items ri
+        JOIN materials m ON m.id = ri.material_id
+        WHERE ri.recipe_id = ?
+        ORDER BY ri.amount DESC
+        """,
+        (recipe_id,),
+    ).fetchall()
+    recipe.items = [RecipeItem.from_row(r) for r in item_rows]
+    return recipe
+
+
+def list_recipes(conn: sqlite3.Connection) -> list[Recipe]:
+    rows = conn.execute("SELECT * FROM recipes ORDER BY date_created DESC").fetchall()
+    return [Recipe.from_row(r) for r in rows]
+
+
+def delete_recipe(conn: sqlite3.Connection, recipe_id: int) -> None:
+    """Deletes the recipe and (via ON DELETE CASCADE) its recipe_items
+    and firing_tests rows, then removes its on-disk file folder (Phase
+    5 firing-test photos) in one step -- see core.recipe_files.
+
+    The database delete runs inside _transaction, so it is all-or-nothing: a
+    failure rolls back and leaves the recipe (and its items and firing tests)
+    exactly as they were. The folder removal happens only after that commits,
+    so a failure there can never leave the database in a half-deleted state."""
+    with _transaction(conn):
+        conn.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
+    from core.recipe_files import delete_recipe_folder
+
+    delete_recipe_folder(conn, recipe_id)
+
+
+def _delete_recipe_item(conn: sqlite3.Connection, recipe_id: int, material_id: int) -> None:
+    """Delete one recipe_items row WITHOUT committing -- the caller owns the
+    transaction (see _transaction)."""
+    conn.execute(
+        "DELETE FROM recipe_items WHERE recipe_id = ? AND material_id = ?",
+        (recipe_id, material_id),
+    )
+
+
+def remove_recipe_item(conn: sqlite3.Connection, recipe_id: int, material_id: int) -> None:
+    """Remove a single item and commit it."""
+    _delete_recipe_item(conn, recipe_id, material_id)
+    conn.commit()
+
+
+# =======================================================================
+# Firing tests repository (Phase 5)
+# =======================================================================
+
+def add_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO firing_tests
+            (recipe_id, date_fired, cone_fired, atmosphere, surface_result, defects, notes, photo_paths,
+             clay_body_id, application, coats, specific_gravity)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            ft.recipe_id,
+            ft.date_fired,
+            ft.cone_fired,
+            ft.atmosphere,
+            ft.surface_result,
+            json.dumps(ft.defects),
+            ft.notes,
+            json.dumps(ft.photo_paths),
+            ft.clay_body_id,
+            ft.application,
+            ft.coats,
+            ft.specific_gravity,
+        ),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def get_firing_test(conn: sqlite3.Connection, firing_test_id: int) -> Optional[FiringTest]:
+    row = conn.execute("SELECT * FROM firing_tests WHERE id = ?", (firing_test_id,)).fetchone()
+    return FiringTest.from_row(row) if row else None
+
+
+def list_firing_tests(conn: sqlite3.Connection, recipe_id: int) -> list[FiringTest]:
+    """Most recently fired first; undated entries (NULL date_fired)
+    sort after every dated one -- SQLite orders NULL as the smallest
+    value, so DESC naturally puts them last."""
+    rows = conn.execute(
+        "SELECT * FROM firing_tests WHERE recipe_id = ? ORDER BY date_fired DESC, created_at DESC",
+        (recipe_id,),
+    ).fetchall()
+    return [FiringTest.from_row(r) for r in rows]
+
+
+def update_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> None:
+    if ft.id is None:
+        raise ValueError("FiringTest.id is required for update_firing_test")
+    conn.execute(
+        """
+        UPDATE firing_tests SET
+            date_fired = ?, cone_fired = ?, atmosphere = ?, surface_result = ?,
+            defects = ?, notes = ?, photo_paths = ?,
+            clay_body_id = ?, application = ?, coats = ?, specific_gravity = ?
+        WHERE id = ?
+        """,
+        (
+            ft.date_fired,
+            ft.cone_fired,
+            ft.atmosphere,
+            ft.surface_result,
+            json.dumps(ft.defects),
+            ft.notes,
+            json.dumps(ft.photo_paths),
+            ft.clay_body_id,
+            ft.application,
+            ft.coats,
+            ft.specific_gravity,
+            ft.id,
+        ),
+    )
+    conn.commit()
+
+
+def delete_firing_test(conn: sqlite3.Connection, firing_test_id: int) -> None:
+    conn.execute("DELETE FROM firing_tests WHERE id = ?", (firing_test_id,))
+    conn.commit()
+
+
+# =======================================================================
+# Recipe Log (Phase 5) -- read-only aggregate view
+# =======================================================================
+
+def list_recipe_log_entries(conn: sqlite3.Connection) -> list[RecipeLogEntry]:
+    """One RecipeLogEntry per recipe, with its materials-used and full
+    firing-test history attached, for the Recipe Log screen's
+    search/filter to work against. Recipe counts in an app like this
+    are small (a hobbyist's personal formulation log, not a production
+    database), so the straightforward per-recipe get_recipe()/
+    list_firing_tests() calls here favor simplicity over the query
+    consolidation a much larger dataset would call for."""
+    entries = []
+    for summary in list_recipes(conn):
+        full = get_recipe(conn, summary.id)
+        material_names = [item.material_name for item in full.items if item.material_name]
+        firing_tests = list_firing_tests(conn, summary.id)
+        entries.append(RecipeLogEntry(recipe=full, material_names=material_names, firing_tests=firing_tests))
+    return entries
+
+
+# =======================================================================
+# Clay bodies repository
+# =======================================================================
+
+def add_clay_body(conn: sqlite3.Connection, cb: ClayBody) -> int:
+    cur = conn.execute(
+        "INSERT INTO clay_bodies (name, cone_range, coe, notes) VALUES (?, ?, ?, ?)",
+        (cb.name, cb.cone_range, cb.coe, cb.notes),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def get_clay_body(conn: sqlite3.Connection, clay_body_id: int) -> Optional[ClayBody]:
+    row = conn.execute("SELECT * FROM clay_bodies WHERE id = ?", (clay_body_id,)).fetchone()
+    return ClayBody.from_row(row) if row else None
+
+
+def list_clay_bodies(conn: sqlite3.Connection) -> list[ClayBody]:
+    rows = conn.execute("SELECT * FROM clay_bodies ORDER BY name ASC").fetchall()
+    return [ClayBody.from_row(r) for r in rows]
+
+
+def update_clay_body(conn: sqlite3.Connection, cb: ClayBody) -> None:
+    if cb.id is None:
+        raise ValueError("ClayBody.id is required for update_clay_body")
+    conn.execute(
+        "UPDATE clay_bodies SET name = ?, cone_range = ?, coe = ?, notes = ?, updated_at = ? WHERE id = ?",
+        (cb.name, cb.cone_range, cb.coe, cb.notes, _utc_now_iso(), cb.id),
+    )
+    conn.commit()
+
+
+def delete_clay_body(conn: sqlite3.Connection, clay_body_id: int) -> None:
+    conn.execute("DELETE FROM clay_bodies WHERE id = ?", (clay_body_id,))
+    conn.commit()
+
+
+# =======================================================================
+# Inventory repository
+# =======================================================================
+
+def upsert_inventory(
+    conn: sqlite3.Connection,
+    material_id: int,
+    quantity: float,
+    unit: str = "lb",
+    reorder_threshold: Optional[float] = None,
+) -> int:
+    cur = conn.execute(
+        """
+        INSERT INTO inventory (material_id, quantity, unit, reorder_threshold, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(material_id) DO UPDATE SET
+            quantity = excluded.quantity,
+            unit = excluded.unit,
+            reorder_threshold = excluded.reorder_threshold,
+            updated_at = excluded.updated_at
+        """,
+        (material_id, quantity, unit, reorder_threshold, _utc_now_iso()),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def get_inventory_item(conn: sqlite3.Connection, material_id: int) -> Optional[InventoryItem]:
+    row = conn.execute(
+        """
+        SELECT inv.*, m.name AS material_name
+        FROM inventory inv JOIN materials m ON m.id = inv.material_id
+        WHERE inv.material_id = ?
+        """,
+        (material_id,),
+    ).fetchone()
+    return InventoryItem.from_row(row) if row else None
+
+
+def list_inventory(conn: sqlite3.Connection) -> list[InventoryItem]:
+    rows = conn.execute(
+        """
+        SELECT inv.*, m.name AS material_name
+        FROM inventory inv JOIN materials m ON m.id = inv.material_id
+        ORDER BY m.name ASC
+        """
+    ).fetchall()
+    return [InventoryItem.from_row(r) for r in rows]
+
+
+def list_low_stock(conn: sqlite3.Connection) -> list[InventoryItem]:
+    rows = conn.execute(
+        """
+        SELECT inv.*, m.name AS material_name
+        FROM inventory inv JOIN materials m ON m.id = inv.material_id
+        WHERE inv.reorder_threshold IS NOT NULL
+          AND inv.quantity <= inv.reorder_threshold
+        ORDER BY m.name ASC
+        """
+    ).fetchall()
+    return [InventoryItem.from_row(r) for r in rows]
+
+
+def remove_inventory_item(conn: sqlite3.Connection, material_id: int) -> None:
+    conn.execute("DELETE FROM inventory WHERE material_id = ?", (material_id,))
+    conn.commit()

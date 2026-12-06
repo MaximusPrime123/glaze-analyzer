@@ -1,0 +1,242 @@
+"""
+Recipe export: a printable bench sheet (HTML) and a plain CSV of the weights.
+
+Pure functions over the dataclasses in core.models -- no Qt, no file I/O and
+no database access, so both the desktop app and any future REST front end can
+use them. The caller does the writing (and asks the user where to put it) and
+is responsible for converting the recipe's batch weight to grams before
+calling bench_sheet_rows().
+
+Why HTML rather than a PDF: every desktop has a browser, "print to PDF" is one
+menu item away in it, and generating HTML needs no new dependency. The document
+is self-contained (inline CSS, no external resources), so saving it and
+opening it later -- or emailing it to a studio mate -- shows the same thing.
+"""
+
+from __future__ import annotations
+
+import csv
+import html
+import io
+from dataclasses import dataclass
+from typing import Optional
+
+# Amount units are the same two the schema allows (recipe_items.amount_unit).
+PERCENT = "percent"
+GRAMS = "grams"
+
+
+@dataclass(frozen=True)
+class BenchSheetRow:
+    """One material line as it appears on the bench sheet."""
+
+    material_name: str
+    amount: float  # as stored: percent for a percent recipe, grams for a grams one
+    amount_unit: str  # 'percent' or 'grams'
+    weight_g: float  # grams to weigh out for this batch
+    is_addition: bool
+
+
+def _row_unit(item, recipe) -> str:
+    """The unit the item's amount is stored under.
+
+    Rows carry their own unit (the schema allows a mixed recipe even though
+    the editor normalizes), and a row with no unit falls back to the recipe's.
+    """
+    unit = getattr(item, "amount_unit", None) or getattr(recipe, "amount_unit", None)
+    return unit if unit in (PERCENT, GRAMS) else PERCENT
+
+
+def bench_sheet_rows(recipe, materials_by_id: dict, batch_weight_g: Optional[float]) -> list[BenchSheetRow]:
+    """Weigh-out rows for `recipe`, in the order they read on a bench sheet.
+
+    A percent row's weight is `amount%` of `batch_weight_g`; a grams row's
+    weight is its stored amount (batch size is just the recipe total there).
+    Additions are computed by the same rule as base materials -- they are
+    still part of what gets weighed -- but sorted last and flagged, because
+    they go in on top of the base glaze.
+
+    `materials_by_id` maps material id -> Material for display names; an
+    unknown id falls back to the item's own material_name, then to the id.
+    """
+    batch = float(batch_weight_g or 0.0)
+    rows: list[BenchSheetRow] = []
+    for item in recipe.items:
+        material = materials_by_id.get(item.material_id) if materials_by_id else None
+        name = (
+            getattr(material, "name", None)
+            or getattr(item, "material_name", None)
+            or f"Material {item.material_id}"
+        )
+        unit = _row_unit(item, recipe)
+        if unit == GRAMS:
+            weight_g = float(item.amount)
+        else:
+            weight_g = (float(item.amount) / 100.0) * batch
+        rows.append(
+            BenchSheetRow(
+                material_name=name,
+                amount=float(item.amount),
+                amount_unit=unit,
+                weight_g=round(weight_g, 2),
+                is_addition=bool(getattr(item, "is_addition", False)),
+            )
+        )
+    # Base materials first (heaviest first, the way a bench sheet is mixed),
+    # additions last where they are easy to spot.
+    rows.sort(key=lambda row: (row.is_addition, -row.weight_g, row.material_name.lower()))
+    return rows
+
+
+def base_grams(rows: list[BenchSheetRow]) -> float:
+    """Total grams of the base glaze, excluding additions."""
+    return round(sum(row.weight_g for row in rows if not row.is_addition), 2)
+
+
+def total_grams(rows: list[BenchSheetRow]) -> float:
+    """Total grams including additions."""
+    return round(sum(row.weight_g for row in rows), 2)
+
+
+def _firing_cell(value) -> str:
+    return html.escape(str(value)) if value not in (None, "") else "—"
+
+
+def bench_sheet_html(
+    recipe,
+    rows: list[BenchSheetRow],
+    firing_tests: Optional[list] = None,
+    clay_body_names: Optional[dict] = None,
+) -> str:
+    """A complete, print-friendly HTML bench sheet for `recipe`.
+
+    Prints the recipe's own fields (name, cone, batch as entered), every
+    material with its stored amount and the grams to weigh, the notes, and the
+    test-firing history. Every user-supplied string is escaped, so a note or
+    material name containing markup is shown as text rather than rendered.
+    """
+    firing_tests = firing_tests or []
+    clay_body_names = clay_body_names or {}
+    tags = str(getattr(recipe, "tags", "") or "").strip()
+
+    name = html.escape(str(recipe.name or "Untitled recipe"))
+    cone = html.escape(str(recipe.target_cone)) if recipe.target_cone else "—"
+    batch_as_entered = f"{float(recipe.batch_weight):g} {html.escape(str(recipe.batch_weight_unit or 'g'))}"
+    if getattr(recipe, "amount_unit", PERCENT) == GRAMS:
+        batch_as_entered += " (recipe saved in grams)"
+
+    material_rows = []
+    for row in rows:
+        unit_label = f"{row.amount:g} %" if row.amount_unit == PERCENT else f"{row.amount:g} g"
+        material_rows.append(
+            "<tr>"
+            f"<td>{html.escape(row.material_name)}"
+            + (" <span class='tag'>addition</span>" if row.is_addition else "")
+            + "</td>"
+            f"<td class='num'>{unit_label}</td>"
+            f"<td class='num'>{row.weight_g:,.2f} g</td>"
+            "</tr>"
+        )
+    if not material_rows:
+        material_rows.append("<tr><td colspan='3' class='empty'>No materials in this recipe.</td></tr>")
+
+    firing_rows = []
+    for test in firing_tests:
+        body = clay_body_names.get(getattr(test, "clay_body_id", None)) or "—"
+        defects = ", ".join(getattr(test, "defects", []) or []) or "—"
+        applied = getattr(test, "application", "") or ""
+        coats = getattr(test, "coats", None)
+        if coats:
+            applied = f"{applied} ({coats} coats)".strip()
+        firing_rows.append(
+            "<tr>"
+            f"<td>{_firing_cell(getattr(test, 'date_fired', None))}</td>"
+            f"<td>{_firing_cell(getattr(test, 'cone_fired', None))}</td>"
+            f"<td>{_firing_cell(body)}</td>"
+            f"<td>{_firing_cell(getattr(test, 'surface_result', None))}</td>"
+            f"<td>{_firing_cell(applied)}</td>"
+            f"<td>{_firing_cell(defects)}</td>"
+            "</tr>"
+        )
+    if not firing_rows:
+        firing_rows.append("<tr><td colspan='6' class='empty'>No test firings logged yet.</td></tr>")
+
+    notes = html.escape(str(recipe.notes or "")) or "—"
+    tags_line = f"<div class='tags'>Tags: {html.escape(tags)}</div>" if tags else ""
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{name} — bench sheet</title>
+<style>
+  body {{ font-family: Georgia, "Times New Roman", serif; color: #222; margin: 2rem auto; max-width: 46rem; }}
+  h1 {{ font-size: 1.6rem; margin: 0 0 .25rem; }}
+  h2 {{ font-size: 1rem; text-transform: uppercase; letter-spacing: .08em; margin: 1.6rem 0 .4rem; color: #555; }}
+  table {{ width: 100%; border-collapse: collapse; }}
+  th, td {{ text-align: left; padding: .3rem .4rem; border-bottom: 1px solid #ddd; font-size: .95rem; }}
+  th {{ border-bottom: 2px solid #888; font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; }}
+  td.num {{ text-align: right; white-space: nowrap; }}
+  .meta td {{ border: none; padding: .1rem .4rem .1rem 0; }}
+  .tag {{ background: #eee; border-radius: .5rem; padding: 0 .35rem; font-size: .7rem; text-transform: uppercase; }}
+  .tags {{ color: #555; font-size: .9rem; }}
+  .empty {{ color: #777; font-style: italic; }}
+  pre.notes {{ white-space: pre-wrap; font-family: inherit; margin: 0; }}
+  @media print {{ body {{ margin: 0; max-width: none; }} h2 {{ page-break-after: avoid; }} }}
+</style>
+</head>
+<body>
+<h1>{name}</h1>
+<table class="meta">
+  <tr><td>Target cone</td><td><b>{cone}</b></td></tr>
+  <tr><td>Batch</td><td><b>{batch_as_entered}</b></td></tr>
+  <tr><td>Base glaze</td><td><b>{base_grams(rows):,.2f} g</b></td></tr>
+  <tr><td>Total incl. additions</td><td><b>{total_grams(rows):,.2f} g</b></td></tr>
+</table>
+{tags_line}
+<h2>Materials</h2>
+<table>
+  <thead><tr><th>Material</th><th>Amount</th><th>Weigh</th></tr></thead>
+  <tbody>
+    {''.join(material_rows)}
+  </tbody>
+</table>
+<h2>Notes</h2>
+<pre class="notes">{notes}</pre>
+<h2>Test firings</h2>
+<table>
+  <thead><tr><th>Date</th><th>Cone</th><th>Body</th><th>Surface</th><th>Applied</th><th>Defects</th></tr></thead>
+  <tbody>
+    {''.join(firing_rows)}
+  </tbody>
+</table>
+</body>
+</html>
+"""
+
+
+def recipe_csv(recipe, rows: list[BenchSheetRow]) -> str:
+    """`recipe`'s weigh-out as CSV text.
+
+    Shape: a header row (`material,amount,amount_unit,weight_g,addition`),
+    one row per material, a blank line, then `total_g,<grams>`. Amounts are as
+    stored (percent or grams) and `weight_g` is what to weigh for the batch;
+    `addition` is 1/0. Quoting is handled by the csv module, so names and
+    notes containing commas or quotes survive a round trip.
+    """
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(["material", "amount", "amount_unit", "weight_g", "addition"])
+    for row in rows:
+        writer.writerow(
+            [
+                row.material_name,
+                f"{row.amount:g}",
+                row.amount_unit,
+                f"{row.weight_g:g}",
+                "1" if row.is_addition else "0",
+            ]
+        )
+    writer.writerow([])
+    writer.writerow(["total_g", f"{total_grams(rows):g}"])
+    return buffer.getvalue()
