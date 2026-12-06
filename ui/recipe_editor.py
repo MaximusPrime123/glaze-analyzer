@@ -290,6 +290,21 @@ class RecipeEditor(QWidget):
 
         self._on_row_changed()
 
+    def replace_rows(self, rows: list[tuple[Material, float, bool]], unit: str) -> None:
+        """Replace both tables with `rows` -- used by the paste-in importer.
+
+        The header fields (name, cone, tags, batch weight) are left alone so
+        the importer can fill in a new recipe's rows first and then add the
+        suggested name and cone it found in the pasted text.
+        """
+        self.base_table.setRowCount(0)
+        self.addition_table.setRowCount(0)
+        self.unit_combo.setCurrentIndex(0 if unit == PERCENT else 1)
+        for material, amount, is_addition in rows:
+            target = self.addition_table if is_addition else self.base_table
+            self.add_row(target, material=material, amount=amount)
+        self._on_row_changed()
+
     def _row_of_widget(self, table: QTableWidget, widget: QWidget) -> Optional[int]:
         for row in range(table.rowCount()):
             for col in range(table.columnCount()):

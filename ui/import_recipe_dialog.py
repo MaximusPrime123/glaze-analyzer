@@ -1,0 +1,282 @@
+"""
+"Import recipe from text" dialog: paste a recipe, check how each line maps
+onto the materials database, then hand the rows to the recipe editor.
+
+The editor used to be one row at a time, which made bringing in a formulation
+from a book, a workshop handout or glazy.org a retyping exercise.
+core.recipe_import does the text parsing and ui.search_logic.best_match makes
+the first guess at the material; every guess is editable here, and rows that
+aren't a real material are visibly flagged (with the same "Add new material"
+action the editor's own rows have) rather than imported as garbage.
+
+The dialog decides nothing about where the rows go -- it hands back
+`rows`, `unit_mode`, `suggested_name` and `suggested_cone`, and MainWindow
+starts a new recipe with them.
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QDoubleSpinBox,
+    QHeaderView,
+    QLabel,
+    QMessageBox,
+    QPlainTextEdit,
+    QTableWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.models import Material
+from core.recipe_import import GRAMS, PERCENT, parse_recipe_text
+from ui.add_material_dialog import AddMaterialDialog
+from ui.material_search_field import MaterialSearchField
+from ui.materials_cache import MaterialsCache
+from ui.search_logic import best_match, find_exact_match
+from ui.unit_conversion import convert
+
+_SKIP = None  # section combo's "don't import this row" value
+
+
+class ImportRecipeDialog(QDialog):
+    def __init__(self, cache: MaterialsCache, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._cache = cache
+        # Filled in by _rebuild_preview(), read by the caller on accept.
+        self.rows: list[tuple[Material, float, bool]] = []
+        self.unit_mode = PERCENT
+        self.suggested_name: Optional[str] = None
+        self.suggested_cone: Optional[str] = None
+
+        self.setWindowTitle("Import recipe from text")
+        self.resize(780, 620)
+
+        self.text_edit = QPlainTextEdit(self)
+        self.text_edit.setPlaceholderText(
+            "Paste a recipe here, one material per line, e.g.\n\n"
+            "Silica 25\n"
+            "EPK Kaolin 20\n"
+            "Custer Feldspar 35\n"
+            "Whiting 20\n"
+            "+ Cobalt Oxide 2\n\n"
+            "Weights work too (\"Silica 250 g\"), and a \"Colorants\" line switches "
+            "the rows below it to additions."
+        )
+
+        self.preview = QTableWidget(0, 3, self)
+        self.preview.setHorizontalHeaderLabels(["Material", "Amount", "Section"])
+        self.preview.verticalHeader().setVisible(False)
+        self.preview.horizontalHeader().setSectionResizeMode(
+            0, QHeaderView.ResizeMode.Stretch
+        )
+        self.preview.setColumnWidth(1, 110)
+        self.preview.setColumnWidth(2, 150)
+
+        self.summary_label = QLabel(
+            "Paste a recipe above -- the preview updates as you type.", self
+        )
+        self.summary_label.setWordWrap(True)
+        self.summary_label.setStyleSheet("color: #666; font-size: 11px;")
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            parent=self,
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Add as new recipe")
+        buttons.accepted.connect(self._on_accept)
+        buttons.rejected.connect(self.reject)
+
+        # Parsing on every keystroke would rebuild the table (and throw away
+        # any material the user had just corrected); debounce instead.
+        self._parse_timer = QTimer(self)
+        self._parse_timer.setSingleShot(True)
+        self._parse_timer.setInterval(300)
+        self._parse_timer.timeout.connect(self._rebuild_preview)
+        self.text_edit.textChanged.connect(self._parse_timer.start)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel("Paste recipe text:", self))
+        layout.addWidget(self.text_edit, 1)
+        layout.addWidget(
+            QLabel("Preview -- correct any material that matched wrongly:", self)
+        )
+        layout.addWidget(self.preview, 2)
+        layout.addWidget(self.summary_label)
+        layout.addWidget(buttons)
+
+    # -- preview -------------------------------------------------------------
+
+    def _rebuild_preview(self) -> None:
+        parsed = parse_recipe_text(self.text_edit.toPlainText())
+        self.suggested_name = parsed.name
+        self.suggested_cone = parsed.cone
+
+        mode = parsed.unit_mode
+        mixed_units = mode == "mixed"
+        if mixed_units:
+            mode = PERCENT
+        self.unit_mode = mode
+
+        self.preview.setRowCount(0)
+        unmatched = 0
+        left_out_weights = 0
+        for row in parsed.rows:
+            if mixed_units and row.unit != PERCENT:
+                # A weight in an otherwise-percentage paste has no correct
+                # percentage, so leave it out instead of importing a number
+                # that quietly means something else.
+                left_out_weights += 1
+                continue
+
+            material = find_exact_match(self._cache.materials, row.material_name)
+            if material is None:
+                material = best_match(self._cache.materials, row.material_name)
+
+            index = self.preview.rowCount()
+            self.preview.insertRow(index)
+
+            field = MaterialSearchField(self._cache, self.preview)
+            field.addMaterialRequested.connect(
+                lambda text, f=field: self._on_add_material(f, text)
+            )
+            if material is not None:
+                field.set_material(material)
+            else:
+                field.line_edit.setText(row.material_name)
+                field.refresh_status()
+                unmatched += 1
+            self.preview.setCellWidget(index, 0, field)
+
+            spin = QDoubleSpinBox(self.preview)
+            spin.setRange(0.0, 1_000_000.0)
+            spin.setDecimals(2)
+            if mode == GRAMS:
+                spin.setSuffix(" g")
+                spin.setValue(convert(row.amount, row.unit, "g") or 0.0)
+            else:
+                spin.setSuffix(" %")
+                spin.setValue(row.amount)
+            self.preview.setCellWidget(index, 1, spin)
+
+            section = QComboBox(self.preview)
+            section.addItem("Glaze material", False)
+            section.addItem("Colorant", True)
+            section.addItem("Skip", _SKIP)
+            section.setCurrentIndex(1 if row.is_addition else 0)
+            self.preview.setCellWidget(index, 2, section)
+
+        self.preview.resizeRowsToContents()
+        self._update_summary(parsed, mode, unmatched, mixed_units, left_out_weights)
+
+    def _update_summary(
+        self,
+        parsed,
+        mode: str,
+        unmatched: int,
+        mixed_units: bool,
+        left_out_weights: int,
+    ) -> None:
+        parts = [f"{len(parsed.rows)} row(s) found"]
+        if parsed.rows:
+            if mode == PERCENT:
+                base_total = sum(
+                    row.amount
+                    for row in parsed.rows
+                    if row.unit == PERCENT and not row.is_addition
+                )
+                parts.append(f"base total {base_total:.1f}%")
+            else:
+                total = sum(
+                    convert(row.amount, row.unit, "g") or 0.0 for row in parsed.rows
+                )
+                parts.append(f"{total:.0f} g total")
+        if unmatched:
+            parts.append(f"{unmatched} not matched -- pick or add a material")
+        if parsed.skipped:
+            parts.append(f"{len(parsed.skipped)} line(s) ignored")
+        if left_out_weights:
+            parts.append(
+                f"{left_out_weights} weight row(s) left out -- the paste mixes % and weights"
+            )
+        if parsed.cone:
+            parts.append(f"cone: {parsed.cone}")
+        if parsed.name:
+            parts.append(f'name: "{parsed.name}"')
+        if not parsed.rows:
+            parts.append("nothing recognized yet")
+        self.summary_label.setText(" · ".join(parts))
+
+    def _on_add_material(self, field: MaterialSearchField, typed_text: str) -> None:
+        dialog = AddMaterialDialog(self._cache, initial_name=typed_text, parent=self)
+        if dialog.exec() and dialog.created_material is not None:
+            field.select_material(dialog.created_material)
+
+    # -- accept --------------------------------------------------------------
+
+    def _on_accept(self) -> None:
+        # A paste made moments ago may still be inside the debounce window;
+        # parse it now so OK never acts on the previous preview.
+        if self._parse_timer.isActive():
+            self._parse_timer.stop()
+            self._rebuild_preview()
+
+        chosen: list[tuple[Material, float, bool]] = []
+        skipped: list[str] = []
+        duplicates: list[str] = []
+
+        for index in range(self.preview.rowCount()):
+            field: MaterialSearchField = self.preview.cellWidget(index, 0)
+            spin: QDoubleSpinBox = self.preview.cellWidget(index, 1)
+            section: QComboBox = self.preview.cellWidget(index, 2)
+            if field is None or spin is None or section is None:
+                continue
+            if section.currentData() is _SKIP:
+                continue
+
+            material_id = field.current_material_id()
+            material = self._cache.by_id(material_id) if material_id is not None else None
+            if material is None:
+                skipped.append(field.current_text().strip() or f"row {index + 1}")
+                continue
+            if any(existing.id == material.id for existing, _amount, _addition in chosen):
+                duplicates.append(material.name)
+                continue
+            if spin.value() <= 0:
+                skipped.append(material.name)
+                continue
+            chosen.append((material, spin.value(), bool(section.currentData())))
+
+        if not chosen:
+            QMessageBox.information(
+                self,
+                "Nothing to import",
+                "No row has both a material and an amount yet. Pick the materials "
+                "that show \"not found\", or paste the recipe again.",
+            )
+            return
+
+        if skipped or duplicates:
+            lines = []
+            if skipped:
+                lines.append("Skipped (no material or no amount): " + ", ".join(skipped))
+            if duplicates:
+                lines.append(
+                    "Also listed more than once, so only the first was kept: "
+                    + ", ".join(duplicates)
+                )
+            confirm = QMessageBox.question(
+                self,
+                "Import with some rows left out?",
+                "\n\n".join(lines) + f"\n\nImport the other {len(chosen)} row(s)?",
+            )
+            if confirm != QMessageBox.StandardButton.Yes:
+                return
+
+        self.rows = chosen
+        self.accept()

@@ -12,10 +12,11 @@
 #
 # Output: dist\GlazeAnalyzer\GlazeAnalyzer.exe (+ _internal\)
 #
-# The frozen app keeps using core.database's DEFAULT_DB_PATH, which resolves
-# relative to the bundled core/ folder -- i.e. dist\GlazeAnalyzer\data\.
-# build.ps1 copies the current data\ folder next to the exe after building,
-# so the packaged app opens with your real recipes on first launch.
+# The frozen app keeps its database beside the exe: core.database's
+# DEFAULT_DB_PATH resolves against sys.executable when running frozen, so data
+# lives in dist\GlazeAnalyzer\data\ -- outside _internal\, which PyInstaller
+# replaces on every rebuild. build.ps1 seeds that folder from the current
+# data\ on the first build and preserves it afterwards.
 
 from pathlib import Path
 

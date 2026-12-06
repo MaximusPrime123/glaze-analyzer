@@ -67,6 +67,7 @@ from ui.line_blend_dialog import LineBlendDialog
 from ui.triaxial_dialog import TriaxialDialog
 from ui.recipe_editor_logic import build_umf_items
 from ui.revision_history_dialog import RevisionHistoryDialog
+from ui.import_recipe_dialog import ImportRecipeDialog
 from ui.unit_conversion import convert
 
 # Answers ask_unsaved_changes() can return. Anything else counts as Cancel, so
@@ -280,6 +281,15 @@ class MainWindow(QMainWindow):
         history_action = file_menu.addAction("Recipe history…")
         history_action.setToolTip("Every saved version of this recipe, with diffs and restore")
         history_action.triggered.connect(self._on_open_recipe_history)
+
+        file_menu.addSeparator()
+        import_action = file_menu.addAction("Import recipe from text…")
+        import_action.setShortcut("Ctrl+I")
+        import_action.setToolTip(
+            "Paste a recipe from a book, a handout or a website into a new recipe "
+            "instead of retyping it row by row"
+        )
+        import_action.triggered.connect(self._on_import_recipe_text)
 
         self.statusBar().showMessage("Ready", 3000)
 
@@ -625,6 +635,31 @@ class MainWindow(QMainWindow):
         self.editor.mark_clean()
         self._refresh_library_views(select_id=self.current_recipe_id)
         self.statusBar().showMessage(f'Saved "{recipe.name}".', 3000)
+
+    def _on_import_recipe_text(self) -> None:
+        """Paste a recipe into a NEW recipe (File -> Import recipe from text)."""
+        dialog = ImportRecipeDialog(self.cache, parent=self)
+        if not dialog.exec():
+            return
+        # Asked only after the paste has been accepted, so cancelling the
+        # dialog never touches the recipe that is currently open.
+        if not self._confirm_editor_not_lost():
+            return
+        self.current_recipe_id = None
+        self.editor.clear()
+        self.inventory_panel.adopt_batch_weight(1000.0, "g")
+        self._select_recipe_silently(None)
+        self.firing_history_panel.set_recipe(None)
+        self.editor.replace_rows(dialog.rows, dialog.unit_mode)
+        if dialog.suggested_name and not self.editor.name_edit.text().strip():
+            self.editor.name_edit.setText(dialog.suggested_name)
+        if dialog.suggested_cone and not self.editor.target_cone_edit.text().strip():
+            self.editor.target_cone_edit.setText(dialog.suggested_cone)
+        self._on_recipe_changed()
+        self.statusBar().showMessage(
+            f"Imported {len(dialog.rows)} row(s) into a new recipe -- review, then Save.",
+            8000,
+        )
 
     # -- chemistry panel -----------------------------------------------------------
 

@@ -51,3 +51,38 @@ def find_exact_match(materials: list[Material], text: str) -> Optional[Material]
         if any(a.strip().lower() == t for a in m.aliases):
             return m
     return None
+
+
+def best_match(materials: list[Material], text: str) -> Optional[Material]:
+    """The most plausible material for pasted text that isn't an exact match.
+
+    Used by the paste-in recipe importer, where a recipe says "Custer" or
+    "silica" and the database stores "Custer Feldspar"/"Silica". An exact
+    name or alias still wins; otherwise a prefix beats a substring, and the
+    shortest matching string wins so "Silica" is preferred over "Silica
+    Sand - Fine". Returns None rather than guessing when nothing contains
+    the text -- an unmatched row is visible in the import preview, which is
+    safer than silently picking an unrelated material.
+    """
+    exact = find_exact_match(materials, text)
+    if exact is not None:
+        return exact
+
+    needle = " ".join(text.lower().split())
+    if not needle:
+        return None
+
+    best: Optional[Material] = None
+    best_score = -1
+    for m in materials:
+        for candidate in [m.name, *m.aliases]:
+            c = " ".join(candidate.lower().split())
+            if c.startswith(needle):
+                score = 1000 - len(c)
+            elif needle in c:
+                score = 500 - len(c)
+            else:
+                continue
+            if score > best_score:
+                best, best_score = m, score
+    return best

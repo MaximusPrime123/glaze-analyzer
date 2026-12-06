@@ -132,6 +132,7 @@ python tests/verify_revisions.py     # recipe revisions, tags, duplication
 python tests/verify_export.py        # bench sheet (HTML) and CSV export
 python tests/verify_firing_advice.py # recorded defects -> ranked suggestions
 python tests/verify_reference_data.py # chemistry reference-data checks
+python tests/verify_recipe_import.py # paste-in recipe import (text -> rows)
 python main.py                         # launches the desktop app
 .\build.ps1                            # optional: standalone dist\ copy
 ```
@@ -656,7 +657,7 @@ for.
   narrow correctly and its "last fired" columns match the latest firing
   test, confirmed opening a recipe from the log loads it into the editor,
   and confirmed deleting a recipe removes its firing tests (via `ON
-  DELETE CASCADE`) and its entire photo folder. All 827 automated checks
+  DELETE CASCADE`) and its entire photo folder. All 880 automated checks
   pass (22 in `verify_phase5_logic.py`; `verify_phase1.py` covers the
   firing-test/recipe-log/recipe-files layer on top of that).
 
@@ -730,7 +731,7 @@ table has visibly more room, confirmed both charts plot a real point
 with the right region/risk color for each recipe (including the
 durability triangle's point and caption switching from green/"Low risk"
 to orange/"Moderate risk" between the two), and confirmed the Warnings
-tab still surfaces every caveat. All 827 automated checks pass (16
+tab still surfaces every caveat. All 880 automated checks pass (16
 in `tests/verify_chart_geometry.py`; no existing test or other module
 depended on the `ChemistryPanel` attributes this restructure removed).
 
@@ -792,7 +793,7 @@ app: built a cone 6 clear (lands in the glossy/blue zone, right where
 expected relative to the Highest Gloss line) and a battery of synthetic
 positions covering every reachable region, confirmed the legend renders
 and matches the fill colors, and confirmed the "No data" state stays
-legible over the colored background. All 827 automated checks pass.
+legible over the colored background. All 880 automated checks pass.
 
 ### Post-Phase-5: Boron Chart tab (Katz / Ceramic Materials Workshop)
 
@@ -885,7 +886,7 @@ its actual chemistry), a Gerstley-Borate-heavy recipe (X axis stretches
 to fit 0.85 UMF, plots correctly in the red zone), and a zero-boron
 feldspathic recipe (plots green, right on the target line near the top
 -- exactly the "doesn't need boron at high fire" case the rule of
-thumb itself calls normal). All 827 automated checks still pass
+thumb itself calls normal). All 880 automated checks still pass
 (`tests/verify_boron_chart.py` updated for the axis swap, no logic
 changes needed beyond that).
 
@@ -971,7 +972,7 @@ well-matched and a badly-mismatched body, a full side-by-side
 comparison between two chemically-distinct recipes with both charts
 rendering, and a complete 5-step line blend generated, previewed, saved,
 and spot-checked item-by-item against hand-calculated expected amounts.
-All 827 automated checks pass.
+All 880 automated checks pass.
 
 ### Post-Phase-5: batch-size fix — Inventory tab vs. the recipe editor
 
@@ -1084,7 +1085,7 @@ content, timestamped names including two copies in one second, rotation,
 restoring over newer data, restoring an old copy without pruning deleting it,
 the safety copy, and the refusal paths; the offscreen UI suite adds 9 checks
 for the menu actions, including that a restore refreshes the clay-bodies list.
-All 827 automated checks pass.
+All 880 automated checks pass.
 
 ### Post-Phase-5: batch sizes, firing-test bodies, and subtracting a batch
 
@@ -1127,7 +1128,7 @@ database built with the old schema. New checks: 14 in `verify_phase1.py`,
 firing dialog stores the body/application/coats/SG, and the subtract button
 reduces stock, announces it and explains when there is nothing to subtract,
 even when clicked inside the debounce window right after an edit).
-All 827 automated checks pass.
+All 880 automated checks pass.
 
 ### Post-Phase-5: export, advice, revisions, tags, receiving, and the rest
 
@@ -1188,8 +1189,28 @@ grew: 2 in `verify_phase1.py` (tags round-trip and the tags migration), 7 in
 (exported copies, backup age, the staleness note) and 18 in
 `verify_ui_write_handlers.py` (tags and the sidebar filter, duplicate, both
 export formats, the history dialog's diff and restore, the off-machine copy,
-receiving stock, and the firing advice). All 827 automated checks pass across
-23 suites.
+receiving stock, and the firing advice). All 880 automated checks pass across
+24 suites.
+
+### Post-Phase-5: paste-in recipe import
+
+Entering a recipe copied from a book, a workshop handout or glazy.org used to
+mean retyping it one row at a time. **File → Import recipe from text…**
+(Ctrl+I) opens a paste box: `core.recipe_import` reads the text into rows
+(name + amount, or `25 Silica`, weights in g/kg/lb/oz, and a leading `+` or a
+"Colorants" heading for additions), `ui.search_logic.best_match` guesses the
+material for each name ("Custer" → Custer Feldspar), and the dialog previews
+every row with an editable material field, amount and Base/Colorant/Skip
+choice. Nothing is written until the recipe is saved: the import fills a
+**new** recipe, takes the name and cone it found in the paste ("Cone 6
+Clear", "Cone 6 reduction"), and leaves the open recipe untouched beyond the
+usual unsaved-changes prompt. Unmatched rows are flagged rather than guessed,
+and can be created inline with the same "Add new material…" flow the editor
+uses.
+
+The parser is pure (`core/recipe_import.py`), so it is covered headlessly by
+`tests/verify_recipe_import.py` (53 checks). The dialog itself was exercised
+offscreen (paste → preview → editor rows), not visually inspected.
 
 ## Not built yet / known limitations
 
@@ -1212,4 +1233,6 @@ rather than a side-by-side comparison; and the bundled
 `Ceramic_materials.xlsx` at the project root is still not imported --
 its column layout needs mapping decisions, and the seeded material list
 (`core/seed_data.py`) already covers what the chemistry engine needs, so
-the file is kept as reference rather than deleted.
+the file is kept as reference rather than deleted. Recipe import reads
+pasted text only -- pulling a spreadsheet file (including that .xlsx) in
+still needs column-mapping decisions.

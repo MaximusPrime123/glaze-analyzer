@@ -27,7 +27,12 @@ if ($LASTEXITCODE -ne 0) {
 # keeps its database in dist\GlazeAnalyzer\data. Move that folder out of the
 # way first so a rebuild never destroys data the packaged copy has collected.
 $dataTarget = "dist\GlazeAnalyzer\data"
-$stash = "dist\.data-from-last-build"
+# Kept in the system temp folder, not inside dist\ or build\: PyInstaller owns
+# both of those and may clear them, which is the whole thing this avoids.
+$stash = Join-Path $env:TEMP "glaze-analyzer-package-data"
+if (Test-Path $stash) {
+    Remove-Item -Path $stash -Recurse -Force
+}
 if (Test-Path $dataTarget) {
     Move-Item -Path $dataTarget -Destination $stash -Force
 }
