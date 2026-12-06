@@ -495,7 +495,7 @@ Two more real issues turned up from actual use:
   returns every material containing it; searching by an alias resolves
   to the right material and normalizes the field to its canonical name;
   and usage-based ordering still holds (a just-selected material moved
-  to the front of the empty-field "browse everything" list). All 826
+  to the front of the empty-field "browse everything" list). All 827
   automated checks pass (52 of them in the Phase 3 suite).
 
   One follow-up after the `QCompleter` switch: its default popup
@@ -567,7 +567,7 @@ for.
   base + colorants recipe, saving it, and reloading it splits rows back
   into the correct table based on `is_addition`; both total labels
   compute correctly (100.0% base, colorants + combined total in the
-  second section); and all 826 automated checks still pass (52 in the
+  second section); and all 827 automated checks still pass (52 in the
   Phase 3 suite and 64 in Phase 1, covering the new split-total
   functions and the `is_addition` round-trip through
   `rows_to_db_items`/`add_recipe_item`/`save_recipe`).
@@ -636,7 +636,7 @@ for.
   narrow correctly and its "last fired" columns match the latest firing
   test, confirmed opening a recipe from the log loads it into the editor,
   and confirmed deleting a recipe removes its firing tests (via `ON
-  DELETE CASCADE`) and its entire photo folder. All 826 automated checks
+  DELETE CASCADE`) and its entire photo folder. All 827 automated checks
   pass (22 in `verify_phase5_logic.py`; `verify_phase1.py` covers the
   firing-test/recipe-log/recipe-files layer on top of that).
 
@@ -710,7 +710,7 @@ table has visibly more room, confirmed both charts plot a real point
 with the right region/risk color for each recipe (including the
 durability triangle's point and caption switching from green/"Low risk"
 to orange/"Moderate risk" between the two), and confirmed the Warnings
-tab still surfaces every caveat. All 826 automated checks pass (16
+tab still surfaces every caveat. All 827 automated checks pass (16
 in `tests/verify_chart_geometry.py`; no existing test or other module
 depended on the `ChemistryPanel` attributes this restructure removed).
 
@@ -772,7 +772,7 @@ app: built a cone 6 clear (lands in the glossy/blue zone, right where
 expected relative to the Highest Gloss line) and a battery of synthetic
 positions covering every reachable region, confirmed the legend renders
 and matches the fill colors, and confirmed the "No data" state stays
-legible over the colored background. All 826 automated checks pass.
+legible over the colored background. All 827 automated checks pass.
 
 ### Post-Phase-5: Boron Chart tab (Katz / Ceramic Materials Workshop)
 
@@ -865,7 +865,7 @@ its actual chemistry), a Gerstley-Borate-heavy recipe (X axis stretches
 to fit 0.85 UMF, plots correctly in the red zone), and a zero-boron
 feldspathic recipe (plots green, right on the target line near the top
 -- exactly the "doesn't need boron at high fire" case the rule of
-thumb itself calls normal). All 826 automated checks still pass
+thumb itself calls normal). All 827 automated checks still pass
 (`tests/verify_boron_chart.py` updated for the axis swap, no logic
 changes needed beyond that).
 
@@ -951,7 +951,7 @@ well-matched and a badly-mismatched body, a full side-by-side
 comparison between two chemically-distinct recipes with both charts
 rendering, and a complete 5-step line blend generated, previewed, saved,
 and spot-checked item-by-item against hand-calculated expected amounts.
-All 826 automated checks pass.
+All 827 automated checks pass.
 
 ### Post-Phase-5: batch-size fix — Inventory tab vs. the recipe editor
 
@@ -1064,7 +1064,7 @@ content, timestamped names including two copies in one second, rotation,
 restoring over newer data, restoring an old copy without pruning deleting it,
 the safety copy, and the refusal paths; the offscreen UI suite adds 9 checks
 for the menu actions, including that a restore refreshes the clay-bodies list.
-All 826 automated checks pass.
+All 827 automated checks pass.
 
 ### Post-Phase-5: batch sizes, firing-test bodies, and subtracting a batch
 
@@ -1107,7 +1107,7 @@ database built with the old schema. New checks: 14 in `verify_phase1.py`,
 firing dialog stores the body/application/coats/SG, and the subtract button
 reduces stock, announces it and explains when there is nothing to subtract,
 even when clicked inside the debounce window right after an edit).
-All 826 automated checks pass.
+All 827 automated checks pass.
 
 ### Post-Phase-5: export, advice, revisions, tags, receiving, and the rest
 
@@ -1162,13 +1162,13 @@ out of the app, keeping the history of it, and protecting it.
   mtime changed during the run.
 
 New suites: `verify_export.py` (29 checks), `verify_firing_advice.py` (36),
-`verify_reference_data.py` (17) and `verify_revisions.py` (37). Existing suites
+`verify_reference_data.py` (17) and `verify_revisions.py` (38). Existing suites
 grew: 2 in `verify_phase1.py` (tags round-trip and the tags migration), 7 in
 `verify_phase4_logic.py` (`receive_plan`), 8 in `verify_backup_restore.py`
 (exported copies, backup age, the staleness note) and 18 in
 `verify_ui_write_handlers.py` (tags and the sidebar filter, duplicate, both
 export formats, the history dialog's diff and restore, the off-machine copy,
-receiving stock, and the firing advice). All 826 automated checks pass across
+receiving stock, and the firing advice). All 827 automated checks pass across
 23 suites.
 
 ## Not built yet / known limitations

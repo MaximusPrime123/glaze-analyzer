@@ -46,11 +46,10 @@ from core.models import (
 )
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
+from ui.inventory_logic import COMMON_UNITS
 from ui.material_search_field import MaterialSearchField
 from ui.add_material_dialog import AddMaterialDialog
 from ui.receive_stock_dialog import ReceiveStockDialog
-
-COMMON_UNITS = ["lb", "kg", "g", "oz"]
 
 
 class InventoryScreen(QDialog):

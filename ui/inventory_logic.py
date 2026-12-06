@@ -23,6 +23,11 @@ from core.models import Material, InventoryItem
 from ui.recipe_editor_logic import RowState, PERCENT, GRAMS
 from ui.unit_conversion import convert, normalize_unit
 
+# Units the inventory screens offer. Kept here so the inventory screen and the
+# receive dialog can't drift apart (the batch-size list is separate: a batch
+# may be measured in units stock is never kept in).
+COMMON_UNITS = ["lb", "kg", "g", "oz"]
+
 
 @dataclass
 class MaterialNeed:

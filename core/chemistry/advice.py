@@ -87,8 +87,6 @@ def firing_advice(
             "Li2O" in warning or "B2O3" in warning for warning in coe.warnings
         )
 
-    handled_fit_defect = False
-
     # -- crazing / shivering: opposite failures, same pair of numbers ------
     if crazing and shivering:
         advice.suggestions.append(
@@ -106,10 +104,8 @@ def firing_advice(
                 severity="medium",
             )
         )
-        handled_fit_defect = True
     else:
         if crazing:
-            handled_fit_defect = True
             if diff is not None and diff > 0:
                 advice.suggestions.append(
                     Suggestion(
@@ -172,7 +168,6 @@ def firing_advice(
                 )
 
         if shivering:
-            handled_fit_defect = True
             if diff is not None and diff < 0:
                 advice.suggestions.append(
                     Suggestion(
@@ -284,10 +279,9 @@ def firing_advice(
         )
 
     # -- nothing recorded: say something useful either way ----------------
-    if not texts:
-        if mismatch:
-            pass  # the mismatch suggestion above already covers this
-        elif body_known:
+    # (a recorded mismatch already produced its own suggestion above)
+    if not texts and not mismatch:
+        if body_known:
             advice.suggestions.append(
                 Suggestion(
                     title="No defects recorded and the estimates agree",
@@ -315,7 +309,7 @@ def firing_advice(
                     severity="info",
                 )
             )
-    elif not (handled_fit_defect or pinholing or crawling or custom):
+    elif not (crazing or shivering or pinholing or crawling or custom):
         advice.suggestions.append(
             Suggestion(
                 title="Recorded defects that need a human eye",

@@ -379,10 +379,8 @@ class MainWindow(QMainWindow):
         self.cache.refresh()
         self.clay_bodies_screen.refresh()
         self.chem_panel.refresh_clay_bodies()
-        self._reload_recipe_list()
+        self._refresh_library_views()
         self.firing_history_panel.set_recipe(None)
-        self.recipe_log_screen.refresh()
-        self.recipe_comparison_screen.refresh_recipe_list()
         if self.inventory_screen is not None:
             self.inventory_screen.reload()
         self._on_recipe_changed()
@@ -423,6 +421,16 @@ class MainWindow(QMainWindow):
             if select_id is not None and recipe.id == select_id:
                 self.recipe_list.setCurrentItem(item)
         self.recipe_list.blockSignals(False)
+
+    def _refresh_library_views(self, select_id: Optional[int] = None) -> None:
+        """Rebuild every view that keeps its own copy of the recipe list.
+
+        A save, delete, duplicate, blend or restore all change that list; this
+        is the one place that knows which views have to follow.
+        """
+        self._reload_recipe_list(select_id=select_id)
+        self.recipe_log_screen.refresh()
+        self.recipe_comparison_screen.refresh_recipe_list()
 
     def open_recipe_by_id(self, recipe_id: int) -> None:
         """Selects the given recipe in the sidebar, which fires
@@ -540,9 +548,7 @@ class MainWindow(QMainWindow):
             )
             return
         copy = get_recipe(self.conn, new_id)
-        self._reload_recipe_list()
-        self.recipe_log_screen.refresh()
-        self.recipe_comparison_screen.refresh_recipe_list()
+        self._refresh_library_views()
         self.open_recipe_by_id(new_id)
         self.statusBar().showMessage(
             f'Duplicated as "{copy.name}".' if copy else "Recipe duplicated.", 5000
@@ -579,9 +585,7 @@ class MainWindow(QMainWindow):
         self.current_recipe_id = None
         self.editor.clear()
         self.firing_history_panel.set_recipe(None)
-        self._reload_recipe_list()
-        self.recipe_log_screen.refresh()
-        self.recipe_comparison_screen.refresh_recipe_list()
+        self._refresh_library_views()
         self.statusBar().showMessage("Recipe deleted.", 3000)
         self._on_recipe_changed()
 
@@ -619,9 +623,7 @@ class MainWindow(QMainWindow):
             self.firing_history_panel.set_recipe(self.current_recipe_id)
 
         self.editor.mark_clean()
-        self._reload_recipe_list(select_id=self.current_recipe_id)
-        self.recipe_log_screen.refresh()
-        self.recipe_comparison_screen.refresh_recipe_list()
+        self._refresh_library_views(select_id=self.current_recipe_id)
         self.statusBar().showMessage(f'Saved "{recipe.name}".', 3000)
 
     # -- chemistry panel -----------------------------------------------------------
@@ -705,7 +707,7 @@ class MainWindow(QMainWindow):
         wants_csv = str(chosen).lower().endswith(".csv") or "csv" in (selected_filter or "").lower()
         try:
             if wants_csv:
-                text = recipe_csv(recipe, rows)
+                text = recipe_csv(rows)
             else:
                 text = bench_sheet_html(
                     recipe,
@@ -738,10 +740,8 @@ class MainWindow(QMainWindow):
             self.editor.load_recipe(recipe)
             self.inventory_panel.adopt_batch_weight(recipe.batch_weight, recipe.batch_weight_unit)
             self._on_recipe_changed()
-        self._reload_recipe_list()
+        self._refresh_library_views()
         self._select_recipe_silently(self.current_recipe_id)
-        self.recipe_log_screen.refresh()
-        self.recipe_comparison_screen.refresh_recipe_list()
         self.statusBar().showMessage("Restored an earlier version of this recipe.", 6000)
 
     def _on_copy_backup(self) -> None:
@@ -785,9 +785,7 @@ class MainWindow(QMainWindow):
         # same set of refreshes _on_save_recipe/_on_delete_recipe do
         # (including Compare Recipes' own recipe list, which a line blend
         # just added to).
-        self._reload_recipe_list()
-        self.recipe_log_screen.refresh()
-        self.recipe_comparison_screen.refresh_recipe_list()
+        self._refresh_library_views()
 
     # -- triaxial blends -----------------------------------------------------------------
 
@@ -800,9 +798,7 @@ class MainWindow(QMainWindow):
         # Same reasoning as _on_line_blend_saved: new recipes were added
         # directly to the database, so every widget with its own
         # snapshot of the recipe list needs telling.
-        self._reload_recipe_list()
-        self.recipe_log_screen.refresh()
-        self.recipe_comparison_screen.refresh_recipe_list()
+        self._refresh_library_views()
         self.statusBar().showMessage("Triaxial blend recipes saved.", 3000)
 
     # -- window lifecycle ----------------------------------------------------------

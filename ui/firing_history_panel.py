@@ -184,7 +184,7 @@ class FiringHistoryPanel(QWidget):
             self.table.setRowCount(0)
             self.table.setVisible(False)
             self._loading_table = False
-            self.advice_box.setVisible(False)
+            self._update_advice()
             return
 
         self.placeholder_label.setVisible(False)
@@ -239,7 +239,7 @@ class FiringHistoryPanel(QWidget):
             self.table.setItem(row, COL_NOTES, notes_item)
         self.table.resizeRowsToContents()
         self._loading_table = False
-        self.advice_box.setVisible(False)
+        self._update_advice()
 
     # -- actions -----------------------------------------------------------------
 

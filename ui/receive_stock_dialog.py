@@ -28,11 +28,9 @@ from PySide6.QtWidgets import (
 
 from core.models import get_inventory_item, upsert_inventory
 from ui.error_reporting import report_write_failure
-from ui.inventory_logic import receive_plan
+from ui.inventory_logic import COMMON_UNITS, receive_plan
 from ui.material_search_field import MaterialSearchField
 from ui.materials_cache import MaterialsCache
-
-COMMON_UNITS = ["lb", "kg", "g", "oz"]
 
 
 class ReceiveStockDialog(QDialog):

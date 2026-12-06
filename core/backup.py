@@ -56,6 +56,22 @@ def list_backups(db_path: Path | str) -> list[Path]:
     return sorted(folder.glob(f"{_PREFIX}*{_SUFFIX}"), reverse=True)
 
 
+def _write_snapshot(conn: sqlite3.Connection, target: Path) -> Path:
+    """Write a consistent copy of `conn` to `target`, via `.part` then rename.
+
+    Shared by the rotating backups and the off-machine copy, so neither can
+    leave a half-written file that later looks like a real backup.
+    """
+    partial = Path(str(target) + ".part")
+    dest = sqlite3.connect(partial)
+    try:
+        conn.backup(dest)
+    finally:
+        dest.close()
+    partial.replace(target)
+    return target
+
+
 def create_backup(
     conn: sqlite3.Connection,
     db_path: Path | str,
@@ -79,13 +95,7 @@ def create_backup(
         counter += 1
         target = folder / f"{_PREFIX}{stamp}-{counter}{_SUFFIX}"
 
-    partial = target.with_suffix(".part")
-    dest = sqlite3.connect(partial)
-    try:
-        conn.backup(dest)
-    finally:
-        dest.close()
-    partial.replace(target)
+    _write_snapshot(conn, target)
 
     prune_backups(db_path, keep=keep, protect=protect)
     return target
@@ -119,14 +129,7 @@ def export_backup(conn: sqlite3.Connection, destination: Path | str) -> Path:
     """
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    partial = Path(str(destination) + ".part")
-    dest = sqlite3.connect(partial)
-    try:
-        conn.backup(dest)
-    finally:
-        dest.close()
-    partial.replace(destination)
-    return destination
+    return _write_snapshot(conn, destination)
 
 
 def latest_backup_age_days(db_path: Path | str, now: datetime | None = None) -> float | None:

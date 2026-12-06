@@ -16,24 +16,39 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-# Header fields a snapshot stores, in the order a diff reports them.
-HEADER_FIELDS: tuple[tuple[str, str], ...] = (
+# Scalar header fields a diff reports, in display order. The batch size is not
+# one of them: its weight and unit belong together on a single line, so
+# _batch_line handles it separately (between the fields above and below).
+_SIMPLE_FIELDS: tuple[tuple[str, str], ...] = (
     ("name", "name"),
     ("target_cone", "target cone"),
     ("amount_unit", "amount unit"),
-    ("batch_weight", "batch weight"),
-    ("batch_weight_unit", "batch weight unit"),
     ("tags", "tags"),
-    ("notes", "notes"),
 )
-
-# How an amount is shown in a diff: "20%" or "150 g".
-_UNIT_SUFFIX = {"percent": "%", "grams": " g"}
 
 
 def format_amount(amount: float, amount_unit: str) -> str:
-    suffix = _UNIT_SUFFIX.get(amount_unit, f" {amount_unit}")
-    return f"{amount:g}{suffix}"
+    return f"{amount:g}%" if amount_unit == "percent" else f"{amount:g} g"
+
+
+def _field_line(old: dict[str, Any], new: dict[str, Any], key: str, label: str) -> Optional[str]:
+    before = old.get(key, "")
+    after = new.get(key, "")
+    if before == after:
+        return None
+    if key == "notes":
+        # The full text can be long; the diff is a summary, not a copy.
+        return "notes changed"
+    return f"{label}: {before or '(none)'} -> {after or '(none)'}"
+
+
+def _batch_line(old: dict[str, Any], new: dict[str, Any]) -> Optional[str]:
+    """One line for the batch size, which only means anything with its unit."""
+    before = (old.get("batch_weight") or 0.0, old.get("batch_weight_unit", ""))
+    after = (new.get("batch_weight") or 0.0, new.get("batch_weight_unit", ""))
+    if before == after:
+        return None
+    return f"batch weight: {before[0]:g} {before[1]} -> {after[0]:g} {after[1]}"
 
 
 def snapshot_from_recipe(recipe) -> dict[str, Any]:
@@ -61,7 +76,7 @@ def snapshot_from_recipe(recipe) -> dict[str, Any]:
         "amount_unit": recipe.amount_unit,
         "batch_weight": recipe.batch_weight,
         "batch_weight_unit": recipe.batch_weight_unit,
-        "tags": getattr(recipe, "tags", "") or "",
+        "tags": recipe.tags or "",
         "items": items,
     }
 
@@ -108,30 +123,19 @@ def diff_snapshots(
     An empty list means the two saves hold the same formulation.
     """
     lines: list[str] = []
-
-    for key, label in HEADER_FIELDS:
-        old_value = old.get(key, "")
-        new_value = new.get(key, "")
-        if old_value == new_value:
-            continue
-        if key == "notes":
-            # The full text can be long; the diff is a summary, not a copy.
-            lines.append("notes changed")
-        elif key == "batch_weight":
-            unit_key = "batch_weight_unit"
-            old_unit = old.get(unit_key, "")
-            new_unit = new.get(unit_key, "")
-            lines.append(
-                f"batch weight: {old_value:g} {old_unit} -> {new_value:g} {new_unit}"
-                if old_unit == new_unit
-                else f"batch weight: {old_value:g} {old_unit} -> {new_value:g} {new_unit}"
-            )
-        else:
-            lines.append(f"{label}: {old_value or '(none)'} -> {new_value or '(none)'}")
+    for key, label in _SIMPLE_FIELDS:
+        line = _field_line(old, new, key, label)
+        if line:
+            lines.append(line)
+    batch_line = _batch_line(old, new)
+    if batch_line:
+        lines.append(batch_line)
+    notes_line = _field_line(old, new, "notes", "notes")
+    if notes_line:
+        lines.append(notes_line)
 
     old_items = _items_by_id(old)
     new_items = _items_by_id(new)
-    unit = new.get("amount_unit") or old.get("amount_unit") or "percent"
 
     for material_id in sorted(set(old_items) | set(new_items)):
         before = old_items.get(material_id)
@@ -152,7 +156,4 @@ def diff_snapshots(
             if bool(before.get("is_addition")) != bool(after.get("is_addition")):
                 where = "colorants" if after.get("is_addition") else "glaze materials"
                 lines.append(f"{label}: moved to {where}")
-    # `unit` is only used to keep the signature honest about what the amounts
-    # mean; individual rows carry their own unit, which is what gets printed.
-    del unit
     return lines

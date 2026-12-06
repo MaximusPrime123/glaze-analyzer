@@ -102,6 +102,12 @@ def run() -> bool:
             before["items"][1],
         ],
     }
+    unit_only = dict(before, batch_weight_unit="lb")
+    check(
+        "a batch-unit change alone is reported with it",
+        diff_snapshots(before, unit_only) == ["batch weight: 1000 g -> 1000 lb"],
+        str(diff_snapshots(before, unit_only)),
+    )
     check(
         "an amount change is reported material by material",
         diff_snapshots(before, edited) == ["Custer Feldspar: 80% -> 70%"],

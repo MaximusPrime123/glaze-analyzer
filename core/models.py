@@ -146,7 +146,7 @@ class Recipe:
             amount_unit=row["amount_unit"],
             batch_weight=row["batch_weight"],
             batch_weight_unit=row["batch_weight_unit"],
-            tags=row["tags"] if "tags" in row.keys() else "",
+            tags=row["tags"],
         )
 
     def total_amount(self) -> float:
@@ -479,7 +479,7 @@ def _write_recipe(
                 r.amount_unit,
                 r.batch_weight,
                 r.batch_weight_unit,
-                normalize_tags(getattr(r, "tags", "")),
+                normalize_tags(r.tags),
             ),
         ).lastrowid
     else:
@@ -493,7 +493,7 @@ def _write_recipe(
                 r.amount_unit,
                 r.batch_weight,
                 r.batch_weight_unit,
-                normalize_tags(getattr(r, "tags", "")),
+                normalize_tags(r.tags),
                 _utc_now_iso(),
                 r.id,
             ),

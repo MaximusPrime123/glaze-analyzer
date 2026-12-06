@@ -62,7 +62,7 @@ def bench_sheet_rows(recipe, materials_by_id: dict, batch_weight_g: Optional[flo
     batch = float(batch_weight_g or 0.0)
     rows: list[BenchSheetRow] = []
     for item in recipe.items:
-        material = materials_by_id.get(item.material_id) if materials_by_id else None
+        material = (materials_by_id or {}).get(item.material_id)
         name = (
             getattr(material, "name", None)
             or getattr(item, "material_name", None)
@@ -117,7 +117,7 @@ def bench_sheet_html(
     """
     firing_tests = firing_tests or []
     clay_body_names = clay_body_names or {}
-    tags = str(getattr(recipe, "tags", "") or "").strip()
+    tags = str(recipe.tags or "").strip()
 
     name = html.escape(str(recipe.name or "Untitled recipe"))
     cone = html.escape(str(recipe.target_cone)) if recipe.target_cone else "—"
@@ -215,8 +215,8 @@ def bench_sheet_html(
 """
 
 
-def recipe_csv(recipe, rows: list[BenchSheetRow]) -> str:
-    """`recipe`'s weigh-out as CSV text.
+def recipe_csv(rows: list[BenchSheetRow]) -> str:
+    """The weigh-out rows as CSV text.
 
     Shape: a header row (`material,amount,amount_unit,weight_g,addition`),
     one row per material, a blank line, then `total_g,<grams>`. Amounts are as

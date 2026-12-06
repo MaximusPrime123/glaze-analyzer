@@ -17,7 +17,6 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QVBoxLayout,
@@ -90,10 +89,7 @@ class RevisionHistoryDialog(QDialog):
         self.list_widget.clear()
         for revision in self._revisions:
             item_count = len(revision.snapshot.get("items", []))
-            label = f"{revision.saved_at} — {item_count} material row(s)"
-            item = QListWidgetItem(label)
-            item.setData(Qt.ItemDataRole.UserRole, revision.id)
-            self.list_widget.addItem(item)
+            self.list_widget.addItem(QListWidgetItem(f"{revision.saved_at} — {item_count} material row(s)"))
         self.list_widget.blockSignals(False)
 
         if not self._revisions:

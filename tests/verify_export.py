@@ -139,7 +139,7 @@ def run() -> bool:
     # ===================================================================
     print("== recipe_csv ==")
 
-    csv_text = recipe_csv(percent_recipe, rows)
+    csv_text = recipe_csv(rows)
     csv_lines = [line for line in csv_text.splitlines() if line]
     check(
         "the CSV header is stable",
@@ -156,7 +156,7 @@ def run() -> bool:
     )
 
     comma_recipe = make_recipe([make_item(5, 50.0, material_name="Frit, leadless")])
-    comma_csv = recipe_csv(comma_recipe, bench_sheet_rows(comma_recipe, {}, 1000.0))
+    comma_csv = recipe_csv(bench_sheet_rows(comma_recipe, {}, 1000.0))
     check("a material name with a comma is quoted, not split", '"Frit, leadless",50,percent,500,0' in comma_csv)
 
     # ===================================================================
