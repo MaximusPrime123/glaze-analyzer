@@ -1,0 +1,70 @@
+# -*- mode: python ; coding: utf-8 -*-
+#
+# PyInstaller build spec for the Ceramic Glaze Analyzer.
+#
+# This file only describes how to *copy* the app into a standalone folder --
+# it changes nothing about how the app is developed. Keep editing main.py,
+# core/ and ui/ and running `python main.py` as usual; run the build whenever
+# you want a copy that works on a machine without Python installed.
+#
+# Build:  python -m PyInstaller --noconfirm --clean GlazeAnalyzer.spec
+#   or:  .\build.ps1
+#
+# Output: dist\GlazeAnalyzer\GlazeAnalyzer.exe (+ _internal\)
+#
+# The frozen app keeps using core.database's DEFAULT_DB_PATH, which resolves
+# relative to the bundled core/ folder -- i.e. dist\GlazeAnalyzer\data\.
+# build.ps1 copies the current data\ folder next to the exe after building,
+# so the packaged app opens with your real recipes on first launch.
+
+from pathlib import Path
+
+ROOT = Path(SPECPATH)
+
+analysis = Analysis(
+    ["main.py"],
+    pathex=[str(ROOT)],
+    binaries=[],
+    datas=[],
+    hiddenimports=[],
+    hookspath=[],
+    hooksconfig={},
+    runtime_hooks=[],
+    # The verification scripts are not imported by the app; leave them (and
+    # the unrelated GUIs/libs the standard library drags in) out of the build.
+    # Keep the standard library itself intact: numpy's testing shim imports
+    # unittest, so excluding it crashes scipy on the first import.
+    excludes=["tests", "pytest", "matplotlib", "pandas"],
+    noarchive=False,
+    optimize=0,
+)
+
+pyz = PYZ(analysis.pure)
+
+exe = EXE(
+    pyz,
+    analysis.scripts,
+    [],
+    exclude_binaries=True,
+    name="GlazeAnalyzer",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=False,  # GUI app: no console window, like the .bat launcher
+    disable_windowed_traceback=False,
+    argv_emulation=False,
+    target_arch=None,
+    codesign_identity=None,
+    entitlements_file=None,
+)
+
+coll = COLLECT(
+    exe,
+    analysis.binaries,
+    analysis.datas,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    name="GlazeAnalyzer",
+)

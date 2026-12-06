@@ -133,6 +133,7 @@ python tests/verify_export.py        # bench sheet (HTML) and CSV export
 python tests/verify_firing_advice.py # recorded defects -> ranked suggestions
 python tests/verify_reference_data.py # chemistry reference-data checks
 python main.py                         # launches the desktop app
+.\build.ps1                            # optional: standalone dist\ copy
 ```
 
 Every suite is standalone and exits non-zero on failure, so all of them can
@@ -148,6 +149,25 @@ the run (no suite may touch it).
 
 `init_db.py` and the seeding step are both idempotent — safe to run
 repeatedly without creating duplicate materials.
+
+### Building a standalone copy (optional)
+
+To use the app on a computer without Python installed, build a
+self-contained Windows folder -- the source tree is not changed and you keep
+editing it and running `python main.py` as usual:
+
+```powershell
+python -m pip install --user pyinstaller   # once
+.\build.ps1
+```
+
+That writes `dist\GlazeAnalyzer\GlazeAnalyzer.exe` (+ `_internal\`), with
+PySide6, numpy and scipy bundled, and copies the current `data\` folder
+beside the exe so the packaged app opens with the real recipes. The packaged
+copy keeps its own database from then on (a snapshot, not a second live
+app); `build\` and `dist\` are git-ignored, so rebuilding is always safe.
+Both are skipped by version control, and deleting them loses nothing but
+the build itself.
 
 ### A note on how Phase 3 was verified
 

@@ -7,6 +7,8 @@ data/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+build/
+dist/
 
 # Half-written files (backup copies are written as *.part, then renamed)
 *.part

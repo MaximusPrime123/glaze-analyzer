@@ -10,9 +10,24 @@ which contains the repository functions.
 from __future__ import annotations
 
 import sqlite3
+import sys
 from pathlib import Path
 
-DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "glaze_analyzer.db"
+
+def _default_data_dir() -> Path:
+    """Where the live data folder lives.
+
+    From source that's `data/` beside main.py. In a packaged build (see
+    build.ps1) the code sits inside `_internal/`, which the next rebuild
+    replaces wholesale, so the database goes beside the exe instead -- that
+    keeps a packaged app's recipes and photos across rebuilds.
+    """
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent / "data"
+    return Path(__file__).resolve().parent.parent / "data"
+
+
+DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
