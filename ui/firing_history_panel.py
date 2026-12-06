@@ -14,10 +14,11 @@ Phase 4's inventory cross-reference already has for an unsaved recipe.
 
 from __future__ import annotations
 
+import html
 import sqlite3
 from typing import Optional
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -28,6 +29,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QHeaderView,
     QMessageBox,
+    QTextEdit,
 )
 
 from core.models import delete_firing_test, get_firing_test, list_clay_bodies, list_firing_tests
@@ -56,6 +58,10 @@ class FiringHistoryPanel(QWidget):
         super().__init__(parent)
         self._conn = conn
         self._recipe_id: Optional[int] = None
+        # Callable(firing_test) -> FiringAdvice | None, supplied by MainWindow
+        # (it owns the chemistry panel that knows the recipe's COE).
+        self._advice_provider = None
+        self._loading_table = False
 
         self.placeholder_label = QLabel(self)
         self.placeholder_label.setStyleSheet("color: #666; font-style: italic;")
@@ -97,12 +103,22 @@ class FiringHistoryPanel(QWidget):
         self.table.setMinimumHeight(120)
         self.table.setMaximumHeight(220)
 
+        # Ranked suggestions for the selected firing (see core.chemistry.advice).
+        # Hidden until a row is selected and there is something to say.
+        self.advice_box = QTextEdit(self)
+        self.advice_box.setReadOnly(True)
+        self.advice_box.setMaximumHeight(130)
+        self.advice_box.setVisible(False)
+        self.advice_box.setStyleSheet("color: #333; background: #fafafa; font-size: 12px;")
+        self.table.itemSelectionChanged.connect(self._update_advice)
+
         self.photo_gallery = PhotoGallery(self._conn, self)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.placeholder_label)
         layout.addLayout(top_row)
         layout.addWidget(self.table)
+        layout.addWidget(self.advice_box)
         layout.addWidget(self.photo_gallery, stretch=1)
 
         self.set_recipe(None)
@@ -113,6 +129,43 @@ class FiringHistoryPanel(QWidget):
         self._recipe_id = recipe_id
         self.refresh()
 
+    def set_advice_provider(self, provider) -> None:
+        """Register a callable(firing_test) -> FiringAdvice | None."""
+        self._advice_provider = provider
+
+    def _update_advice(self) -> None:
+        """Show the advice for the selected firing test, if any."""
+        if self._loading_table or self._advice_provider is None:
+            return
+        row = self.table.currentRow()
+        if row < 0:
+            self.advice_box.setVisible(False)
+            return
+        date_item = self.table.item(row, COL_DATE)
+        firing_test_id = date_item.data(Qt.ItemDataRole.UserRole) if date_item else None
+        if firing_test_id is None:
+            self.advice_box.setVisible(False)
+            return
+        firing_test = get_firing_test(self._conn, firing_test_id)
+        if firing_test is None:
+            self.advice_box.setVisible(False)
+            return
+        advice = self._advice_provider(firing_test)
+        if advice is None or not advice.suggestions:
+            self.advice_box.setVisible(False)
+            return
+        marks = {"high": "▲", "medium": "•", "info": "·"}
+        lines = [
+            f"{marks.get(s.severity, '·')} <b>{html.escape(s.title)}</b> — {html.escape(s.detail)}"
+            for s in advice.suggestions
+        ]
+        if advice.notes:
+            lines.append(
+                f"<span style='color:#777;font-size:11px'>{html.escape(advice.notes[-1])}</span>"
+            )
+        self.advice_box.setHtml("<br>".join(lines))
+        self.advice_box.setVisible(True)
+
     def refresh(self) -> None:
         # Covers both cases with one call: the recipe itself changed
         # (set_recipe() calling this), and just the firing tests changed
@@ -120,6 +173,7 @@ class FiringHistoryPanel(QWidget):
         # id) -- either way the gallery's photo set needs to be current.
         self.photo_gallery.set_recipe(self._recipe_id)
 
+        self._loading_table = True
         if self._recipe_id is None:
             self.placeholder_label.setText(
                 "Save this recipe first to start logging test firings -- firing "
@@ -129,6 +183,8 @@ class FiringHistoryPanel(QWidget):
             self.add_btn.setEnabled(False)
             self.table.setRowCount(0)
             self.table.setVisible(False)
+            self._loading_table = False
+            self.advice_box.setVisible(False)
             return
 
         self.placeholder_label.setVisible(False)
@@ -143,7 +199,9 @@ class FiringHistoryPanel(QWidget):
         clay_body_names = {body.id: body.name for body in list_clay_bodies(self._conn)}
         self.table.setRowCount(len(tests))
         for row, ft in enumerate(tests):
-            self.table.setItem(row, COL_DATE, QTableWidgetItem(ft.date_fired or "—"))
+            date_item = QTableWidgetItem(ft.date_fired or "—")
+            date_item.setData(Qt.ItemDataRole.UserRole, ft.id)
+            self.table.setItem(row, COL_DATE, date_item)
             self.table.setItem(row, COL_CONE, QTableWidgetItem(ft.cone_fired or "—"))
 
             edit_btn = QPushButton("Edit", self.table)
@@ -180,6 +238,8 @@ class FiringHistoryPanel(QWidget):
             notes_item.setToolTip(ft.notes)
             self.table.setItem(row, COL_NOTES, notes_item)
         self.table.resizeRowsToContents()
+        self._loading_table = False
+        self.advice_box.setVisible(False)
 
     # -- actions -----------------------------------------------------------------
 

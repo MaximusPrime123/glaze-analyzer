@@ -21,7 +21,7 @@ from typing import Optional
 
 from core.models import Material, InventoryItem
 from ui.recipe_editor_logic import RowState, PERCENT, GRAMS
-from ui.unit_conversion import convert
+from ui.unit_conversion import convert, normalize_unit
 
 
 @dataclass
@@ -191,6 +191,31 @@ def deduction_plan(needs: list[MaterialNeed], inventory_by_material_id: dict) ->
             )
         )
     return deductions, skipped
+
+
+def receive_plan(current, added_quantity: float, added_unit: str) -> tuple[float, str]:
+    """New (quantity, unit) after a shipment arrives, or ValueError.
+
+    `current` is the existing InventoryItem (or None when the material isn't
+    tracked yet). The shipment is converted INTO the unit the stock is kept in,
+    so receiving 1 kg of something tracked in lb doesn't silently rewrite the
+    unit -- the row keeps whatever unit the user chose. An unrecognised unit is
+    refused rather than guessed, since a wrong conversion would corrupt stock.
+    """
+    if added_quantity < 0:
+        raise ValueError("Received quantity must not be negative.")
+    normalized = normalize_unit(added_unit)
+    if normalized is None:
+        raise ValueError(f"Unrecognized unit: {added_unit!r}")
+    if current is None:
+        return (round(added_quantity, 4), normalized)
+    added_g = convert(added_quantity, normalized, "g")
+    if added_g is None:
+        raise ValueError(f"Can't convert {normalized} to grams.")
+    added_in_stock_unit = convert(added_g, "g", current.unit)
+    if added_in_stock_unit is None:
+        raise ValueError(f"Can't convert {normalized} into the stock unit {current.unit!r}.")
+    return (round(current.quantity + added_in_stock_unit, 4), current.unit)
 
 
 def shopping_list_items(needs: list[MaterialNeed]) -> list[MaterialNeed]:

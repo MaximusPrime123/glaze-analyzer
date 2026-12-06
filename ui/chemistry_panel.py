@@ -188,6 +188,22 @@ class ChemistryPanel(QWidget):
         self.refresh_clay_bodies()
         self._set_empty_state(NO_MATERIALS_MESSAGE)
 
+    # -- state for other views ---------------------------------------------
+
+    @property
+    def current_coe(self):
+        """COEResult for the loaded recipe, or None when nothing is computed.
+
+        Exposed so the Firing History tab can explain a recorded defect using
+        the same numbers this panel shows, instead of recomputing them.
+        """
+        return self._current_coe
+
+    @property
+    def current_compatibility(self):
+        """CompatibilityResult for the loaded recipe and picked body, or None."""
+        return self._current_compat
+
     # -- clay body compatibility -----------------------------------------------
 
     def refresh_clay_bodies(self) -> None:

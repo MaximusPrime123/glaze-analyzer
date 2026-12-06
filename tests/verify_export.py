@@ -1,0 +1,219 @@
+"""
+Export module validation suite (core/export.py).
+
+Covers the pure half of the bench-sheet feature: turning stored amounts into
+grams to weigh, and rendering that as CSV text and as a self-contained HTML
+document. The Qt side (File -> Export recipe sheet...) is covered by
+tests/verify_ui_write_handlers.py; nothing here needs a database.
+
+Run: python tests/verify_export.py
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core.export import bench_sheet_html, bench_sheet_rows, base_grams, recipe_csv, total_grams
+from core.models import FiringTest, Material, Recipe, RecipeItem
+
+PASS: list[str] = []
+FAIL: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = ""):
+    if condition:
+        PASS.append(name)
+    else:
+        FAIL.append(f"{name}" + (f" -- {detail}" if detail else ""))
+
+
+def make_material(id_, name: str) -> Material:
+    return Material(id=id_, name=name)
+
+
+def make_item(
+    material_id: int,
+    amount: float,
+    unit: str = "percent",
+    addition: bool = False,
+    material_name: str | None = None,
+) -> RecipeItem:
+    return RecipeItem(
+        id=None,
+        recipe_id=1,
+        material_id=material_id,
+        amount=amount,
+        amount_unit=unit,
+        is_addition=addition,
+        material_name=material_name,
+    )
+
+
+def make_recipe(
+    items: list[RecipeItem],
+    name: str = "Cone 6 Clear",
+    cone: str | None = "cone 6",
+    notes: str = "",
+    unit: str = "percent",
+    batch: float = 1000.0,
+    batch_unit: str = "g",
+) -> Recipe:
+    return Recipe(
+        id=1,
+        name=name,
+        target_cone=cone,
+        notes=notes,
+        items=items,
+        amount_unit=unit,
+        batch_weight=batch,
+        batch_weight_unit=batch_unit,
+    )
+
+
+def run() -> bool:
+    materials = {
+        1: make_material(1, "Custer Feldspar"),
+        2: make_material(2, "EPK Kaolin"),
+        3: make_material(3, "Silica"),
+        4: make_material(4, "Cobalt Oxide"),
+    }
+
+    # ===================================================================
+    # bench_sheet_rows: amounts -> grams
+    # ===================================================================
+    print("== bench_sheet_rows ==")
+
+    percent_recipe = make_recipe(
+        [
+            make_item(1, 40.0),
+            make_item(2, 20.0),
+            make_item(3, 40.0),
+            make_item(4, 2.0, addition=True),
+        ],
+        notes="Base clear",
+        batch=2000.0,
+    )
+    rows = bench_sheet_rows(percent_recipe, materials, 2000.0)
+    by_name = {row.material_name: row for row in rows}
+
+    check("percent row weight is its percentage of the batch", by_name["Custer Feldspar"].weight_g == 800.0)
+    check("a 2% addition on a 2000 g batch weighs 40 g", by_name["Cobalt Oxide"].weight_g == 40.0)
+    check("additions are flagged", by_name["Cobalt Oxide"].is_addition is True)
+    check("base materials are not flagged as additions", by_name["EPK Kaolin"].is_addition is False)
+    check("additions sort after the base materials", rows[-1].material_name == "Cobalt Oxide")
+    check("base materials sort heaviest first", [r.material_name for r in rows[:3]] == ["Custer Feldspar", "Silica", "EPK Kaolin"])
+    check("base_grams sums only the base materials", base_grams(rows) == 2000.0, str(base_grams(rows)))
+    check("total_grams includes the additions", total_grams(rows) == 2040.0)
+
+    grams_recipe = make_recipe(
+        [make_item(1, 500.0, unit="grams"), make_item(2, 250.0, unit="grams")],
+        unit="grams",
+        batch=None,
+    )
+    grams_rows = bench_sheet_rows(grams_recipe, materials, None)
+    check(
+        "a grams recipe weighs exactly its stored amounts",
+        [row.weight_g for row in grams_rows] == [500.0, 250.0],
+        str([row.weight_g for row in grams_rows]),
+    )
+    check("a grams recipe with no batch size does not divide by zero", total_grams(grams_rows) == 750.0)
+
+    zero_batch_rows = bench_sheet_rows(percent_recipe, materials, 0.0)
+    check(
+        "a percent recipe with a zero batch weighs zero, not an error",
+        all(row.weight_g == 0.0 for row in zero_batch_rows),
+    )
+
+    unknown_material_item = make_item(99, 10.0, material_name="Mystery Frit")
+    unnamed_item = make_item(98, 5.0)
+    fallback_rows = bench_sheet_rows(make_recipe([unknown_material_item, unnamed_item]), materials, 1000.0)
+    fallback_by_name = {row.material_name: row for row in fallback_rows}
+    check("an unknown material falls back to the item's stored name", "Mystery Frit" in fallback_by_name)
+    check("an item with no name at all is labelled by its id", "Material 98" in fallback_by_name)
+
+    # ===================================================================
+    # recipe_csv
+    # ===================================================================
+    print("== recipe_csv ==")
+
+    csv_text = recipe_csv(percent_recipe, rows)
+    csv_lines = [line for line in csv_text.splitlines() if line]
+    check(
+        "the CSV header is stable",
+        csv_lines[0] == "material,amount,amount_unit,weight_g,addition",
+        csv_lines[0],
+    )
+    check("the CSV has a row per material", len(csv_lines) == 1 + len(rows) + 1)
+    check("the CSV ends with the batch total", csv_lines[-1] == "total_g,2040", csv_lines[-1])
+    check("an addition is marked in the CSV", any(line.endswith(",1") for line in csv_lines))
+    check(
+        "the CSV carries the grams to weigh",
+        "Custer Feldspar,40,percent,800,0" in csv_lines,
+        str([line for line in csv_lines if line.startswith("Custer")]),
+    )
+
+    comma_recipe = make_recipe([make_item(5, 50.0, material_name="Frit, leadless")])
+    comma_csv = recipe_csv(comma_recipe, bench_sheet_rows(comma_recipe, {}, 1000.0))
+    check("a material name with a comma is quoted, not split", '"Frit, leadless",50,percent,500,0' in comma_csv)
+
+    # ===================================================================
+    # bench_sheet_html
+    # ===================================================================
+    print("== bench_sheet_html ==")
+
+    firings = [
+        FiringTest(
+            id=1,
+            recipe_id=1,
+            date_fired="2026-03-01",
+            cone_fired="6",
+            surface_result="Glossy",
+            defects=["Crazing"],
+            clay_body_id=7,
+            application="Dip",
+            coats=2,
+        )
+    ]
+    doc = bench_sheet_html(
+        make_recipe(
+            [make_item(1, 40.0), make_item(2, 60.0)],
+            name="Clear <b>Base</b>",
+            notes="Don't add <script>alert('x')</script>",
+            batch=2000.0,
+        ),
+        rows,
+        firings,
+        {7: "B-Mix 5"},
+    )
+    check("the document is a complete HTML page", doc.startswith("<!DOCTYPE html>") and doc.rstrip().endswith("</html>"))
+    check("the recipe name appears (escaped)", "Clear &lt;b&gt;Base&lt;/b&gt;" in doc)
+    check("a note containing markup is escaped, not rendered", "<script>" not in doc and "&lt;script&gt;" in doc)
+    check("the sheet shows the grams to weigh", "800.00 g" in doc)
+    check("the sheet shows the batch as entered", "2000 g" in doc)
+    check("the firing history names the clay body", "B-Mix 5" in doc)
+    check("the firing history shows the defects", "Crazing" in doc)
+    check("the firing history shows how it was applied", "Dip (2 coats)" in doc)
+
+    no_firings_doc = bench_sheet_html(percent_recipe, rows)
+    check("a recipe with no firings says so", "No test firings logged yet." in no_firings_doc)
+
+    empty_doc = bench_sheet_html(make_recipe([]), [])
+    check("an empty recipe still renders a usable sheet", "No materials in this recipe." in empty_doc)
+
+    # ===================================================================
+    # Report
+    # ===================================================================
+    print()
+    print(f"{len(PASS)} passed, {len(FAIL)} failed")
+    if FAIL:
+        print("\nFAILURES:")
+        for failure in FAIL:
+            print(f"  - {failure}")
+    return len(FAIL) == 0
+
+
+if __name__ == "__main__":
+    sys.exit(0 if run() else 1)

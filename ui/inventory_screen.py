@@ -48,6 +48,7 @@ from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.material_search_field import MaterialSearchField
 from ui.add_material_dialog import AddMaterialDialog
+from ui.receive_stock_dialog import ReceiveStockDialog
 
 COMMON_UNITS = ["lb", "kg", "g", "oz"]
 
@@ -112,9 +113,14 @@ class InventoryScreen(QDialog):
         add_row.addWidget(self.new_threshold_spin)
         add_row.addWidget(add_btn)
 
+        receive_btn = QPushButton("Receive stock…", self)
+        receive_btn.setToolTip("Add a delivery to on-hand stock (converts into the row's own unit).")
+        receive_btn.clicked.connect(self._on_receive_clicked)
+
         close_btn = QPushButton("Close", self)
         close_btn.clicked.connect(self.close)
         bottom_row = QHBoxLayout()
+        bottom_row.addWidget(receive_btn)
         bottom_row.addStretch(1)
         bottom_row.addWidget(close_btn)
 
@@ -252,6 +258,14 @@ class InventoryScreen(QDialog):
             return
         self.table.removeRow(actual_row)
         self.inventoryChanged.emit()
+
+    # -- receiving -------------------------------------------------------------
+
+    def _on_receive_clicked(self) -> None:
+        dialog = ReceiveStockDialog(self._conn, self._cache, self)
+        if dialog.exec():
+            self.reload()
+            self.inventoryChanged.emit()
 
     # -- add new ---------------------------------------------------------------
 

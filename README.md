@@ -128,6 +128,10 @@ python tests/verify_atomic_saves.py    # recipe-write atomicity suite
 python tests/verify_ui_write_handlers.py  # UI failure dialogs + debounce (offscreen)
 python tests/verify_material_field.py  # material field: no duplicate name, dropdown (offscreen)
 python tests/verify_backup_restore.py  # backup copies, rotation, restore, refusals
+python tests/verify_revisions.py     # recipe revisions, tags, duplication
+python tests/verify_export.py        # bench sheet (HTML) and CSV export
+python tests/verify_firing_advice.py # recorded defects -> ranked suggestions
+python tests/verify_reference_data.py # chemistry reference-data checks
 python main.py                         # launches the desktop app
 ```
 
@@ -137,6 +141,10 @@ be run at once with:
 ```bash
 for f in tests/verify_*.py; do python "$f" || break; done
 ```
+
+`python run_all_tests.py` does the same thing with a per-suite summary, a
+total check count, and a warning if `data/glaze_analyzer.db` changed during
+the run (no suite may touch it).
 
 `init_db.py` and the seeding step are both idempotent — safe to run
 repeatedly without creating duplicate materials.
@@ -487,7 +495,7 @@ Two more real issues turned up from actual use:
   returns every material containing it; searching by an alias resolves
   to the right material and normalizes the field to its canonical name;
   and usage-based ordering still holds (a just-selected material moved
-  to the front of the empty-field "browse everything" list). All 672
+  to the front of the empty-field "browse everything" list). All 826
   automated checks pass (52 of them in the Phase 3 suite).
 
   One follow-up after the `QCompleter` switch: its default popup
@@ -559,7 +567,7 @@ for.
   base + colorants recipe, saving it, and reloading it splits rows back
   into the correct table based on `is_addition`; both total labels
   compute correctly (100.0% base, colorants + combined total in the
-  second section); and all 672 automated checks still pass (52 in the
+  second section); and all 826 automated checks still pass (52 in the
   Phase 3 suite and 64 in Phase 1, covering the new split-total
   functions and the `is_addition` round-trip through
   `rows_to_db_items`/`add_recipe_item`/`save_recipe`).
@@ -628,7 +636,7 @@ for.
   narrow correctly and its "last fired" columns match the latest firing
   test, confirmed opening a recipe from the log loads it into the editor,
   and confirmed deleting a recipe removes its firing tests (via `ON
-  DELETE CASCADE`) and its entire photo folder. All 672 automated checks
+  DELETE CASCADE`) and its entire photo folder. All 826 automated checks
   pass (22 in `verify_phase5_logic.py`; `verify_phase1.py` covers the
   firing-test/recipe-log/recipe-files layer on top of that).
 
@@ -702,7 +710,7 @@ table has visibly more room, confirmed both charts plot a real point
 with the right region/risk color for each recipe (including the
 durability triangle's point and caption switching from green/"Low risk"
 to orange/"Moderate risk" between the two), and confirmed the Warnings
-tab still surfaces every caveat. All 672 automated checks pass (16
+tab still surfaces every caveat. All 826 automated checks pass (16
 in `tests/verify_chart_geometry.py`; no existing test or other module
 depended on the `ChemistryPanel` attributes this restructure removed).
 
@@ -764,7 +772,7 @@ app: built a cone 6 clear (lands in the glossy/blue zone, right where
 expected relative to the Highest Gloss line) and a battery of synthetic
 positions covering every reachable region, confirmed the legend renders
 and matches the fill colors, and confirmed the "No data" state stays
-legible over the colored background. All 672 automated checks pass.
+legible over the colored background. All 826 automated checks pass.
 
 ### Post-Phase-5: Boron Chart tab (Katz / Ceramic Materials Workshop)
 
@@ -857,7 +865,7 @@ its actual chemistry), a Gerstley-Borate-heavy recipe (X axis stretches
 to fit 0.85 UMF, plots correctly in the red zone), and a zero-boron
 feldspathic recipe (plots green, right on the target line near the top
 -- exactly the "doesn't need boron at high fire" case the rule of
-thumb itself calls normal). All 672 automated checks still pass
+thumb itself calls normal). All 826 automated checks still pass
 (`tests/verify_boron_chart.py` updated for the axis swap, no logic
 changes needed beyond that).
 
@@ -943,7 +951,7 @@ well-matched and a badly-mismatched body, a full side-by-side
 comparison between two chemically-distinct recipes with both charts
 rendering, and a complete 5-step line blend generated, previewed, saved,
 and spot-checked item-by-item against hand-calculated expected amounts.
-All 672 automated checks pass.
+All 826 automated checks pass.
 
 ### Post-Phase-5: batch-size fix — Inventory tab vs. the recipe editor
 
@@ -1056,7 +1064,7 @@ content, timestamped names including two copies in one second, rotation,
 restoring over newer data, restoring an old copy without pruning deleting it,
 the safety copy, and the refusal paths; the offscreen UI suite adds 9 checks
 for the menu actions, including that a restore refreshes the clay-bodies list.
-All 672 automated checks pass.
+All 826 automated checks pass.
 
 ### Post-Phase-5: batch sizes, firing-test bodies, and subtracting a batch
 
@@ -1099,7 +1107,69 @@ database built with the old schema. New checks: 14 in `verify_phase1.py`,
 firing dialog stores the body/application/coats/SG, and the subtract button
 reduces stock, announces it and explains when there is nothing to subtract,
 even when clicked inside the debounce window right after an edit).
-All 672 automated checks pass.
+All 826 automated checks pass.
+
+### Post-Phase-5: export, advice, revisions, tags, receiving, and the rest
+
+The eight-item pass over the "what next" list. The themes are getting the data
+out of the app, keeping the history of it, and protecting it.
+
+- **Printable bench sheet and CSV export** (`core/export.py`, File → Export
+  recipe sheet…). One self-contained HTML document per recipe with inline print
+  CSS -- cone, batch as entered plus total grams, every material's weigh-out,
+  tags, notes and the firing history -- or the same rows as CSV. Percent
+  recipes scale to the batch, grams recipes use the typed amounts, additions
+  are marked, and every user-typed string is HTML-escaped.
+- **Firing results become advice** (`core/chemistry/advice.py`). Selecting a
+  firing test in the Firing History tab shows ranked suggestions: crazing with
+  a glaze COE above the body's points at lowering expansion, shivering at
+  raising it, pinholing at bisque/hold/thinner application, crawling at
+  application and bisque; a missing clay body is the first thing to record.
+  Contradictory defects flag a data-entry problem instead of inventing a fix,
+  and every result says these are starting points to test, not guarantees.
+- **Recipe revisions with diffs and restore** (`recipe_revisions`,
+  `core/revisions.py`, File → Recipe history…). A save that actually changes
+  the formulation appends a JSON snapshot inside the same transaction, so the
+  history can never disagree with the recipe. The dialog lists versions
+  newest-first, shows what changed in each (amounts, added/removed materials,
+  unit, batch, tags, notes) and restores one. Restoring is a normal save, so it
+  appears in the history and can itself be undone; deleting a recipe deletes
+  its revisions (`ON DELETE CASCADE`).
+- **Search, tags and duplicate** (`recipes.tags`, sidebar). The filter box
+  matches names and tags as you type; tags are a free-text editor field,
+  normalized to lower-case comma-separated labels; Duplicate copies the recipe
+  and nothing else (no firing history or photos) under a collision-free
+  "(copy)" name.
+- **Reference-data sweep** (`core/chemistry/`). The COE colorant note the
+  reference table promised is now emitted when an as-fired analysis contains at
+  least 1.0 wt% of a zero-contribution oxide, and `ZrSiO4` is no longer treated
+  as an unnamed minor oxide: it is split into its ZrO2/SiO2 mass fractions, so
+  an analysis that quotes zircon as a compound gives the same UMF as the
+  ZrO2+SiO2 form instead of silently dropping both.
+- **Stock receiving** (Inventory → Receive stock…, `receive_plan`). Adds a
+  delivery to on-hand stock, converting into the row's own unit and keeping its
+  reorder threshold; an unrecognized unit is refused rather than guessed. A
+  startup status line also names how many materials are at or below their
+  reorder threshold.
+- **Backups off the machine** (File → Copy latest backup to…, plus a stale
+  reminder). Writes a consistent copy wherever you point it (USB stick, synced
+  folder) with the same `.part`-then-rename safety as the rotating backups; the
+  status bar says when the newest backup is missing or older than seven days.
+- **Version control and one test command** (`.gitignore`, `run_all_tests.py`).
+  The project is a local git repository with `data/` (database, backups, photo
+  folders) ignored, dependencies pinned to the versions in use, and a runner
+  that executes every suite, totals the checks and warns if the live database's
+  mtime changed during the run.
+
+New suites: `verify_export.py` (29 checks), `verify_firing_advice.py` (36),
+`verify_reference_data.py` (17) and `verify_revisions.py` (37). Existing suites
+grew: 2 in `verify_phase1.py` (tags round-trip and the tags migration), 7 in
+`verify_phase4_logic.py` (`receive_plan`), 8 in `verify_backup_restore.py`
+(exported copies, backup age, the staleness note) and 18 in
+`verify_ui_write_handlers.py` (tags and the sidebar filter, duplicate, both
+export formats, the history dialog's diff and restore, the off-machine copy,
+receiving stock, and the firing advice). All 826 automated checks pass across
+23 suites.
 
 ## Not built yet / known limitations
 
@@ -1111,5 +1181,15 @@ same time, was since added post-Phase-5 (see above). Editing or
 deleting an existing material's chemistry data has an edit flow
 (Materials Database tab); editing/deleting a *firing test* does too,
 but there's currently no edit for a firing test's individual photo
-captions/ordering beyond add/remove. See the final wrap-up summary for
-the full picture.
+captions/ordering beyond add/remove.
+
+The post-Phase-5 export/revision/tag/backup work above removed most of
+the older "can't do that yet" list. What is still deliberately missing:
+the exported bench sheet is HTML (print-ready, opens in any browser)
+rather than a PDF; tags are free text with no tag manager or way to
+rename one across recipes; revisions show a one-line-per-change diff
+rather than a side-by-side comparison; and the bundled
+`Ceramic_materials.xlsx` at the project root is still not imported --
+its column layout needs mapping decisions, and the seeded material list
+(`core/seed_data.py`) already covers what the chemistry engine needs, so
+the file is kept as reference rather than deleted.

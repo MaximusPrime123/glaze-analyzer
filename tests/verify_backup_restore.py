@@ -27,11 +27,14 @@ from core.backup import (
     BACKUP_KEEP,
     backup_folder,
     create_backup,
+    export_backup,
     inspect_backup,
     integrity_problems,
+    latest_backup_age_days,
     list_backups,
     prune_backups,
     restore_backup,
+    stale_backup_note,
 )
 from core.database import get_connection
 
@@ -193,6 +196,49 @@ def run() -> bool:
         check("the refusal says which tables are missing", "missing tables" in (message or ""), str(message))
 
         check("a healthy database reports no integrity problems", integrity_problems(conn) == [])
+
+        # ===================================================================
+        # off-machine copies and the staleness reminder
+        # ===================================================================
+        print("== off-machine copies and the backup reminder ==")
+
+        exported = tmp / "usb" / "glaze-backup.db"
+        export_backup(conn, exported)
+        check("export_backup writes the copy where it was asked", exported.exists() and exported.stat().st_size > 0)
+        check("an exported copy is a usable backup", inspect_backup(exported) == [], str(inspect_backup(exported)))
+
+        exported_conn = sqlite3.connect(exported)
+        try:
+            exported_names = sorted(
+                row[0] for row in exported_conn.execute("SELECT name FROM recipes")
+            )
+        finally:
+            exported_conn.close()
+        check(
+            "the exported copy carries the same recipes",
+            exported_names == sorted(recipe.name for recipe in models.list_recipes(conn)),
+            str(exported_names),
+        )
+
+        check(
+            "a freshly written copy is less than a day old",
+            (latest_backup_age_days(db_path) or 99.0) < 1.0,
+        )
+        check("a fresh backup does not trigger the reminder", stale_backup_note(db_path) is None)
+        check(
+            "a backup older than the limit is reported",
+            "backup" in (stale_backup_note(db_path, max_age_days=0.0) or "").lower(),
+        )
+        never_backed_up = tmp / "no-backups-here" / "app.db"
+        check(
+            "a database with no backups says so at startup",
+            "no database backup" in (stale_backup_note(never_backed_up) or "").lower(),
+            str(stale_backup_note(never_backed_up)),
+        )
+        check(
+            "no backups means no age",
+            latest_backup_age_days(never_backed_up) is None,
+        )
     finally:
         conn.close()
         shutil.rmtree(tmp, ignore_errors=True)

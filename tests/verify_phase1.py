@@ -329,6 +329,13 @@ def main() -> None:
             reloaded_batch.batch_weight == 750.0 and reloaded_batch.batch_weight_unit == "g",
         )
 
+        batch_recipe.tags = "Matte, Food safe, matte"
+        models.save_recipe(conn, batch_recipe, [(custer.id, 100.0, "grams", False)])
+        check(
+            "recipe tags round-trip, normalized",
+            models.get_recipe(conn, batch_recipe_id).tags == "matte,food safe",
+        )
+
         firing_body_id = models.add_clay_body(conn, models.ClayBody(id=None, name="Firing Body", coe=60.0))
         body_ft_id = models.add_firing_test(
             conn,
@@ -417,6 +424,8 @@ def main() -> None:
                 "an older database gains the recipe batch columns with usable defaults",
                 tuple(legacy_row) == ("percent", 1000.0, "g"),
             )
+            recipe_columns = {row["name"] for row in migrated.execute("PRAGMA table_info(recipes)")}
+            check("an older database gains the recipe tags column", "tags" in recipe_columns)
             ft_columns = {row["name"] for row in migrated.execute("PRAGMA table_info(firing_tests)")}
             check(
                 "an older database gains the firing-test body/application columns",

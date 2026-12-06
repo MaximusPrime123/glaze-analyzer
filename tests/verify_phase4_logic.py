@@ -28,6 +28,7 @@ from ui.recipe_editor_logic import RowState, PERCENT, GRAMS
 from ui.inventory_logic import (
     compute_batch_needs,
     deduction_plan,
+    receive_plan,
     shopping_list_items,
     needs_review_items,
     estimate_batch_cost,
@@ -210,6 +211,48 @@ def run():
 
     none_deductions, none_skipped = deduction_plan([], {})
     check("deduction_plan on no needs writes nothing", none_deductions == [] and none_skipped == [])
+
+    # ===================================================================
+    # inventory_logic.receive_plan
+    # ===================================================================
+    print("== inventory_logic.receive_plan ==")
+
+    new_quantity, new_unit = receive_plan(None, 25.0, "lb")
+    check("receiving an untracked material starts its stock at the shipment", (new_quantity, new_unit) == (25.0, "lb"))
+
+    stock = InventoryItem(id=1, material_id=1, quantity=2.0, unit="lb")
+    quantity, unit = receive_plan(stock, 1.0, "lb")
+    check("receiving in the stock's own unit adds directly", (quantity, unit) == (3.0, "lb"))
+
+    quantity, unit = receive_plan(stock, 1.0, "kg")
+    check(
+        "receiving kg into stock kept in lb converts the shipment",
+        abs(quantity - 2.0 - 2.2046226218) < 1e-3 and unit == "lb",
+        f"{quantity} {unit}",
+    )
+    check("receiving never rewrites the row's unit", unit == "lb")
+
+    try:
+        receive_plan(stock, -1.0, "lb")
+        negative_refused = False
+    except ValueError:
+        negative_refused = True
+    check("a negative delivery is refused", negative_refused)
+
+    try:
+        receive_plan(stock, 1.0, "bag")
+        bad_unit_refused = False
+    except ValueError:
+        bad_unit_refused = True
+    check("an unrecognized delivery unit is refused rather than guessed", bad_unit_refused)
+
+    weird_stock = InventoryItem(id=2, material_id=2, quantity=1.0, unit="bag")
+    try:
+        receive_plan(weird_stock, 1.0, "lb")
+        weird_refused = False
+    except ValueError:
+        weird_refused = True
+    check("a stock row in an unconvertible unit refuses the delivery", weird_refused)
 
     # ===================================================================
     # Report

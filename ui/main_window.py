@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QListWidget,
     QListWidgetItem,
+    QLineEdit,
     QPushButton,
     QLabel,
     QMessageBox,
@@ -29,13 +30,27 @@ from PySide6.QtWidgets import (
     QFileDialog,
 )
 
-from core.backup import create_backup, integrity_problems, list_backups, restore_backup
+from core.backup import (
+    create_backup,
+    export_backup,
+    integrity_problems,
+    list_backups,
+    restore_backup,
+    stale_backup_note,
+)
+from core.chemistry.advice import firing_advice
 from core.database import DEFAULT_DB_PATH, get_connection
+from core.export import bench_sheet_html, bench_sheet_rows, recipe_csv
 from core.models import (
-    list_recipes,
-    get_recipe,
-    save_recipe,
     delete_recipe,
+    duplicate_recipe,
+    get_recipe,
+    list_clay_bodies,
+    list_firing_tests,
+    list_low_stock,
+    list_recipes,
+    save_recipe,
+    split_tags,
 )
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
@@ -51,6 +66,8 @@ from ui.recipe_comparison_screen import RecipeComparisonScreen
 from ui.line_blend_dialog import LineBlendDialog
 from ui.triaxial_dialog import TriaxialDialog
 from ui.recipe_editor_logic import build_umf_items
+from ui.revision_history_dialog import RevisionHistoryDialog
+from ui.unit_conversion import convert
 
 # Answers ask_unsaved_changes() can return. Anything else counts as Cancel, so
 # the safe outcome is what happens when nobody chose.
@@ -108,11 +125,15 @@ class MainWindow(QMainWindow):
 
         new_btn = QPushButton("New recipe", self)
         new_btn.clicked.connect(self._on_new_recipe)
+        duplicate_btn = QPushButton("Duplicate", self)
+        duplicate_btn.setToolTip("Copy this recipe as a starting point for a new one")
+        duplicate_btn.clicked.connect(self._on_duplicate_recipe)
         delete_btn = QPushButton("Delete", self)
         delete_btn.clicked.connect(self._on_delete_recipe)
 
         sidebar_buttons = QHBoxLayout()
         sidebar_buttons.addWidget(new_btn)
+        sidebar_buttons.addWidget(duplicate_btn)
         sidebar_buttons.addWidget(delete_btn)
 
         inventory_btn = QPushButton("Inventory…", self)
@@ -124,9 +145,15 @@ class MainWindow(QMainWindow):
         triaxial_btn = QPushButton("Triaxial Blend…", self)
         triaxial_btn.clicked.connect(self._on_open_triaxial)
 
+        self.recipe_search = QLineEdit(self)
+        self.recipe_search.setPlaceholderText("Search name or tag…")
+        self.recipe_search.setClearButtonEnabled(True)
+        self.recipe_search.textChanged.connect(self._on_recipe_filter_changed)
+
         sidebar = QWidget(self)
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.addWidget(QLabel("<b>Recipes</b>", self))
+        sidebar_layout.addWidget(self.recipe_search)
         sidebar_layout.addWidget(self.recipe_list)
         sidebar_layout.addLayout(sidebar_buttons)
         sidebar_layout.addWidget(inventory_btn)
@@ -199,6 +226,9 @@ class MainWindow(QMainWindow):
         # fired cone/surface/defects" columns should show -- keep them
         # in sync without the log needing its own live cache.
         self.firing_history_panel.firingTestsChanged.connect(self.recipe_log_screen.refresh)
+        # Suggestions for a recorded defect come from the chemistry of the
+        # recipe that is loaded (the firing history always belongs to it).
+        self.firing_history_panel.set_advice_provider(self._advice_for_firing)
 
         self.clay_bodies_screen = ClayBodiesScreen(self.conn, self)
         # The Chemistry tab's "Compare to clay body" picker has its own
@@ -236,6 +266,20 @@ class MainWindow(QMainWindow):
         backup_action.triggered.connect(self._on_backup_now)
         restore_action = file_menu.addAction("Restore from backup…")
         restore_action.triggered.connect(self._on_restore_from_backup)
+        copy_backup_action = file_menu.addAction("Copy latest backup to…")
+        copy_backup_action.setToolTip(
+            "Write a consistent copy of the database somewhere else (a USB stick, "
+            "a synced folder) so losing this machine doesn't lose the records"
+        )
+        copy_backup_action.triggered.connect(self._on_copy_backup)
+
+        file_menu.addSeparator()
+        export_action = file_menu.addAction("Export recipe sheet…")
+        export_action.setToolTip("Printable bench sheet (HTML) or spreadsheet (CSV) for the loaded recipe")
+        export_action.triggered.connect(self._on_export_recipe)
+        history_action = file_menu.addAction("Recipe history…")
+        history_action.setToolTip("Every saved version of this recipe, with diffs and restore")
+        history_action.triggered.connect(self._on_open_recipe_history)
 
         self.statusBar().showMessage("Ready", 3000)
 
@@ -258,6 +302,7 @@ class MainWindow(QMainWindow):
             self.recipe_list.setCurrentRow(0)  # fires currentItemChanged -> _on_recipe_selected, which loads it
         else:
             self._on_recipe_changed()  # populate chemistry panel for the blank initial state
+        self._refresh_notes()
 
     # -- database health / backups ------------------------------------------------
 
@@ -347,10 +392,31 @@ class MainWindow(QMainWindow):
 
     # -- recipe list -------------------------------------------------------------
 
+    def _recipe_matches(self, recipe, needle: str) -> bool:
+        """True when the sidebar filter should show this recipe.
+
+        Matches the name and any tag; the material list is not searched here --
+        that is the Recipe Log tab's job, and keeping this cheap means the
+        filter can run on every keystroke.
+        """
+        if not needle:
+            return True
+        if needle in recipe.name.lower():
+            return True
+        return any(needle in tag for tag in split_tags(getattr(recipe, "tags", "")))
+
+    def _on_recipe_filter_changed(self, _text: str = "") -> None:
+        """Re-filter the sidebar; the recipe that is open stays open."""
+        self._reload_recipe_list()
+        self._select_recipe_silently(self.current_recipe_id)
+
     def _reload_recipe_list(self, select_id: Optional[int] = None) -> None:
         self.recipe_list.blockSignals(True)
         self.recipe_list.clear()
+        needle = self.recipe_search.text().strip().lower()
         for recipe in list_recipes(self.conn):
+            if not self._recipe_matches(recipe, needle):
+                continue
             item = QListWidgetItem(recipe.name)
             item.setData(Qt.ItemDataRole.UserRole, recipe.id)
             self.recipe_list.addItem(item)
@@ -458,6 +524,30 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("New recipe -- not yet saved.", 3000)
         self._on_recipe_changed()
 
+    def _on_duplicate_recipe(self) -> None:
+        if self.current_recipe_id is None:
+            QMessageBox.information(
+                self, "Nothing to duplicate", "No saved recipe is currently selected."
+            )
+            return
+        if not self._confirm_editor_not_lost():
+            return
+        try:
+            new_id = duplicate_recipe(self.conn, self.current_recipe_id)
+        except (ValueError, sqlite3.Error) as exc:
+            report_write_failure(
+                self, "Couldn't duplicate recipe", exc, summary="Nothing was added to the database."
+            )
+            return
+        copy = get_recipe(self.conn, new_id)
+        self._reload_recipe_list()
+        self.recipe_log_screen.refresh()
+        self.recipe_comparison_screen.refresh_recipe_list()
+        self.open_recipe_by_id(new_id)
+        self.statusBar().showMessage(
+            f'Duplicated as "{copy.name}".' if copy else "Recipe duplicated.", 5000
+        )
+
     def _on_delete_recipe(self) -> None:
         if self.current_recipe_id is None:
             QMessageBox.information(self, "Nothing to delete", "No saved recipe is currently selected.")
@@ -561,6 +651,116 @@ class MainWindow(QMainWindow):
     def _on_inventory_deducted(self) -> None:
         if self.inventory_screen is not None:
             self.inventory_screen.reload()
+        self._refresh_notes()
+
+    # -- export / history / off-machine backup -------------------------------------
+
+    def _advice_for_firing(self, firing_test):
+        """Ranked suggestions for one recorded firing (core.chemistry.advice)."""
+        return firing_advice(
+            firing_test.defects,
+            self.chem_panel.current_compatibility,
+            self.chem_panel.current_coe,
+        )
+
+    def _refresh_notes(self) -> None:
+        """Backup age and low stock, in one status-bar line.
+
+        Shown at startup and after stock changes; deliberately not a modal --
+        it should be easy to notice and easy to ignore.
+        """
+        notes = []
+        stale = stale_backup_note(self.db_path)
+        if stale:
+            notes.append(stale)
+        low = list_low_stock(self.conn)
+        if low:
+            notes.append(f"{len(low)} material(s) at or below their reorder threshold.")
+        if notes:
+            self.statusBar().showMessage(" ".join(notes))
+
+    def _on_export_recipe(self) -> None:
+        """Write a printable bench sheet (HTML) or a CSV of the loaded recipe."""
+        if self.current_recipe_id is None:
+            QMessageBox.information(self, "Nothing to export", "No saved recipe is currently selected.")
+            return
+        recipe = get_recipe(self.conn, self.current_recipe_id)
+        if recipe is None:
+            QMessageBox.information(self, "Nothing to export", "That recipe no longer exists.")
+            return
+        safe_name = "".join(
+            ch if ch.isalnum() or ch in " -_" else "_" for ch in recipe.name
+        ).strip() or "recipe"
+        suggested = self.db_path.parent / f"{safe_name} bench sheet.html"
+        chosen, selected_filter = QFileDialog.getSaveFileName(
+            self,
+            "Export recipe sheet",
+            str(suggested),
+            "Recipe sheet (*.html);;Spreadsheet (*.csv)",
+        )
+        if not chosen:
+            return
+        batch_grams = convert(recipe.batch_weight, recipe.batch_weight_unit, "g")
+        rows = bench_sheet_rows(recipe, self.cache.as_dict(), batch_grams)
+        wants_csv = str(chosen).lower().endswith(".csv") or "csv" in (selected_filter or "").lower()
+        try:
+            if wants_csv:
+                text = recipe_csv(recipe, rows)
+            else:
+                text = bench_sheet_html(
+                    recipe,
+                    rows,
+                    list_firing_tests(self.conn, recipe.id),
+                    {body.id: body.name for body in list_clay_bodies(self.conn)},
+                )
+            Path(chosen).write_text(text, encoding="utf-8")
+        except OSError as exc:
+            report_write_failure(self, "Couldn't export the recipe", exc)
+            return
+        self.statusBar().showMessage(f"Exported to {Path(chosen).name}", 6000)
+
+    def _on_open_recipe_history(self) -> None:
+        """Show every saved version of the loaded recipe, with restore."""
+        if self.current_recipe_id is None:
+            QMessageBox.information(
+                self, "Nothing to show", "No saved recipe is currently selected."
+            )
+            return
+        if not self._confirm_editor_not_lost():
+            return
+        material_names = {m.id: m.name for m in self.cache.as_dict().values()}
+        dialog = RevisionHistoryDialog(self.conn, self.current_recipe_id, material_names, self)
+        dialog.exec()
+        if not dialog.restored:
+            return
+        recipe = get_recipe(self.conn, self.current_recipe_id)
+        if recipe is not None:
+            self.editor.load_recipe(recipe)
+            self.inventory_panel.adopt_batch_weight(recipe.batch_weight, recipe.batch_weight_unit)
+            self._on_recipe_changed()
+        self._reload_recipe_list()
+        self._select_recipe_silently(self.current_recipe_id)
+        self.recipe_log_screen.refresh()
+        self.recipe_comparison_screen.refresh_recipe_list()
+        self.statusBar().showMessage("Restored an earlier version of this recipe.", 6000)
+
+    def _on_copy_backup(self) -> None:
+        """Write a consistent copy of the database outside the app's folder."""
+        suggested = self.db_path.parent / "glaze_analyzer-export.db"
+        chosen, _selected_filter = QFileDialog.getSaveFileName(
+            self,
+            "Copy a backup to",
+            str(suggested),
+            "Database (*.db);;All files (*)",
+        )
+        if not chosen:
+            return
+        try:
+            export_backup(self.conn, Path(chosen))
+        except (OSError, sqlite3.Error) as exc:
+            report_write_failure(self, "Couldn't copy the backup", exc)
+            return
+        self.statusBar().showMessage(f"Backup copied to {Path(chosen).name}", 6000)
 
     def _on_open_inventory(self) -> None:
         if self.inventory_screen is None:

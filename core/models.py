@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import json
 import sqlite3
+
+from core.revisions import header_from_snapshot, snapshot_from_recipe
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -131,6 +133,7 @@ class Recipe:
     amount_unit: str = "percent"
     batch_weight: float = 1000.0
     batch_weight_unit: str = "g"
+    tags: str = ""  # comma-separated free text, normalized by normalize_tags()
 
     @staticmethod
     def from_row(row: sqlite3.Row) -> "Recipe":
@@ -143,6 +146,7 @@ class Recipe:
             amount_unit=row["amount_unit"],
             batch_weight=row["batch_weight"],
             batch_weight_unit=row["batch_weight_unit"],
+            tags=row["tags"] if "tags" in row.keys() else "",
         )
 
     def total_amount(self) -> float:
@@ -466,14 +470,8 @@ def _write_recipe(
     item list. Does NOT commit -- the caller owns the transaction."""
     if r.id is None:
         recipe_id = conn.execute(
-            "INSERT INTO recipes (name, target_cone, notes, amount_unit, batch_weight, batch_weight_unit) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            (r.name, r.target_cone, r.notes, r.amount_unit, r.batch_weight, r.batch_weight_unit),
-        ).lastrowid
-    else:
-        conn.execute(
-            "UPDATE recipes SET name = ?, target_cone = ?, notes = ?, amount_unit = ?, "
-            "batch_weight = ?, batch_weight_unit = ?, updated_at = ? WHERE id = ?",
+            "INSERT INTO recipes (name, target_cone, notes, amount_unit, batch_weight, "
+            "batch_weight_unit, tags) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
                 r.name,
                 r.target_cone,
@@ -481,12 +479,28 @@ def _write_recipe(
                 r.amount_unit,
                 r.batch_weight,
                 r.batch_weight_unit,
+                normalize_tags(getattr(r, "tags", "")),
+            ),
+        ).lastrowid
+    else:
+        conn.execute(
+            "UPDATE recipes SET name = ?, target_cone = ?, notes = ?, amount_unit = ?, "
+            "batch_weight = ?, batch_weight_unit = ?, tags = ?, updated_at = ? WHERE id = ?",
+            (
+                r.name,
+                r.target_cone,
+                r.notes,
+                r.amount_unit,
+                r.batch_weight,
+                r.batch_weight_unit,
+                normalize_tags(getattr(r, "tags", "")),
                 _utc_now_iso(),
                 r.id,
             ),
         )
         recipe_id = r.id
     _replace_recipe_items(conn, recipe_id, items)
+    _record_recipe_revision(conn, recipe_id)
     return recipe_id
 
 
@@ -519,6 +533,94 @@ def save_recipe(
         return _write_recipe(conn, r, items)
 
 
+@dataclass
+class RecipeRevision:
+    """One saved state of a recipe -- see core.revisions for the snapshot shape."""
+
+    id: int
+    recipe_id: int
+    saved_at: str
+    snapshot: dict
+
+    @staticmethod
+    def from_row(row: sqlite3.Row) -> "RecipeRevision":
+        return RecipeRevision(
+            id=row["id"],
+            recipe_id=row["recipe_id"],
+            saved_at=row["saved_at"],
+            snapshot=json.loads(row["snapshot"]),
+        )
+
+
+def list_recipe_revisions(conn: sqlite3.Connection, recipe_id: int) -> list[RecipeRevision]:
+    """Every recorded state of a recipe, newest first."""
+    rows = conn.execute(
+        "SELECT * FROM recipe_revisions WHERE recipe_id = ? ORDER BY id DESC", (recipe_id,)
+    ).fetchall()
+    return [RecipeRevision.from_row(row) for row in rows]
+
+
+def get_recipe_revision(conn: sqlite3.Connection, revision_id: int) -> Optional[RecipeRevision]:
+    row = conn.execute("SELECT * FROM recipe_revisions WHERE id = ?", (revision_id,)).fetchone()
+    return RecipeRevision.from_row(row) if row else None
+
+
+def restore_recipe_revision(conn: sqlite3.Connection, revision_id: int) -> int:
+    """Write a revision's formulation back over its recipe; returns the id.
+
+    The restore is itself a normal save, so it records a new revision: undoing
+    a restore is just restoring the newer entry, and nothing is ever lost.
+    Raises ValueError if the revision is gone or one of its materials no longer
+    exists (the FK would refuse the insert anyway -- saying so is clearer).
+    """
+    revision = get_recipe_revision(conn, revision_id)
+    if revision is None:
+        raise ValueError(f"Revision {revision_id} does not exist")
+    header = header_from_snapshot(revision.snapshot)
+    items = [
+        (item["material_id"], item["amount"], item["amount_unit"], bool(item["is_addition"]))
+        for item in revision.snapshot.get("items", [])
+    ]
+    return save_recipe(conn, Recipe(id=revision.recipe_id, **header), items)
+
+
+def duplicate_recipe(
+    conn: sqlite3.Connection,
+    recipe_id: int,
+    new_name: Optional[str] = None,
+) -> int:
+    """Copy a recipe (and only the recipe -- no firing history or photos).
+
+    Returns the new recipe's id. The name gets a "(copy)" suffix, and a numeric
+    one after that if that name is taken, so duplicating twice never collides.
+    """
+    source = get_recipe(conn, recipe_id)
+    if source is None:
+        raise ValueError(f"Recipe {recipe_id} does not exist")
+    base_name = (new_name or f"{source.name} (copy)").strip()
+    existing_names = {r.name for r in list_recipes(conn)}
+    candidate = base_name
+    counter = 2
+    while candidate in existing_names:
+        candidate = f"{base_name} {counter}"
+        counter += 1
+    items = [
+        (item.material_id, item.amount, item.amount_unit, item.is_addition)
+        for item in source.items
+    ]
+    copy = Recipe(
+        id=None,
+        name=candidate,
+        target_cone=source.target_cone,
+        notes=source.notes,
+        amount_unit=source.amount_unit,
+        batch_weight=source.batch_weight,
+        batch_weight_unit=source.batch_weight_unit,
+        tags=source.tags,
+    )
+    return save_recipe(conn, copy, items)
+
+
 def set_inventory_quantities(
     conn: sqlite3.Connection,
     updates: list[tuple[int, float, str]],
@@ -536,6 +638,55 @@ def set_inventory_quantities(
                 "UPDATE inventory SET quantity = ?, unit = ?, updated_at = ? WHERE material_id = ?",
                 (quantity, unit, _utc_now_iso(), material_id),
             )
+
+
+def normalize_tags(tags: str) -> str:
+    """Store tags consistently: trimmed, lower-case, comma-separated, unique.
+
+    Kept as text rather than a join table because tags are free-form labels the
+    user types in one field; the sidebar search splits them again with
+    split_tags().
+    """
+    seen: list[str] = []
+    for tag in (tags or "").split(","):
+        clean = tag.strip().lower()
+        if clean and clean not in seen:
+            seen.append(clean)
+    return ",".join(seen)
+
+
+def split_tags(tags: str) -> list[str]:
+    """The individual tags stored in a recipe's `tags` field."""
+    return [tag for tag in normalize_tags(tags).split(",") if tag]
+
+
+def _record_recipe_revision(conn: sqlite3.Connection, recipe_id: int) -> bool:
+    """Append a revision row if this save actually changed the formulation.
+
+    Does NOT commit -- save_recipe() owns the transaction, so a revision and
+    the state it records are written together or not at all. A save that
+    changes nothing (pressing Save twice) adds no row, so the history stays a
+    list of real edits instead of a list of button presses.
+    """
+    snapshot = _recipe_snapshot_json(conn, recipe_id)
+    latest = conn.execute(
+        "SELECT snapshot FROM recipe_revisions WHERE recipe_id = ? ORDER BY id DESC LIMIT 1",
+        (recipe_id,),
+    ).fetchone()
+    if latest is not None and latest["snapshot"] == snapshot:
+        return False
+    conn.execute(
+        "INSERT INTO recipe_revisions (recipe_id, snapshot) VALUES (?, ?)",
+        (recipe_id, snapshot),
+    )
+    return True
+
+
+def _recipe_snapshot_json(conn: sqlite3.Connection, recipe_id: int) -> str:
+    recipe = get_recipe(conn, recipe_id)
+    if recipe is None:
+        raise ValueError(f"Recipe {recipe_id} does not exist")
+    return json.dumps(snapshot_from_recipe(recipe), sort_keys=True, separators=(",", ":"))
 
 
 def get_recipe(conn: sqlite3.Connection, recipe_id: int) -> Optional[Recipe]:

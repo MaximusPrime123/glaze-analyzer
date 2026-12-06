@@ -119,6 +119,10 @@ class RecipeEditor(QWidget):
         batch_weight_row.addWidget(self.batch_weight_unit_combo)
         batch_weight_row.addWidget(sg_calculator_btn)
 
+        self.tags_edit = QLineEdit(self)
+        self.tags_edit.setPlaceholderText("e.g. matte, food safe, customer name (comma-separated)")
+        self.tags_edit.textChanged.connect(lambda _text: self.recipeChanged.emit())
+
         self.notes_edit = QTextEdit(self)
         self.notes_edit.setFixedHeight(50)
         self.notes_edit.setPlaceholderText("Notes")
@@ -134,6 +138,7 @@ class RecipeEditor(QWidget):
         form.setContentsMargins(0, 0, 0, 4)
         form.addRow("Recipe name *", self.name_edit)
         form.addRow("Target cone", self.target_cone_edit)
+        form.addRow("Tags", self.tags_edit)
         form.addRow("Amount unit", self.unit_combo)
         form.addRow("Batch weight", batch_weight_row)
         form.addRow("Notes", self.notes_edit)
@@ -370,6 +375,7 @@ class RecipeEditor(QWidget):
         self.name_edit.clear()
         self.target_cone_edit.clear()
         self.notes_edit.clear()
+        self.tags_edit.clear()
         self.unit_combo.setCurrentIndex(0)  # Percent
         self.batch_weight_spin.setValue(1000.0)
         self.batch_weight_unit_combo.setCurrentIndex(self.batch_weight_unit_combo.findData("g"))
@@ -382,6 +388,7 @@ class RecipeEditor(QWidget):
         self.name_edit.setText(recipe.name)
         self.target_cone_edit.setText(recipe.target_cone or "")
         self.notes_edit.setPlainText(recipe.notes or "")
+        self.tags_edit.setText(getattr(recipe, "tags", "") or "")
 
         # A saved recipe's items may technically mix amount_units
         # (Phase 1's schema allows a unit per row even though this
@@ -429,6 +436,7 @@ class RecipeEditor(QWidget):
             name=self.name_edit.text().strip(),
             target_cone=self.target_cone_edit.text().strip() or None,
             notes=self.notes_edit.toPlainText().strip(),
+            tags=self.tags_edit.text().strip(),
             amount_unit=self.amount_unit,
             batch_weight=self.batch_weight_spin.value(),
             batch_weight_unit=self.batch_weight_unit_combo.currentData(),
@@ -454,6 +462,7 @@ class RecipeEditor(QWidget):
         return (
             self.name_edit.text().strip(),
             self.target_cone_edit.text().strip(),
+            self.tags_edit.text().strip(),
             self.notes_edit.toPlainText().strip(),
             self.amount_unit,
             round(self.batch_weight_spin.value(), 6),

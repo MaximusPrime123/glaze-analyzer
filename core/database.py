@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS recipes (
         CHECK (amount_unit IN ('percent', 'grams')),    -- the unit the recipe was saved under
     batch_weight        REAL NOT NULL DEFAULT 1000.0,  -- batch size the recipe is mixed at, in batch_weight_unit
     batch_weight_unit   TEXT NOT NULL DEFAULT 'g',
+    tags                TEXT NOT NULL DEFAULT '',      -- comma-separated, lower-case, e.g. "matte,food safe"
     date_created        TEXT NOT NULL DEFAULT (datetime('now')),
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
@@ -77,6 +78,23 @@ CREATE TABLE IF NOT EXISTS recipe_items (
 
 CREATE INDEX IF NOT EXISTS idx_recipe_items_recipe ON recipe_items(recipe_id);
 CREATE INDEX IF NOT EXISTS idx_recipe_items_material ON recipe_items(material_id);
+
+-- ---------------------------------------------------------------------
+-- Recipe revisions: one row per distinct saved state of a recipe, so a
+-- formulation can be compared with (and rolled back to) the version that
+-- was actually fired. The snapshot is JSON -- a copy of the recipe's
+-- header fields plus its full item list at that moment -- deliberately
+-- denormalized: it must still read correctly after a material is renamed
+-- or a row is deleted.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS recipe_revisions (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipe_id           INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    saved_at            TEXT NOT NULL DEFAULT (datetime('now')),
+    snapshot            TEXT NOT NULL                   -- JSON dict, see core/revisions.py
+);
+
+CREATE INDEX IF NOT EXISTS idx_recipe_revisions_recipe ON recipe_revisions(recipe_id, id DESC);
 
 -- ---------------------------------------------------------------------
 -- Firing tests: one row per test-firing of a recipe (Phase 5) -- a
@@ -215,6 +233,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "amount_unit": "amount_unit TEXT NOT NULL DEFAULT 'percent'",
         "batch_weight": "batch_weight REAL NOT NULL DEFAULT 1000.0",
         "batch_weight_unit": "batch_weight_unit TEXT NOT NULL DEFAULT 'g'",
+        "tags": "tags TEXT NOT NULL DEFAULT ''",
     })
     _add_missing_columns(conn, "firing_tests", {
         "clay_body_id": "clay_body_id INTEGER REFERENCES clay_bodies(id) ON DELETE SET NULL",

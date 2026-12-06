@@ -71,6 +71,8 @@ import ui.inventory_panel as inventory_panel
 import ui.inventory_screen as inventory_screen
 import ui.line_blend_dialog as line_blend_dialog
 import ui.main_window as main_window
+import ui.receive_stock_dialog as receive_stock_dialog
+import ui.revision_history_dialog as revision_history_dialog
 import ui.recipe_editor as recipe_editor
 import ui.triaxial_dialog as triaxial_dialog
 
@@ -276,6 +278,8 @@ def run() -> bool:
             firing_history_panel,
             inventory_screen,
             inventory_panel,
+            receive_stock_dialog,
+            revision_history_dialog,
             clay_body_dialog,
             clay_bodies_screen,
             add_material_dialog,
@@ -1201,6 +1205,170 @@ def run() -> bool:
             backup_win._on_restore_from_backup,
             "Couldn't restore that backup",
             ("Nothing in the database was changed.",),
+        )
+        # ===============================================================
+        # Tags, sidebar search, duplicate, export, history, offsite copy,
+        # receiving stock, firing advice
+        # ===============================================================
+        print("== tags, search and duplicate ==")
+
+        library_win = main_window.MainWindow(db_path=db_path)
+        windows.append(library_win)
+        library_win.editor.mark_clean()
+        select_recipe(library_win, rid)
+        library_win.editor.tags_edit.setText("Matte, Cone 6")
+        library_win._on_save_recipe()
+        check(
+            "the editor saves tags with the recipe",
+            get_recipe(conn, rid).tags == "matte,cone 6",
+            get_recipe(conn, rid).tags,
+        )
+
+        library_win.recipe_search.setText("matte")
+        listed = [
+            library_win.recipe_list.item(i).data(Qt.ItemDataRole.UserRole)
+            for i in range(library_win.recipe_list.count())
+        ]
+        check("the sidebar filter finds a recipe by tag", rid in listed, str(listed))
+        library_win.recipe_search.setText("nothing-matches-this")
+        check("the filter hides everything that doesn't match", library_win.recipe_list.count() == 0)
+        library_win.recipe_search.clear()
+        check(
+            "clearing the filter brings the whole library back",
+            library_win.recipe_list.count() == len(list_recipes(conn)),
+        )
+
+        names_before = {r.name for r in list_recipes(conn)}
+        FakeMessageBox.reset()
+        library_win._on_duplicate_recipe()
+        duplicate = get_recipe(conn, library_win.current_recipe_id)
+        check(
+            "duplicate creates and opens a copy",
+            duplicate is not None and duplicate.name not in names_before and "(copy)" in duplicate.name,
+            duplicate.name if duplicate else "none",
+        )
+        check("the duplicate carries the tags", duplicate is not None and duplicate.tags == "matte,cone 6")
+
+        print("== export, history and off-machine backup ==")
+
+        class FakeExportDialog:
+            chosen = ""
+            selected = ""
+
+            @classmethod
+            def getSaveFileName(cls, *_a, **_k):
+                return (cls.chosen, cls.selected)
+
+        patch(main_window, "QFileDialog", FakeExportDialog)
+        html_path = tmpdir / "bench sheet.html"
+        FakeExportDialog.chosen = str(html_path)
+        FakeExportDialog.selected = "Recipe sheet (*.html)"
+        FakeMessageBox.reset()
+        library_win._on_save_recipe()  # clean editor state for the export
+        library_win._on_export_recipe()
+        html_text = html_path.read_text(encoding="utf-8") if html_path.exists() else ""
+        check(
+            "export writes a printable sheet",
+            html_path.exists() and "<html" in html_text.lower() and "Custer Feldspar" in html_text,
+            f"exists={html_path.exists()} len={len(html_text)}",
+        )
+        check("exporting shows no dialog", FakeMessageBox.boxes == [], str(FakeMessageBox.boxes))
+
+        csv_path = tmpdir / "sheet.csv"
+        FakeExportDialog.chosen = str(csv_path)
+        FakeExportDialog.selected = "Spreadsheet (*.csv)"
+        library_win._on_export_recipe()
+        csv_text = csv_path.read_text(encoding="utf-8") if csv_path.exists() else ""
+        check(
+            "export writes a CSV when that is what was asked for",
+            csv_text.splitlines()[0].startswith("material,") and "Custer Feldspar" in csv_text,
+            csv_text[:80],
+        )
+
+        # A change gives the history at least two entries to compare.
+        library_win.editor.base_table.cellWidget(0, library_win.editor.COL_AMOUNT).setValue(90.0)
+        library_win._on_save_recipe()
+        material_names = {m.id: m.name for m in library_win.cache.as_dict().values()}
+        history_dialog = revision_history_dialog.RevisionHistoryDialog(conn, rid, material_names)
+        check(
+            "the history dialog lists every recorded save",
+            history_dialog.list_widget.count() >= 2,
+            str(history_dialog.list_widget.count()),
+        )
+        history_dialog.list_widget.setCurrentRow(history_dialog.list_widget.count() - 1)
+        check(
+            "picking an old version shows a diff",
+            bool(history_dialog.diff_view.toPlainText().strip()),
+            history_dialog.diff_view.toPlainText()[:80],
+        )
+        FakeMessageBox.reset()
+        history_dialog._on_restore_clicked()
+        restored_amount = next(i.amount for i in get_recipe(conn, rid).items if i.material_id == custer)
+        check(
+            "restoring an old version writes it back",
+            history_dialog.restored and restored_amount == 100.0,
+            f"restored={history_dialog.restored} amount={restored_amount}",
+        )
+        check("restoring shows no error dialog", FakeMessageBox.boxes == [], str(FakeMessageBox.boxes))
+        history_dialog.close()
+
+        offsite = tmpdir / "offsite copy.db"
+        FakeExportDialog.chosen = str(offsite)
+        FakeExportDialog.selected = "Database (*.db)"
+        library_win._on_copy_backup()
+        check(
+            "copying a backup writes a usable database elsewhere",
+            offsite.exists() and inspect_backup(offsite) == [],
+            str(inspect_backup(offsite)) if offsite.exists() else "missing",
+        )
+
+        print("== receiving stock ==")
+
+        receive_dialog = receive_stock_dialog.ReceiveStockDialog(conn, library_win.cache)
+        receive_dialog.material_field.select_material(library_win.cache.as_dict()[custer])
+        receive_dialog.quantity_spin.setValue(2.0)
+        receive_dialog.unit_combo.setCurrentText("lb")
+        before_receive = next(i.quantity for i in list_inventory(conn) if i.material_id == custer)
+        FakeMessageBox.reset()
+        receive_dialog._on_accept()
+        after_receive = next(i.quantity for i in list_inventory(conn) if i.material_id == custer)
+        check(
+            "receiving stock adds it to what is on hand",
+            abs(after_receive - (before_receive + 2.0)) < 1e-6
+            and receive_dialog.received_material_id == custer,
+            f"{before_receive} -> {after_receive}",
+        )
+        check("receiving shows no dialog", FakeMessageBox.boxes == [], str(FakeMessageBox.boxes))
+        receive_dialog.close()
+
+        print("== firing advice ==")
+
+        add_firing_test(
+            conn,
+            FiringTest(
+                id=None,
+                recipe_id=rid,
+                date_fired="2026-09-01",
+                surface_result="Glossy",
+                defects=["Crazing"],
+            ),
+        )
+        advice_win = main_window.MainWindow(db_path=db_path)
+        windows.append(advice_win)
+        advice_win.editor.mark_clean()
+        select_recipe(advice_win, rid)
+        advice_win.firing_history_panel.set_recipe(rid)
+        advice_win.firing_history_panel.table.selectRow(0)
+        advice_text = advice_win.firing_history_panel.advice_box.toPlainText()
+        check(
+            "selecting a firing with crazing shows suggestions",
+            not advice_win.firing_history_panel.advice_box.isHidden() and len(advice_text.strip()) > 0,
+            advice_text[:120],
+        )
+        check(
+            "the suggestion names the recorded defect or the missing body",
+            "craz" in advice_text.lower() or "body" in advice_text.lower(),
+            advice_text[:160],
         )
     finally:
         restore_all()

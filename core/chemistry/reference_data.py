@@ -23,10 +23,19 @@ Standard unity-molecular-formula convention as used by Insight,
 HyperGlaze, and Digitalfire/Glazy: the flux column (RO + R2O) is
 normalized to sum to 1.0; Al2O3 and B2O3 form the R2O3 ("stabilizer")
 column; SiO2, TiO2, and ZrO2 form the RO2 ("glass former") column;
-colorant/opacifier oxides present in small amounts (Fe2O3, Cr2O3, CuO,
-CoO, MnO2/MnO, NiO, SnO2, P2O5, V2O5, Sb2O3) are tracked and reported
-but are NOT included in the flux=1 normalization, consistent with how
-most UMF calculators treat minor coloring oxides.
+colorant/opacifier oxides present in small amounts (Fe2O3/FeO, Cr2O3,
+CuO, CoO/Co3O4, MnO2/MnO, NiO, SnO2, P2O5, V2O5, Sb2O3, CdO) are
+tracked and reported but are NOT included in the flux=1 normalization,
+consistent with how most UMF calculators treat minor coloring oxides.
+
+One entry in MOLECULAR_WEIGHTS is a compound rather than an oxide:
+ZrSiO4 (zircon, the form some Zircopax data sheets quote). It is
+deliberately NOT in the oxide classification below. umf.py splits it
+into its ZrO2 and SiO2 mass fractions first (see
+COMPOUND_OXIDE_COMPONENTS), so zircon's zirconium and silica reach the
+UMF instead of the whole thing being dropped as one untracked "minor
+oxide" -- which would silently remove both of them from the
+calculation.
 
 NOTE: this UMF role split is independent of the durability-triangle
 convention (see durability_triangle.py), which the user explicitly
@@ -154,6 +163,27 @@ MOLECULAR_WEIGHTS: dict[str, float] = {
     "CdO": 128.410,
 }
 
+# Analyses that quote a compound instead of its oxides. Mass fractions are
+# derived from the molecular weights above (they sum to exactly 1.0), so the
+# split stays consistent with the rest of this table.
+def _mass_fractions(component_mw: dict[str, float]) -> dict[str, float]:
+    """Normalise oxide molecular weights into mass fractions that sum to 1.
+
+    Normalised rather than divided by the compound's own molecular weight so
+    the split conserves mass exactly even when the two disagree in the last
+    decimal.
+    """
+    total = sum(component_mw.values())
+    return {oxide: mw / total for oxide, mw in component_mw.items()}
+
+
+COMPOUND_OXIDE_COMPONENTS: dict[str, dict[str, float]] = {
+    "ZrSiO4": _mass_fractions({
+        "ZrO2": MOLECULAR_WEIGHTS["ZrO2"],
+        "SiO2": MOLECULAR_WEIGHTS["SiO2"],
+    }),
+}
+
 # =======================================================================
 # UMF role classification.
 # =======================================================================
@@ -164,9 +194,11 @@ R2O3_OXIDES = frozenset({"Al2O3", "B2O3"})
 RO2_OXIDES = frozenset({"SiO2", "TiO2", "ZrO2"})
 # Tracked but excluded from unity (flux=1) normalization -- colorants,
 # opacifiers, and other minor-usage oxides.
+# ZrSiO4 is absent on purpose: it is a compound, split into ZrO2 + SiO2
+# before classification (COMPOUND_OXIDE_COMPONENTS).
 MINOR_OXIDES = frozenset({
     "Fe2O3", "FeO", "Cr2O3", "CuO", "CoO", "Co3O4", "MnO2", "MnO",
-    "NiO", "SnO2", "P2O5", "V2O5", "Sb2O3", "CdO", "ZrSiO4",
+    "NiO", "SnO2", "P2O5", "V2O5", "Sb2O3", "CdO",
 })
 
 ALL_CLASSIFIED_OXIDES = FLUX_OXIDES | R2O3_OXIDES | RO2_OXIDES | MINOR_OXIDES
@@ -216,11 +248,14 @@ COE_FACTORS_SUPPLEMENTARY: dict[str, float] = {
     "TiO2": 0.0,
     "ZrO2": 0.0,
 }
-# Everything else (colorants/opacifiers: Fe2O3, Cr2O3, CuO, CoO, MnO2,
-# MnO, NiO, SnO2, P2O5, V2O5, Sb2O3, CdO) is treated as contributing 0 --
-# typical use levels are small and published expansion data for them is
-# sparse/contradictory. Any recipe using unusually large amounts of a
-# colorant will get a note that COE excludes it.
+# Everything else (colorants/opacifiers: Fe2O3, FeO, Cr2O3, CuO, CoO,
+# Co3O4, MnO2, MnO, NiO, SnO2, P2O5, V2O5, Sb2O3, CdO) is treated as
+# contributing 0 -- typical use levels are small and published expansion
+# data for them is sparse/contradictory. coe.py emits a note naming the
+# ones actually present above COE_COLORANT_NOTE_MIN_WT_PCT, so a recipe
+# with a heavy colorant/opacifier load is told the number leaves it out.
+COE_ZERO_CONTRIBUTION_OXIDES = frozenset(MINOR_OXIDES)
+COE_COLORANT_NOTE_MIN_WT_PCT = 1.0  # as-fired wt%; below this, not worth a note
 
 LI2O_UNRELIABLE_THRESHOLD_MOL_PCT = 5.0  # UMF Li2O mol%, per Digitalfire
 B2O3_LOWER_CONFIDENCE_THRESHOLD_UMF = 0.15  # UMF units (flux=1 basis)

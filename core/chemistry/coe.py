@@ -73,6 +73,33 @@ def estimate_coe(umf: UMFResult) -> COEResult:
     result.coe_x10_6_per_c = total
     result.coe_x10_7_per_c = total * 10.0
 
+    # Colorant/opacifier oxides carry a flat 0 factor (see reference_data).
+    # That is a deliberate simplification, but it is invisible in the number
+    # unless it is said out loud -- a glaze with 8% tin or zirconia is not
+    # the same as one with a trace of cobalt, and only one of those has an
+    # expansion contribution worth knowing about.
+    excluded_colorants = sorted(
+        (
+            (oxide, umf.fired_oxide_wt_pct[oxide])
+            for oxide in umf.fired_oxide_wt_pct
+            if oxide in ref.COE_ZERO_CONTRIBUTION_OXIDES
+            and umf.fired_oxide_wt_pct[oxide] >= ref.COE_COLORANT_NOTE_MIN_WT_PCT
+        ),
+        key=lambda pair: pair[1],
+        reverse=True,
+    )
+    if excluded_colorants:
+        listed = ", ".join(f"{oxide} {wt_pct:.1f}%" for oxide, wt_pct in excluded_colorants[:4])
+        if len(excluded_colorants) > 4:
+            listed += f" and {len(excluded_colorants) - 4} more"
+        result.warnings.append(
+            "COE treats colorant/opacifier oxides as contributing ~0 (their "
+            "expansion data is sparse and they are usually used in small "
+            f"amounts), so their share is not in this number: {listed}. "
+            "With that much of the recipe in them, treat this estimate as "
+            "looser than usual."
+        )
+
     if low_confidence_oxides:
         result.warnings.append(
             "COE contribution from "

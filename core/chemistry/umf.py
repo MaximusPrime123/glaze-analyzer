@@ -83,7 +83,18 @@ def compute_umf(items: list[tuple[Material, float]]) -> UMFResult:
     for material, amount in items:
         weight_fraction = amount / total_amount
         for oxide, wt_pct in material.oxide_analysis.items():
-            raw_oxide_wt[oxide] += weight_fraction * wt_pct
+            share = weight_fraction * wt_pct
+            components = ref.COMPOUND_OXIDE_COMPONENTS.get(oxide)
+            if components is not None:
+                # A data sheet wrote a compound where an oxide belongs (most
+                # often Zircopax quoted as ZrSiO4). Split it into its real
+                # oxides: counting the whole thing as one unknown minor oxide
+                # would drop both its ZrO2 and its SiO2 from the UMF, skewing
+                # the Si:Al ratio and the COE without saying so.
+                for component, mass_fraction in components.items():
+                    raw_oxide_wt[component] += share * mass_fraction
+                continue
+            raw_oxide_wt[oxide] += share
             if oxide not in ref.ALL_CLASSIFIED_OXIDES:
                 unrecognized_oxides.add(oxide)
 

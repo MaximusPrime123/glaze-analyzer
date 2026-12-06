@@ -27,6 +27,13 @@ from pathlib import Path
 # last mistake" copies, not an archive.
 BACKUP_KEEP = 5
 
+# After this many days without a backup, the window says so at startup. The
+# copies live in the same folder as the database, so "there is a backup" and
+# "the disk died" are not mutually exclusive -- the reminder is about the age
+# of the copy, and the separate "copy a backup elsewhere" action is the answer
+# to the folder problem.
+BACKUP_STALE_DAYS = 7
+
 _PREFIX = "glaze_analyzer-"
 _SUFFIX = ".db"
 
@@ -101,6 +108,58 @@ def prune_backups(
     for path in removed:
         path.unlink(missing_ok=True)
     return removed
+
+
+def export_backup(conn: sqlite3.Connection, destination: Path | str) -> Path:
+    """Write a consistent copy of `conn`'s database to `destination`.
+
+    For getting a backup off this machine (a USB stick, a synced folder). Uses
+    the same online-backup API and `.part`-then-rename dance as create_backup,
+    so a failure mid-write can never leave a file that looks like a good copy.
+    """
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    partial = Path(str(destination) + ".part")
+    dest = sqlite3.connect(partial)
+    try:
+        conn.backup(dest)
+    finally:
+        dest.close()
+    partial.replace(destination)
+    return destination
+
+
+def latest_backup_age_days(db_path: Path | str, now: datetime | None = None) -> float | None:
+    """Age of the newest backup in days, or None when there isn't one.
+
+    Uses the file's mtime rather than the timestamp in its name: a copy made by
+    hand or renamed still counts as a backup. Negative ages (a clock that went
+    backwards, a future-dated file) clamp to 0.
+    """
+    copies = list_backups(db_path)
+    if not copies:
+        return None
+    newest = copies[0]
+    try:
+        made_at = datetime.fromtimestamp(newest.stat().st_mtime)
+    except OSError:
+        return None
+    reference = now or datetime.now()
+    return max(0.0, (reference - made_at).total_seconds() / 86400.0)
+
+
+def stale_backup_note(
+    db_path: Path | str,
+    max_age_days: float = BACKUP_STALE_DAYS,
+    now: datetime | None = None,
+) -> str | None:
+    """A one-line warning when the newest backup is missing or old, else None."""
+    age = latest_backup_age_days(db_path, now=now)
+    if age is None:
+        return "No database backup yet -- File -> Back up database now."
+    if age >= max_age_days:
+        return f"Last database backup was {age:.0f} days ago -- File -> Back up database now."
+    return None
 
 
 def integrity_problems(conn: sqlite3.Connection) -> list[str]:
