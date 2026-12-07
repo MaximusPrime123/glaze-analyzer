@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox as RealQMessageBox,
     QPushButton,
+    QWidget,
 )
 
 import ui.main_window as main_window_module
@@ -62,6 +63,7 @@ from core.models import (
 from core.seed import seed_materials
 from core.undo_journal import list_undo_points, record_undo_point, restore_point
 from ui.editor_history import clear_draft, draft_payload, read_draft, write_draft
+from ui.inventory_logic import MaterialNeed
 from ui.main_window import MainWindow
 from ui.settings import AppSettings
 
@@ -77,6 +79,15 @@ def check(name: str, condition: bool, detail: str = "") -> bool:
     failures.append(name)
     print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
     return False
+
+
+def menu_action(window, text: str):
+    """The action carrying this label, as the menu bar actually holds it."""
+    for menu in window.findChildren(QMenu):
+        for action in menu.actions():
+            if action.text().replace("&", "") == text:
+                return action
+    return None
 
 
 def main() -> int:
@@ -999,6 +1010,329 @@ def main() -> int:
             f"timer={window.editor._draft_timer.interval()} "
             f"settings={window.settings.draft_autosave_ms()}",
         )
+
+        print("== the tools' bodies run, not just their menu entries ==")
+        # The recorder table proves each action calls a method of the right
+        # name. Nothing ran the method: these eight had never been constructed
+        # from the window, so a body that stopped reading the editor, or
+        # stopped acting on what its dialog returned, would go unnoticed.
+        # Each one is driven through its real menu action.
+        tool_actions = {
+            label: menu_action(window, label)
+            for label in (
+                "Bench mode…",
+                "Substitute a material…",
+                "Tag manager…",
+                "Print bucket label…",
+                "Export shopping list…",
+                "Prediction vs outcome…",
+                "Defect guide…",
+                "New kiln load…",
+            )
+        }
+        check(
+            "every tool action under test is in the menu bar",
+            all(tool_actions.values()),
+            str([label for label, action in tool_actions.items() if action is None]),
+        )
+
+        class _SaveDialog:
+            """Stands in for QFileDialog's save pickers."""
+
+            chosen = ""
+
+            @classmethod
+            def getSaveFileName(cls, *_args, **_kwargs):
+                return (cls.chosen, "")
+
+        original_file_dialog = main_window_module.QFileDialog
+
+        # -- Bench mode: the editor's recipe, not a blank panel ---------------
+        class _BenchRecorder:
+            created: list = []
+
+            def __init__(self, name, cone, rows, unit, grams, parent=None):
+                self.name = name
+                self.cone = cone
+                self.rows = list(rows)
+                self.unit = unit
+                self.grams = grams
+                _BenchRecorder.created.append(self)
+
+            def exec(self) -> int:
+                return 1
+
+        original_bench = main_window_module.BenchModeDialog
+        main_window_module.BenchModeDialog = _BenchRecorder
+        try:
+            if tool_actions["Bench mode…"] is not None:
+                tool_actions["Bench mode…"].trigger()
+        finally:
+            main_window_module.BenchModeDialog = original_bench
+        bench = _BenchRecorder.created[-1] if _BenchRecorder.created else None
+        check(
+            "bench mode opens on the open recipe's name",
+            bench is not None and bench.name == window.editor.name_edit.text().strip(),
+            bench.name if bench is not None else "no dialog",
+        )
+        check(
+            "bench mode opens with the recipe's rows",
+            bench is not None and len(bench.rows) == len(window.editor.row_states()),
+            str(len(bench.rows)) if bench is not None else "no dialog",
+        )
+
+        # -- Substitute a material: the swap lands in the editor --------------
+        class _SwappedRow:
+            def __init__(self, material_id: int, amount: float) -> None:
+                self.material_id = material_id
+                self.amount = amount
+                self.is_addition = False
+
+        class _SubstitutionRecorder:
+            created: list = []
+
+            def __init__(self, _conn, _materials, _rows, amount_unit=None, parent=None):
+                self.applied_rows = None
+                _SubstitutionRecorder.created.append(self)
+
+            def exec(self) -> int:
+                self.applied_rows = [_SwappedRow(kaolin_id, 60.0)]
+                return 1
+
+        original_substitution = main_window_module.SubstituteMaterialDialog
+        main_window_module.SubstituteMaterialDialog = _SubstitutionRecorder
+        try:
+            if tool_actions["Substitute a material…"] is not None:
+                tool_actions["Substitute a material…"].trigger()
+        finally:
+            main_window_module.SubstituteMaterialDialog = original_substitution
+        editor_rows = [
+            (state.material_id, state.amount) for state in window.editor.row_states()
+        ]
+        check(
+            "a substitution lands in the editor",
+            editor_rows == [(kaolin_id, 60.0)],
+            str(editor_rows),
+        )
+        check(
+            "a substitution says it is only in the editor",
+            "Substitution is in the editor" in window.statusBar().currentMessage(),
+            window.statusBar().currentMessage(),
+        )
+
+        # -- Tag manager: the view it left behind is rebuilt -------------------
+        class _TagRecorder:
+            def __init__(self, conn, parent=None):
+                self.conn = conn
+
+            def exec(self) -> int:
+                self.conn.execute(
+                    "UPDATE recipes SET name = ? WHERE id = ?",
+                    ("Tag renamed", firing_recipe),
+                )
+                self.conn.commit()
+                return 1
+
+        original_tag = main_window_module.TagManagerDialog
+        main_window_module.TagManagerDialog = _TagRecorder
+        try:
+            if tool_actions["Tag manager…"] is not None:
+                tool_actions["Tag manager…"].trigger()
+        finally:
+            main_window_module.TagManagerDialog = original_tag
+        sidebar_names = [
+            window.recipe_list.item(i).text() for i in range(window.recipe_list.count())
+        ]
+        check(
+            "closing the tag manager rebuilds the sidebar",
+            any(name.startswith("Tag renamed") for name in sidebar_names),
+            str(sidebar_names),
+        )
+
+        # -- Print bucket label: a PDF, and the date remembered ----------------
+        class _DateDialog:
+            date_text = "2026-12-07"
+
+            @classmethod
+            def getText(cls, *_args, **_kwargs):
+                return (cls.date_text, True)
+
+        label_path = workdir / "bucket label.pdf"
+        _SaveDialog.chosen = str(label_path)
+        original_input_dialog = main_window_module.QInputDialog
+        main_window_module.QFileDialog = _SaveDialog
+        main_window_module.QInputDialog = _DateDialog
+        try:
+            if tool_actions["Print bucket label…"] is not None:
+                tool_actions["Print bucket label…"].trigger()
+        finally:
+            main_window_module.QFileDialog = original_file_dialog
+            main_window_module.QInputDialog = original_input_dialog
+        check(
+            "the bucket label writes a PDF",
+            label_path.exists() and label_path.stat().st_size > 0,
+            str(label_path.exists()),
+        )
+        check(
+            "the bucket label remembers the mix date",
+            get_recipe(window.conn, firing_recipe).mixed_on == "2026-12-07",
+            str(get_recipe(window.conn, firing_recipe).mixed_on),
+        )
+
+        # -- Export shopping list: the shortfall, as a file --------------------
+        window.inventory_panel.current_needs = lambda: [
+            MaterialNeed(
+                material_id=kaolin_id,
+                material_name="EPK Kaolin",
+                needed_g=500.0,
+                on_hand_g=0.0,
+                on_hand_display="0 g",
+                has_inventory_record=True,
+                unit_convertible=True,
+                sufficient=False,
+                shortfall_g=500.0,
+            )
+        ]
+        shopping_path = workdir / "shopping list.txt"
+        _SaveDialog.chosen = str(shopping_path)
+        main_window_module.QFileDialog = _SaveDialog
+        try:
+            if tool_actions["Export shopping list…"] is not None:
+                tool_actions["Export shopping list…"].trigger()
+        finally:
+            main_window_module.QFileDialog = original_file_dialog
+        check(
+            "the shopping list is written with its shortfall",
+            shopping_path.exists()
+            and "EPK Kaolin" in shopping_path.read_text(encoding="utf-8"),
+            str(shopping_path.exists()),
+        )
+
+        # -- Prediction vs outcome: built for the open recipe ------------------
+        class _FitPanelRecorder(QWidget):
+            calls: list = []
+
+            def __init__(self, parent=None):
+                super().__init__(parent)
+
+            def set_context(self, _conn, recipe_id) -> None:
+                _FitPanelRecorder.calls.append(recipe_id)
+
+        class _PlainDialog(QWidget):
+            """A QDialog that closes immediately instead of running a loop."""
+
+            def __init__(self, parent=None):
+                super().__init__(parent)
+
+            def setWindowTitle(self, _title) -> None:
+                pass
+
+            def accept(self) -> None:
+                pass
+
+            def exec(self) -> int:
+                return 0
+
+        original_fit_panel = main_window_module.FitRecordPanel
+        original_dialog = main_window_module.QDialog
+        main_window_module.FitRecordPanel = _FitPanelRecorder
+        main_window_module.QDialog = _PlainDialog
+        try:
+            if tool_actions["Prediction vs outcome…"] is not None:
+                tool_actions["Prediction vs outcome…"].trigger()
+        finally:
+            main_window_module.QDialog = original_dialog
+            main_window_module.FitRecordPanel = original_fit_panel
+        check(
+            "prediction vs outcome follows the open recipe",
+            _FitPanelRecorder.calls == [firing_recipe],
+            str(_FitPanelRecorder.calls),
+        )
+
+        # -- Defect guide: all three of its requests ---------------------------
+        class _GuideDialog:
+            created: list = []
+
+            def __init__(self, parent=None):
+                self.scheduleRequested = _FakeSignal()
+                self.chemistryRequested = _FakeSignal()
+                self.firingDialogRequested = _FakeSignal()
+                _GuideDialog.created.append(self)
+
+            def exec(self) -> int:
+                self.scheduleRequested.emit()
+                return 1
+
+        original_guide = main_window_module.DefectGuideDialog
+        main_window_module.DefectGuideDialog = _GuideDialog
+        try:
+            if tool_actions["Defect guide…"] is not None:
+                tool_actions["Defect guide…"].trigger()
+        finally:
+            main_window_module.DefectGuideDialog = original_guide
+        guide = _GuideDialog.created[-1] if _GuideDialog.created else None
+        check(
+            "the defect guide's schedule request focuses firing history",
+            window.side_tabs.currentWidget() is window.firing_history_scroll,
+            str(window.side_tabs.currentIndex()),
+        )
+        open_new_firing = MagicMock(name="open_new_firing_test")
+        if guide is not None:
+            window.firing_history_panel.open_new_firing_test = open_new_firing
+            guide.firingDialogRequested.emit()
+        check(
+            "the defect guide's firing request opens a firing test",
+            open_new_firing.call_count == 1,
+            f"{open_new_firing.call_count} call(s)",
+        )
+        if guide is not None:
+            guide.chemistryRequested.emit()
+        check(
+            "the defect guide's chemistry request shows chemistry",
+            window.side_tabs.currentWidget() is window.chem_scroll,
+            str(window.side_tabs.currentIndex()),
+        )
+
+        # -- New kiln load: both views that show firings -----------------------
+        class _SavedFiring:
+            date_fired = "2026-12-01"
+
+        class _LoadRecorder:
+            def __init__(self, _conn, existing_firing=None, parent=None):
+                self.saved_firing = _SavedFiring()
+
+            def exec(self) -> int:
+                return 1
+
+        kiln_refresh = MagicMock(name="kiln_log_refresh")
+        history_refresh = MagicMock(name="firing_history_refresh")
+        original_load = main_window_module.FiringLoadDialog
+        original_kiln_refresh = window.kiln_log_screen.refresh
+        original_history_refresh = window.firing_history_panel.refresh
+        main_window_module.FiringLoadDialog = _LoadRecorder
+        window.kiln_log_screen.refresh = kiln_refresh
+        window.firing_history_panel.refresh = history_refresh
+        try:
+            if tool_actions["New kiln load…"] is not None:
+                tool_actions["New kiln load…"].trigger()
+        finally:
+            main_window_module.FiringLoadDialog = original_load
+            window.kiln_log_screen.refresh = original_kiln_refresh
+            window.firing_history_panel.refresh = original_history_refresh
+        check(
+            "a new kiln load refreshes both firing views",
+            kiln_refresh.call_count == 1 and history_refresh.call_count == 1,
+            f"kiln={kiln_refresh.call_count} history={history_refresh.call_count}",
+        )
+        check(
+            "a new kiln load says what was saved",
+            "2026-12-01" in window.statusBar().currentMessage(),
+            window.statusBar().currentMessage(),
+        )
+        # The substitution above deliberately left the editor modified (that
+        # is the point of it); this window is closed further down, and a real
+        # guard prompt there would block the suite.
+        window.editor.mark_clean()
 
         print("== the draft autosave round trip ==")
         if draft.exists():

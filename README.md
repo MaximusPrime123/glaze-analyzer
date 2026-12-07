@@ -1288,7 +1288,7 @@ New suites (18): `verify_main_window_wiring` (the tabs/menus/signals above),
 `verify_scale_to_stock`, `verify_materials_audit`, `verify_compound_oxides`,
 `verify_material_import`, `verify_material_merge`, `verify_tag_manager`,
 `verify_global_search`, `verify_print_export`, `verify_photo_backup`,
-`verify_cone_temps` and `verify_schema_version`. **All 2302 automated checks
+`verify_cone_temps` and `verify_schema_version`. **All 2317 automated checks
 pass across 56 suites** (`python run_all_tests.py`). The dialogs were driven
 offscreen in their suites; they were not visually inspected, and the
 standalone build was not rebuilt in this pass (it is now, by the follow-up
@@ -1412,7 +1412,7 @@ New suites (14): `verify_revision_chemistry`, `verify_undo_journal`,
 `verify_firings`, `verify_backup_verify`, `verify_photo_store`,
 `verify_library_archive`, `verify_fit_record`, `verify_recipe_filter`,
 `verify_defect_guide`, `verify_settings`, `verify_smoke_entry`.
-**All 2302 automated checks pass across 56 suites**, and the packaged app
+**All 2317 automated checks pass across 56 suites**, and the packaged app
 passes its own smoke test.
 
 ## Not built yet / known limitations
