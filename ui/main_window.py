@@ -452,8 +452,11 @@ class MainWindow(QMainWindow):
         # so rather than fight Qt's timing to force a blank start,
         # this selects it outright and makes that the real behavior:
         # reopen to whatever you were last working on.
-        reopened = False
-        if self.settings.remember_last_recipe():
+        # Offered before anything loads: loading a recipe marks the editor
+        # clean, and that deletes the recovery draft -- so asking afterwards
+        # only ever found a draft on an empty library.
+        reopened = self._offer_draft_recovery()
+        if not reopened and self.settings.remember_last_recipe():
             last_id = self.settings.last_recipe_id()
             last_item = self._find_recipe_item(last_id) if last_id is not None else None
             if last_item is not None:
@@ -464,7 +467,6 @@ class MainWindow(QMainWindow):
                 self.recipe_list.setCurrentRow(0)  # fires currentItemChanged -> _on_recipe_selected, which loads it
             else:
                 self._on_recipe_changed()  # populate chemistry panel for the blank initial state
-        self._offer_draft_recovery()
         self._refresh_notes()
         restore_window(self, self.settings)
 
@@ -1038,17 +1040,18 @@ class MainWindow(QMainWindow):
         """Where the editor's crash-safety draft lives (beside the database)."""
         return self.db_path.parent / "drafts" / "recipe_draft.json"
 
-    def _offer_draft_recovery(self) -> None:
+    def _offer_draft_recovery(self) -> bool:
         """Offer edits a previous session did not get to save.
 
         Asked only when a draft exists; the alternative (silently discarding
         it, or restoring it without asking) would either lose work or replace
-        the recipe the user expected to see.
+        the recipe the user expected to see. Returns True when the edits were
+        restored, so startup knows not to load a different recipe over them.
         """
         path = self._draft_path()
         payload = read_draft(path)
         if payload is None:
-            return
+            return False
         state = payload.get("state") or {}
         name = str(state.get("name") or "").strip() or "an untitled recipe"
         saved_at = str(payload.get("saved_at") or "").replace("T", " ")
@@ -1064,7 +1067,7 @@ class MainWindow(QMainWindow):
         box.exec()
         if box.clickedButton() is discard:
             clear_draft(path)
-            return
+            return False
 
         recipe_id = payload.get("recipe_id")
         if recipe_id is not None and get_recipe(self.conn, recipe_id) is not None:
@@ -1078,6 +1081,7 @@ class MainWindow(QMainWindow):
         clear_draft(path)
         self._on_recipe_changed()
         self.statusBar().showMessage("Recovered unsaved edits from the last session.", 8000)
+        return True
 
     def _on_open_bench_mode(self) -> None:
         rows = self.editor.row_states()

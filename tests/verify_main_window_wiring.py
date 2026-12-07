@@ -10,9 +10,10 @@ rebuilding every library view. It also drives the three paths that rewrite the
 library behind the editor (a material merge, a bulk undo and a revision
 restore) through the window's own handlers, because the shared reload is only
 worth anything if it really runs, the quit path's unsaved-edits guard, because
-that is the one that decides whether work survives the process, and every menu
+that is the one that decides whether work survives the process, every menu
 action against a recorder, because a menu that opens nothing looks exactly like
-a menu that works.
+a menu that works, and the editor's draft round trip from the timer that writes
+it to the startup prompt that offers it back.
 """
 
 from __future__ import annotations
@@ -29,7 +30,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QCloseEvent
-from PySide6.QtWidgets import QApplication, QMenu
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox as RealQMessageBox
 
 import ui.main_window as main_window_module
 from core.database import init_db
@@ -47,6 +49,7 @@ from core.models import (
 )
 from core.seed import seed_materials
 from core.undo_journal import list_undo_points, record_undo_point, restore_point
+from ui.editor_history import clear_draft, draft_payload, read_draft, write_draft
 from ui.main_window import MainWindow
 from ui.settings import AppSettings
 
@@ -602,6 +605,135 @@ def main() -> int:
         finally:
             menu_window.editor.mark_clean()  # the undo probe left it modified
             menu_window.close()
+
+        print("== the draft autosave round trip ==")
+        if draft.exists():
+            draft.unlink()
+        draft_settings = AppSettings(
+            QSettings(str(workdir / "draft-settings.ini"), QSettings.Format.IniFormat)
+        )
+        draft_win = MainWindow(db_path, settings=draft_settings)
+        try:
+            draft_win.open_recipe_by_id(recipe_id)
+            draft_win.editor.set_draft_interval_ms(250)
+            draft_win.editor.name_edit.setText("Draft probe")
+            QTest.qWait(600)  # let the debounce timer fire on its own
+            payload = read_draft(draft)
+            check("the debounce timer writes a draft without a flush", payload is not None, str(draft))
+            state = (payload or {}).get("state") or {}
+            check(
+                "the draft carries the unsaved edit and its recipe",
+                state.get("name") == "Draft probe"
+                and (payload or {}).get("recipe_id") == recipe_id,
+                str(payload),
+            )
+        finally:
+            # Not mark_clean(): that is the editor's "this was saved, drop the
+            # draft" signal, and the draft is exactly what the next window
+            # needs to find.
+            main_window_module.ask_unsaved_changes = (
+                lambda _parent, _name: main_window_module.UNSAVED_DISCARD
+            )
+            draft_win.close()
+            main_window_module.ask_unsaved_changes = original_ask
+
+        class _RecoveryBox:
+            """Stands in for the recovery dialog; `answer` chooses the click."""
+
+            answer = "Recover"
+            Icon = RealQMessageBox.Icon
+            ButtonRole = RealQMessageBox.ButtonRole
+            created: list["_RecoveryBox"] = []
+
+            def __init__(self, _parent=None):
+                self.texts: dict[str, str] = {}
+                self.buttons: dict[str, object] = {}
+                self.clicked = None
+                _RecoveryBox.created.append(self)
+
+            def setWindowTitle(self, title):
+                self.texts["title"] = title
+
+            def setIcon(self, _icon):
+                pass
+
+            def setText(self, text):
+                self.texts["text"] = text
+
+            def setInformativeText(self, text):
+                self.texts["info"] = text
+
+            def addButton(self, label, _role):
+                self.buttons[label] = object()
+                return self.buttons[label]
+
+            def setDefaultButton(self, _button):
+                pass
+
+            def exec(self):
+                self.clicked = self.buttons.get(_RecoveryBox.answer)
+
+            def clickedButton(self):
+                return self.clicked
+
+        original_box = main_window_module.QMessageBox
+        main_window_module.QMessageBox = _RecoveryBox
+        recover_win = None
+        try:
+            recover_win = MainWindow(
+                db_path,
+                settings=AppSettings(
+                    QSettings(str(workdir / "recover-settings.ini"), QSettings.Format.IniFormat)
+                ),
+            )
+            check("a draft at startup is offered back", bool(_RecoveryBox.created))
+            offered = _RecoveryBox.created[0].texts if _RecoveryBox.created else {}
+            check(
+                "the offer names the recipe the draft belongs to",
+                "Draft probe" in offered.get("text", ""),
+                str(offered),
+            )
+            check(
+                "recovering opens the recipe the draft belongs to",
+                recover_win.current_recipe_id == recipe_id,
+                str(recover_win.current_recipe_id),
+            )
+            check(
+                "recovering restores the draft's edits",
+                recover_win.editor.name_edit.text() == "Draft probe",
+                recover_win.editor.name_edit.text(),
+            )
+            check("recovering clears the draft", not draft.exists())
+            check("recovered edits still count as unsaved", recover_win.editor.is_modified())
+        finally:
+            main_window_module.QMessageBox = original_box
+            if recover_win is not None:
+                recover_win.editor.mark_clean()  # recovery leaves it modified
+                recover_win.close()
+
+        write_draft(draft, draft_payload({"name": "Draft discarded"}, recipe_id, "2026-12-07T09:00:00"))
+        _RecoveryBox.answer = "Discard"
+        _RecoveryBox.created.clear()
+        main_window_module.QMessageBox = _RecoveryBox
+        discard_win = None
+        try:
+            discard_win = MainWindow(
+                db_path,
+                settings=AppSettings(
+                    QSettings(str(workdir / "discard-settings.ini"), QSettings.Format.IniFormat)
+                ),
+            )
+            check("discarding clears the draft", not draft.exists())
+            check(
+                "discarding does not put the draft's edits in the editor",
+                discard_win.editor.name_edit.text() != "Draft discarded",
+                discard_win.editor.name_edit.text(),
+            )
+        finally:
+            main_window_module.QMessageBox = original_box
+            if discard_win is not None:
+                discard_win.editor.mark_clean()
+                discard_win.close()
     finally:
         window.close()
         shutil.rmtree(workdir, ignore_errors=True)
