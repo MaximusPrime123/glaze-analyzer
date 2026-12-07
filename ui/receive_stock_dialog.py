@@ -26,7 +26,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.models import get_inventory_item, upsert_inventory
+from core.inventory_ledger import record_stock_edit
+from core.models import get_inventory_item
 from ui.error_reporting import report_write_failure
 from ui.inventory_logic import COMMON_UNITS, receive_plan
 from ui.material_search_field import MaterialSearchField
@@ -88,7 +89,7 @@ class ReceiveStockDialog(QDialog):
             quantity, unit = receive_plan(
                 existing, self.quantity_spin.value(), self.unit_combo.currentText()
             )
-            upsert_inventory(
+            record_stock_edit(
                 self._conn,
                 material_id,
                 quantity,

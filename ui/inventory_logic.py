@@ -239,11 +239,233 @@ def needs_review_items(needs: list[MaterialNeed]) -> list[MaterialNeed]:
 
 
 @dataclass
+class ScaledNeed:
+    """One row's grams at a proposed batch size, still compared with stock."""
+
+    material_id: int
+    material_name: str
+    needed_g: float
+    on_hand_g: Optional[float]
+    sufficient: Optional[bool]  # None = on-hand unit isn't convertible
+
+
+@dataclass
+class ScalePlan:
+    """The batch that would use one material's remaining stock exactly.
+
+    Percent recipes scale linearly, so the same factor applies to every row;
+    `scaled` carries the resulting grams so the UI can show what each material
+    would need before anything is applied. Nothing here is written -- the
+    caller decides how to use the batch weight.
+    """
+
+    batch_weight_g: float
+    factor: float
+    limiting_material_id: int
+    limiting_material_name: str
+    available_g: float
+    scaled: list[ScaledNeed] = field(default_factory=list)
+
+    def batch_weight_in(self, unit: str) -> Optional[float]:
+        """The new batch size expressed in another weight unit."""
+        return convert(self.batch_weight_g, "g", unit)
+
+    def shortfalls(self) -> list[ScaledNeed]:
+        """Rows this batch would still be short of (other than the limit)."""
+        return [row for row in self.scaled if row.sufficient is False]
+
+
+def scale_to_stock(
+    needs: list[MaterialNeed],
+    material_id: int,
+    available_grams: float,
+    batch_weight_g: float,
+    amount_unit: str = PERCENT,
+) -> Optional[ScalePlan]:
+    """The batch weight that consumes exactly `available_grams` of one material.
+
+    Only defined for a percent recipe: its needs are proportional to batch
+    size, so a single factor maps today's batch onto the one that uses up the
+    chosen stock. A grams-basis recipe's amounts are absolute -- scaling the
+    batch would not change how much of anything it needs -- so it is refused
+    rather than returning a meaningless number. Also refuses zero/negative
+    stock, a material that isn't in the recipe, and a non-positive batch or
+    need (all of which would divide by zero or invent stock).
+    """
+    if amount_unit != PERCENT:
+        return None
+    if available_grams is None or available_grams <= 0:
+        return None
+    if batch_weight_g is None or batch_weight_g <= 0:
+        return None
+    target = next((need for need in needs if need.material_id == material_id), None)
+    if target is None or target.needed_g <= 0:
+        return None
+
+    factor = available_grams / target.needed_g
+    if factor <= 0:
+        return None
+
+    scaled: list[ScaledNeed] = []
+    for need in needs:
+        needed_g = need.needed_g * factor
+        if need.on_hand_g is None:
+            sufficient: Optional[bool] = None
+        else:
+            sufficient = need.on_hand_g >= needed_g
+        scaled.append(
+            ScaledNeed(
+                material_id=need.material_id,
+                material_name=need.material_name,
+                needed_g=needed_g,
+                on_hand_g=need.on_hand_g,
+                sufficient=sufficient,
+            )
+        )
+
+    return ScalePlan(
+        batch_weight_g=batch_weight_g * factor,
+        factor=factor,
+        limiting_material_id=material_id,
+        limiting_material_name=target.material_name,
+        available_g=available_grams,
+        scaled=scaled,
+    )
+
+
+def limiting_stock_plan(
+    needs: list[MaterialNeed],
+    inventory_by_material_id: dict,
+    batch_weight_g: float,
+    amount_unit: str = PERCENT,
+) -> tuple[Optional[MaterialNeed], Optional[ScalePlan]]:
+    """Which material would run out first at this batch, and the batch it allows.
+
+    Returns (None, None) when nothing is limiting: every comparable material
+    has enough on hand for the batch as it stands. A material with no
+    inventory record counts as zero on hand (the same rule the needs table
+    uses), so the plan for it is None -- you can't mix a batch from stock you
+    don't have -- while the need itself is still returned so the UI can name
+    the blocker. Materials whose on-hand unit can't be converted are skipped:
+    an unknown quantity can't be called the limit.
+    """
+    if amount_unit != PERCENT or not batch_weight_g or batch_weight_g <= 0:
+        return (None, None)
+
+    candidates: list[tuple[float, str, MaterialNeed, float]] = []
+    for need in needs:
+        if not need.unit_convertible or need.needed_g <= 0:
+            continue
+        # The inventory snapshot is authoritative when given: it may be
+        # newer than the needs (a stock edit since), and a material absent
+        # from it has no record -- which this app treats as zero on hand,
+        # the same rule compute_batch_needs uses.
+        inv = inventory_by_material_id.get(need.material_id)
+        if inv is None:
+            on_hand_g = 0.0
+        else:
+            on_hand_g = convert(inv.quantity, inv.unit, "g")
+            if on_hand_g is None:
+                continue  # unknown unit: can't call it the limit
+        ratio = on_hand_g / need.needed_g
+        candidates.append((ratio, need.material_name.lower(), need, on_hand_g))
+    if not candidates:
+        return (None, None)
+
+    ratio, _name, limiting, on_hand_g = min(
+        candidates, key=lambda entry: (entry[0], entry[1])
+    )
+    if ratio >= 1.0:
+        return (None, None)  # everything in the batch is covered
+
+    plan = scale_to_stock(
+        needs, limiting.material_id, on_hand_g, batch_weight_g, amount_unit
+    )
+    return (limiting, plan)
+
+
+def plan_summary(plan: Optional[ScalePlan], display_unit: str = "g") -> str:
+    """One line describing a scale plan, for the panel's status text."""
+    if plan is None:
+        return "No batch size can use up that stock exactly."
+    converted = convert(plan.batch_weight_g, "g", display_unit)
+    if converted is None:
+        converted, display_unit = plan.batch_weight_g, "g"
+    return (
+        f"Using up your {plan.limiting_material_name} allows a batch of about "
+        f"{converted:,.0f} {display_unit}."
+    )
+
+
+@dataclass
 class BatchCostEstimate:
     total_cost: Optional[float]  # None if no material in the batch has cost data
     priced_material_count: int
     unpriced_materials: list[str] = field(default_factory=list)
     unconvertible_cost_unit_materials: list[str] = field(default_factory=list)
+
+
+REASON_LABELS = {
+    "opening": "Opening balance",
+    "purchase": "Stock received",
+    "mixed": "Batch mixed",
+    "adjustment": "Adjustment",
+    "correction": "Correction",
+}
+
+
+@dataclass
+class HistoryRow:
+    """One movement with the balance it left behind.
+
+    `balance_after` is the sum of every movement in the fetched window up to
+    and including this one, so the newest row's value is the ledger's answer
+    for the current balance. It is None when the window was truncated: a
+    running total started partway through a material's history would look
+    authoritative while being wrong.
+    """
+
+    movement: object  # core.inventory_ledger.Movement (kept loose: pure helpers)
+    balance_after: Optional[float]
+    reason_label: str
+
+
+def history_rows(movements: list, truncated: bool = False) -> list[HistoryRow]:
+    """Turn newest-first movements into display rows with a running balance.
+
+    `truncated` must be True when the caller asked for fewer movements than
+    exist: the balances are then withheld rather than computed from a partial
+    window (the dialog says so instead of showing a plausible wrong number).
+    """
+    ordered = list(reversed(movements))  # oldest first
+    running = 0.0
+    balance_by_id: dict[int, float] = {}
+    for movement in ordered:
+        running += movement.delta
+        balance_by_id[movement.id] = round(running, 6)
+
+    rows: list[HistoryRow] = []
+    for movement in movements:  # back to newest first for display
+        rows.append(
+            HistoryRow(
+                movement=movement,
+                balance_after=None if truncated else balance_by_id.get(movement.id),
+                reason_label=REASON_LABELS.get(movement.reason, movement.reason or "—"),
+            )
+        )
+    return rows
+
+
+def reconcile_lines(mismatches: list[tuple[int, float, float]], materials_by_id: dict) -> list[str]:
+    """Readable lines for balances their movement history doesn't explain."""
+    lines: list[str] = []
+    for material_id, stored, ledger in mismatches:
+        material = materials_by_id.get(material_id)
+        name = material.name if material is not None else f"Material {material_id}"
+        lines.append(
+            f"{name}: on hand {stored:g}, but the recorded movements add up to {ledger:g}."
+        )
+    return lines
 
 
 def estimate_batch_cost(

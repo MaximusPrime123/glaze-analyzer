@@ -39,19 +39,27 @@ from PySide6.QtWidgets import (
     QMessageBox,
 )
 
-from core.models import list_inventory, set_inventory_quantities
+from core.inventory_ledger import reconcile
+from core.models import get_inventory_item, list_inventory, set_inventory_quantities
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.recipe_editor_logic import RowState, PERCENT, GRAMS
 from ui.unit_conversion import convert
 from ui.inventory_logic import (
     MaterialNeed,
+    ScalePlan,
     compute_batch_needs,
     deduction_plan,
+    limiting_stock_plan,
     shopping_list_items,
     needs_review_items,
     estimate_batch_cost,
+    plan_summary,
+    reconcile_lines,
 )
+from ui.inventory_history_dialog import InventoryHistoryDialog
+from ui.purchase_dialog import PurchaseStockDialog
+from ui.scale_to_stock_dialog import ScaleToStockDialog
 
 BATCH_UNITS = ["g", "kg", "lb", "oz"]
 
@@ -60,6 +68,10 @@ class InventoryPanel(QWidget):
     # On-hand quantities were changed from here (mixing a batch), so any other
     # view of the inventory needs to reload.
     inventoryChanged = Signal()
+    # A batch size chosen by "Scale batch to stock" -- (value, unit) in the
+    # panel's currently displayed batch unit. MainWindow applies it to the
+    # editor so the saved recipe and every other panel follow.
+    batchWeightSuggested = Signal(float, str)
 
     def __init__(self, conn, cache: MaterialsCache, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -72,6 +84,16 @@ class InventoryPanel(QWidget):
         # inside the editor's debounce window plans from the rows as they are
         # now rather than the last ones pushed here. See set_rows_provider.
         self._rows_provider = None
+        # Limiting-material bookkeeping, refreshed with every recompute.
+        self._last_batch_weight_g = 0.0
+        self._last_limit_need = None
+        self._last_limit_plan = None
+        # Named in the movement a batch deduction records, so the stock history
+        # says which recipe consumed the material rather than just "same day".
+        self._recipe_name = "This recipe"
+        # Last reconcile() result, so the details dialog doesn't re-query
+        # between the warning appearing and the user clicking it.
+        self._reconcile_rows: list[tuple[int, float, float]] = []
 
         # -- batch size ------------------------------------------------------
         self.batch_size_spin = QDoubleSpinBox(self)
@@ -101,6 +123,8 @@ class InventoryPanel(QWidget):
         self.needs_table.setHorizontalHeaderLabels(["Material", "Needed", "On hand", "Status"])
         self.needs_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self.needs_table.verticalHeader().setVisible(False)
+        self.needs_table.itemSelectionChanged.connect(self._update_stock_actions)
+        self.needs_table.itemDoubleClicked.connect(lambda *_args: self._on_history_clicked())
 
         self.empty_label = QLabel(self)
         self.empty_label.setStyleSheet("color: #666; font-style: italic;")
@@ -131,10 +155,54 @@ class InventoryPanel(QWidget):
         cost_layout = QVBoxLayout(cost_box)
         cost_layout.addWidget(self.cost_label)
 
+        # -- stock ledger actions ------------------------------------------------
+        self.stock_history_btn = QPushButton("Stock history…", self)
+        self.stock_history_btn.setToolTip(
+            "Every purchase, batch deduction and adjustment behind this material's "
+            "on-hand quantity"
+        )
+        self.stock_history_btn.setEnabled(False)
+        self.stock_history_btn.clicked.connect(self._on_history_clicked)
+
+        self.add_stock_btn = QPushButton("Add stock…", self)
+        self.add_stock_btn.setToolTip(
+            "Record stock arriving, at the price paid, so the cost estimate follows it"
+        )
+        self.add_stock_btn.setEnabled(False)
+        self.add_stock_btn.clicked.connect(self._on_add_stock_clicked)
+
+        stock_buttons = QHBoxLayout()
+        stock_buttons.addWidget(self.stock_history_btn)
+        stock_buttons.addWidget(self.add_stock_btn)
+        stock_buttons.addStretch(1)
+
+        # -- unexplained balances ------------------------------------------------
+        self.reconcile_label = QLabel(self)
+        self.reconcile_label.setStyleSheet("color: #b35900;")
+        self.reconcile_label.setWordWrap(True)
+        self.reconcile_label.setVisible(False)
+
+        self.reconcile_details_btn = QPushButton("What isn't explained?", self)
+        self.reconcile_details_btn.setVisible(False)
+        self.reconcile_details_btn.clicked.connect(self._on_reconcile_details)
+
         layout = QVBoxLayout(self)
         layout.addLayout(batch_form)
         layout.addWidget(self.batch_size_note)
         layout.addWidget(self.empty_label)
+        self.scale_btn = QPushButton("Scale batch to stock…", self)
+        self.scale_btn.setToolTip(
+            "Work backwards from what is left of one material to the batch size "
+            "that would use it up exactly"
+        )
+        self.scale_btn.setEnabled(False)
+        self.scale_btn.clicked.connect(self._on_scale_to_stock_clicked)
+
+        self.limit_label = QLabel(self)
+        self.limit_label.setStyleSheet("color: #b35900;")
+        self.limit_label.setWordWrap(True)
+        self.limit_label.setVisible(False)
+
         self.deduct_btn = QPushButton("Subtract this batch from inventory", self)
         self.deduct_btn.setToolTip(
             "Deduct the grams listed above from on-hand stock and save the new quantities."
@@ -142,16 +210,25 @@ class InventoryPanel(QWidget):
         self.deduct_btn.setEnabled(False)
         self.deduct_btn.clicked.connect(self._on_deduct_clicked)
 
+        layout.addWidget(self.limit_label)
+        layout.addWidget(self.scale_btn)
         layout.addWidget(QLabel("<b>On hand vs. needed</b>", self))
         layout.addWidget(self.needs_table)
+        layout.addLayout(stock_buttons)
         layout.addWidget(self.deduct_btn)
         layout.addWidget(self.review_label)
         layout.addWidget(shopping_box)
         layout.addWidget(cost_box)
+        layout.addWidget(self.reconcile_label)
+        layout.addWidget(self.reconcile_details_btn)
 
         self._set_empty_state("Add materials and amounts to the recipe to see inventory needs.")
 
     # -- public API ---------------------------------------------------------------
+
+    def current_needs(self) -> list[MaterialNeed]:
+        """The rows behind the last refresh, for exporting the shopping list."""
+        return list(self._last_needs)
 
     def refresh(self, rows: list[RowState], amount_unit: str) -> None:
         """Call whenever the recipe's rows/amounts/unit change."""
@@ -168,6 +245,10 @@ class InventoryPanel(QWidget):
         after an edit would plan from the previous row state.
         """
         self._rows_provider = provider
+
+    def set_recipe_context(self, name: str) -> None:
+        """Name the recipe in the movement a batch deduction records."""
+        self._recipe_name = (name or "").strip() or "This recipe"
 
     def adopt_batch_weight(self, batch_weight: float, unit: str) -> None:
         """Follow the loaded recipe's saved batch size.
@@ -205,6 +286,9 @@ class InventoryPanel(QWidget):
             )
 
     def _recompute(self) -> None:
+        # The audit is about the stock itself, so it is refreshed even when the
+        # recipe has no usable rows (the early return below would skip it).
+        self._update_reconcile_status()
         materials_by_id = self._cache.as_dict()
         inventory_by_material_id = {
             item.material_id: item for item in list_inventory(self._conn)
@@ -226,18 +310,56 @@ class InventoryPanel(QWidget):
             self._set_empty_state(notes[-1] if notes else "Add materials and amounts to see inventory needs.")
             return
 
+        self._last_batch_weight_g = batch_size_grams or 0.0
+        self._update_limit_hint(needs, inventory_by_material_id)
         self.empty_label.setVisible(False)
         self.needs_table.setVisible(True)
+        self.scale_btn.setEnabled(self._last_amount_unit == PERCENT)
         self._populate_needs_table(needs)
         self._populate_shopping_list(needs)
         self._populate_needs_review(needs)
         self._populate_cost_estimate(needs, materials_by_id)
         self._last_needs = needs
         self.deduct_btn.setEnabled(True)
+        if self.needs_table.currentRow() < 0:
+            self.needs_table.selectRow(0)
+        self._update_stock_actions()
+
+    def _update_limit_hint(self, needs: list[MaterialNeed], inventory_by_material_id: dict) -> None:
+        """Name the material the current batch is actually limited by, if any.
+
+        The same calculation the dialog uses to pick its default, surfaced
+        here so the constraint is visible before opening anything.
+        """
+        self._last_limit_need, self._last_limit_plan = limiting_stock_plan(
+            needs, inventory_by_material_id, self._last_batch_weight_g, self._last_amount_unit
+        )
+        if self._last_limit_need is None:
+            self.limit_label.setVisible(False)
+            return
+        if self._last_limit_plan is None:
+            text = (
+                f"Limited by {self._last_limit_need.material_name}: no usable stock left, "
+                "so this batch cannot be mixed from what is on hand."
+            )
+        else:
+            text = (
+                f"Limited by {self._last_limit_need.material_name}: "
+                + plan_summary(self._last_limit_plan, self.batch_unit_combo.currentText())
+            )
+        self.limit_label.setText(text)
+        self.limit_label.setVisible(True)
 
     def _set_empty_state(self, message: str) -> None:
         self._last_needs = []
+        self._last_limit_plan = None
+        self._last_limit_need = None
+        self._last_batch_weight_g = 0.0
         self.deduct_btn.setEnabled(False)
+        self.scale_btn.setEnabled(False)
+        self.stock_history_btn.setEnabled(False)
+        self.add_stock_btn.setEnabled(False)
+        self.limit_label.setVisible(False)
         self.empty_label.setText(message)
         self.empty_label.setVisible(True)
         self.needs_table.setRowCount(0)
@@ -288,6 +410,101 @@ class InventoryPanel(QWidget):
         )
         self.review_label.setVisible(True)
 
+    def _on_scale_to_stock_clicked(self) -> None:
+        """Ask how much is left, then offer the batch it implies."""
+        if self._rows_provider is not None:
+            rows, amount_unit = self._rows_provider()
+            self.refresh(rows, amount_unit)
+        if not self._last_needs or self._last_amount_unit != PERCENT:
+            return
+
+        inventory_by_material_id = {
+            item.material_id: item for item in list_inventory(self._conn)
+        }
+        dialog = ScaleToStockDialog(
+            self._last_needs,
+            inventory_by_material_id,
+            self._last_batch_weight_g,
+            self._last_amount_unit,
+            display_unit=self.batch_unit_combo.currentText(),
+            parent=self,
+        )
+        if dialog.exec() and dialog.chosen_plan is not None:
+            self.apply_scale_plan(dialog.chosen_plan)
+
+    def apply_scale_plan(self, plan: ScalePlan) -> None:
+        """Adopt a chosen batch size here and announce it for the editor."""
+        unit = self.batch_unit_combo.currentText()
+        value = convert(plan.batch_weight_g, "g", unit)
+        if value is None:
+            value, unit = plan.batch_weight_g, "g"
+        self.adopt_batch_weight(value, unit)
+        self.batchWeightSuggested.emit(value, unit)
+
+    def _selected_need(self):
+        """The needs-table row the stock actions apply to, if any."""
+        row = self.needs_table.currentRow()
+        if row < 0 or row >= len(self._last_needs):
+            return None
+        return self._last_needs[row]
+
+    def _update_stock_actions(self) -> None:
+        need = self._selected_need()
+        self.stock_history_btn.setEnabled(need is not None)
+        self.add_stock_btn.setEnabled(need is not None)
+
+    def _on_history_clicked(self) -> None:
+        need = self._selected_need()
+        if need is None:
+            return
+        dialog = InventoryHistoryDialog(
+            self._conn, need.material_id, need.material_name, parent=self
+        )
+        dialog.exec()
+
+    def _on_add_stock_clicked(self) -> None:
+        need = self._selected_need()
+        if need is None:
+            return
+        existing = get_inventory_item(self._conn, need.material_id)
+        # A tracked material keeps its own unit; an untracked one picks from
+        # the common units. Either way the ledger refuses a cross-unit write
+        # rather than converting behind the user's back.
+        unit = existing.unit if existing is not None else None
+        dialog = PurchaseStockDialog(
+            self._conn, need.material_id, need.material_name, unit=unit, parent=self
+        )
+        if dialog.exec() and dialog.recorded:
+            self.inventoryChanged.emit()
+            self._recompute()
+
+    def _update_reconcile_status(self) -> None:
+        self._reconcile_rows = reconcile(self._conn)
+        if not self._reconcile_rows:
+            self.reconcile_label.setVisible(False)
+            self.reconcile_details_btn.setVisible(False)
+            return
+        count = len(self._reconcile_rows)
+        self.reconcile_label.setText(
+            f"{count} material{'s' if count != 1 else ''} with a stock total the "
+            "recorded movements don't explain."
+        )
+        self.reconcile_label.setVisible(True)
+        self.reconcile_details_btn.setVisible(True)
+
+    def _on_reconcile_details(self) -> None:
+        lines = reconcile_lines(self._reconcile_rows, self._cache.as_dict())
+        QMessageBox.information(
+            self,
+            "Unexplained stock totals",
+            "\n".join(lines)
+            + "\n\nA total is explained when every change is a recorded movement "
+            "(purchase, batch mix or adjustment). Editing the quantity directly "
+            "in the Inventory screen writes the number without recording why, so "
+            "its balance won't match. The recipes you mix from this panel always "
+            "record themselves.",
+        )
+
     def _on_deduct_clicked(self) -> None:
         """Write this batch's grams back to stock, all-or-nothing."""
         # Recompute from the editor's current rows first: the editor debounces
@@ -325,10 +542,15 @@ class InventoryPanel(QWidget):
         if confirm != QMessageBox.StandardButton.Yes:
             return
 
+        note = f"{self._recipe_name} batch"
+        if self._last_batch_weight_g > 0:
+            note += f", {self._last_batch_weight_g:,.0f} g"
         try:
             set_inventory_quantities(
                 self._conn,
                 [(d.material_id, d.new_quantity, d.unit) for d in deductions],
+                reason="mixed",
+                note=note,
             )
         except (ValueError, sqlite3.Error) as exc:
             report_write_failure(

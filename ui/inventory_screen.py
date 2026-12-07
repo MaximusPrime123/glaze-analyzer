@@ -39,9 +39,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.inventory_ledger import record_stock_edit
 from core.models import (
     list_inventory,
-    upsert_inventory,
     remove_inventory_item,
 )
 from ui.error_reporting import report_write_failure
@@ -217,7 +217,10 @@ class InventoryScreen(QDialog):
         unit = unit_combo.currentText().strip() or "lb"
         threshold = threshold_spin.value() if threshold_enabled.isChecked() else None
         try:
-            upsert_inventory(self._conn, material_id, qty_spin.value(), unit, threshold)
+            record_stock_edit(
+                self._conn, material_id, qty_spin.value(), unit, threshold,
+                note="Edited in the Inventory screen.",
+            )
         except (ValueError, sqlite3.Error) as exc:
             # Same handling as the main window's recipe save: report it rather
             # than letting it escape into the Qt event loop. The edited value
@@ -294,7 +297,10 @@ class InventoryScreen(QDialog):
         unit = self.new_unit_combo.currentText().strip() or "lb"
         threshold = self.new_threshold_spin.value() if self.new_threshold_enabled.isChecked() else None
         try:
-            upsert_inventory(self._conn, material_id, self.new_quantity_spin.value(), unit, threshold)
+            record_stock_edit(
+                self._conn, material_id, self.new_quantity_spin.value(), unit, threshold,
+                note="Added in the Inventory screen.",
+            )
         except (ValueError, sqlite3.Error) as exc:
             # Report and leave the add form as the user left it, so nothing
             # typed is lost and the row doesn't appear in the table until it
