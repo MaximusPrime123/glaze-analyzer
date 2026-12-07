@@ -16,9 +16,11 @@ isn't a coherent operation on a recipe entered in grams (a fixed batch
 weight, not a normalized formulation), so all three recipes are
 required to use Percent throughout before Generate is enabled.
 
-Lineage is recorded as plain text in each generated recipe's notes
-field (e.g. 'Triaxial blend: 50% "A" + 25% "B" + 25% "C".'), not a new
-database column -- same reasoning as line_blend_dialog.py.
+Lineage is recorded twice: a plain-text note in each generated recipe
+(e.g. 'Triaxial blend: 50% "A" + 25% "B" + 25% "C".') and the structural
+link `recipes.parent_recipe_id`, set to the first corner recipe so the
+Variants tab can group the whole grid into one family -- same split as
+line_blend_dialog.py.
 """
 
 from __future__ import annotations
@@ -45,7 +47,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.models import Recipe, RecipeItem, get_recipe, list_recipes, add_recipes
+from core.models import (
+    Recipe,
+    RecipeItem,
+    add_recipes,
+    get_recipe,
+    list_recipes,
+    set_recipe_parent,
+)
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.recipe_comparison_logic import compute_snapshot
@@ -360,7 +369,7 @@ class TriaxialDialog(QDialog):
             for point in points
         ]
         try:
-            add_recipes(self._conn, recipes)
+            new_ids = add_recipes(self._conn, recipes)
         except (ValueError, sqlite3.Error) as exc:
             # add_recipes() is one transaction over the whole grid, so a
             # failure means none of these recipes were saved -- nothing to
@@ -376,6 +385,23 @@ class TriaxialDialog(QDialog):
                 ),
             )
             return
+
+        # Lineage: every grid point is a variant of the first corner recipe.
+        # The grid is already committed, so a lineage failure is reported as
+        # exactly that rather than as a failed save.
+        try:
+            for new_id in new_ids:
+                set_recipe_parent(self._conn, new_id, recipe_1.id)
+        except (ValueError, sqlite3.Error) as exc:
+            report_write_failure(
+                self,
+                "Blend saved, but its lineage wasn't recorded",
+                exc,
+                summary=(
+                    f"The {len(points)} recipe(s) were saved; only the parent link to "
+                    f'"{recipe_1.name}" is missing, which the Variants tab uses.'
+                ),
+            )
 
         self.blendsSaved.emit()
         QMessageBox.information(self, "Triaxial blend saved", f"Saved {len(points)} new recipe(s).")

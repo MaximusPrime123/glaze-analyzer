@@ -12,11 +12,11 @@ isn't a coherent operation on a recipe entered in grams (a fixed batch
 weight, not a normalized formulation), so both recipes are required to
 use Percent throughout before Generate is enabled.
 
-Lineage is recorded as plain text in each generated recipe's notes
-field (e.g. "Line blend: 75% "Recipe A" + 25% "Recipe B"."), not a new
-database column -- this app has no other recipe-lineage/versioning
-concept yet, and a free-text note is enough to trace a blend back to
-its parents without a schema change.
+Lineage is recorded twice: a plain-text note in each generated recipe
+(e.g. "Line blend: 75% "Recipe A" + 25% "Recipe B".") and the structural
+link `recipes.parent_recipe_id`, set to the first parent recipe so the
+Variants tab can group the whole series into one family. The note keeps the
+full ratio; the parent link is what makes the family browsable.
 """
 
 from __future__ import annotations
@@ -43,7 +43,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.models import Recipe, RecipeItem, get_recipe, list_recipes, add_recipes
+from core.models import (
+    Recipe,
+    RecipeItem,
+    add_recipes,
+    get_recipe,
+    list_recipes,
+    set_recipe_parent,
+)
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.recipe_comparison_logic import compute_snapshot
@@ -223,7 +230,7 @@ class LineBlendDialog(QDialog):
             for step in steps
         ]
         try:
-            add_recipes(self._conn, recipes)
+            new_ids = add_recipes(self._conn, recipes)
         except (ValueError, sqlite3.Error) as exc:
             # add_recipes() is one transaction over the whole batch, so a
             # failure means none of these recipes were saved -- nothing to
@@ -239,6 +246,23 @@ class LineBlendDialog(QDialog):
                 ),
             )
             return
+
+        # Lineage: every step is a variant of recipe A (the first parent). The
+        # recipes are already committed, so a failure here must not report the
+        # save as failed -- it is recorded separately and named for what it is.
+        try:
+            for new_id in new_ids:
+                set_recipe_parent(self._conn, new_id, recipe_a.id)
+        except (ValueError, sqlite3.Error) as exc:
+            report_write_failure(
+                self,
+                "Blend saved, but its lineage wasn't recorded",
+                exc,
+                summary=(
+                    f"The {len(steps)} recipe(s) were saved; only the parent link to "
+                    f'"{recipe_a.name}" is missing, which the Variants tab uses.'
+                ),
+            )
 
         self.blendsSaved.emit()
         QMessageBox.information(self, "Line blend saved", f"Saved {len(steps)} new recipe(s).")
