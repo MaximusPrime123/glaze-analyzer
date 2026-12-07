@@ -34,6 +34,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox as RealQMessageBox
 
 import ui.main_window as main_window_module
+import ui.recipe_editor as recipe_editor
 from core.database import init_db
 from core.material_merge import merge_materials
 from core.models import (
@@ -115,49 +116,6 @@ def main() -> int:
             ),
         )
 
-        print("== library refresh shows the saved state, not just survives it ==")
-        window.open_recipe_by_id(recipe_id)
-        # Renamed behind the window, the way a save leaves it: the sidebar, its
-        # selection and the recipe log have to show the new name.
-        window.conn.execute(
-            "UPDATE recipes SET name = ? WHERE id = ?", ("Wiring clear (renamed)", recipe_id)
-        )
-        window.conn.commit()
-        window._refresh_library_views(recipe_id)
-        refreshed_texts = [
-            window.recipe_list.item(i).text() for i in range(window.recipe_list.count())
-        ]
-        check(
-            "the sidebar shows the saved name",
-            any(text.startswith("Wiring clear (renamed)") for text in refreshed_texts),
-            str(refreshed_texts),
-        )
-        check(
-            "the sidebar drops the name it replaced",
-            not any(
-                text.startswith("Wiring clear") and "(renamed)" not in text
-                for text in refreshed_texts
-            ),
-            str(refreshed_texts),
-        )
-        check(
-            "the refresh keeps the saved recipe selected",
-            window.recipe_list.currentItem() is not None
-            and window.recipe_list.currentItem().data(Qt.ItemDataRole.UserRole) == recipe_id,
-            str(window.recipe_list.currentRow()),
-        )
-        log_names = [
-            window.recipe_log_screen.table.item(row, 0).text()
-            for row in range(window.recipe_log_screen.table.rowCount())
-            if window.recipe_log_screen.table.item(row, 0) is not None
-        ]
-        check(
-            "the recipe log shows the saved name",
-            "Wiring clear (renamed)" in log_names,
-            str(log_names),
-        )
-        check("kiln log shows the one firing", len(window.kiln_log_screen.visible_entries()) == 1)
-
         print("== scale-to-stock reaches the editor ==")
         window._on_batch_weight_suggested(2500.0, "g")
         check("batch weight set", abs(window.editor.batch_weight_spin.value() - 2500.0) < 0.01)
@@ -175,6 +133,68 @@ def main() -> int:
         check("undo is applied through the editor", window.editor.undo() is True)
         window.editor.flush_history()
         check("undoing enables Redo", window.redo_action.isEnabled())
+
+        print("== a real save shows the new name where the user looks ==")
+        # After the undo section on purpose: undo walks the history back past
+        # the saved state, which would leave the editor modified and trip the
+        # guard the merge section's open goes through.
+        epk_id = get_material_by_name(window.conn, "EPK Kaolin").id
+        save_check_id = save_recipe(
+            window.conn,
+            Recipe(id=None, name="Save check", target_cone="cone 6", amount_unit="percent"),
+            [(epk_id, 100.0, "percent", False)],
+        )
+        window._refresh_library_views()
+        window.open_recipe_by_id(save_check_id)
+        window.editor.name_edit.setText("Save check (saved)")
+
+        class _SilentBox:
+            """Records a validation warning instead of opening one."""
+
+            boxes: list[tuple[str, str]] = []
+
+            @classmethod
+            def warning(cls, _parent, title, text, *_a, **_k):
+                cls.boxes.append((title, text))
+
+        recipe_editor_box = recipe_editor.QMessageBox
+        recipe_editor.QMessageBox = _SilentBox
+        try:
+            rows_before = window.recipe_list.count()
+            window._on_save_recipe()
+        finally:
+            recipe_editor.QMessageBox = recipe_editor_box
+        check("the save was accepted with no warning", not _SilentBox.boxes, str(_SilentBox.boxes))
+        refreshed_texts = [
+            window.recipe_list.item(i).text() for i in range(window.recipe_list.count())
+        ]
+        check(
+            "the sidebar shows the saved name",
+            any(text.startswith("Save check (saved)") for text in refreshed_texts),
+            str(refreshed_texts),
+        )
+        check(
+            "saving an existing recipe adds no second sidebar row",
+            window.recipe_list.count() == rows_before,
+            f"{rows_before} -> {window.recipe_list.count()}",
+        )
+        check(
+            "the save keeps the recipe selected",
+            window.recipe_list.currentItem() is not None
+            and window.recipe_list.currentItem().data(Qt.ItemDataRole.UserRole) == save_check_id,
+            str(window.recipe_list.currentRow()),
+        )
+        log_names = [
+            window.recipe_log_screen.table.item(row, 0).text()
+            for row in range(window.recipe_log_screen.table.rowCount())
+            if window.recipe_log_screen.table.item(row, 0) is not None
+        ]
+        check(
+            "the recipe log shows the saved name",
+            "Save check (saved)" in log_names,
+            str(log_names),
+        )
+        check("kiln log shows the one firing", len(window.kiln_log_screen.visible_entries()) == 1)
 
         print("== a library rewrite reloads the open recipe ==")
 
