@@ -16,14 +16,20 @@ from __future__ import annotations
 
 import shutil
 import sqlite3
+from dataclasses import dataclass
 from pathlib import Path
 
 RECIPE_FILES_SUBDIR = "recipe_files"
 
 
-def _data_dir(conn: sqlite3.Connection) -> Path:
+def data_dir(conn: sqlite3.Connection) -> Path:
+    """The folder the open database lives in (photos are relative to it)."""
     row = conn.execute("PRAGMA database_list").fetchone()
     return Path(row["file"]).resolve().parent
+
+
+# Kept for existing callers; new code should use the public name.
+_data_dir = data_dir
 
 
 def recipe_folder(conn: sqlite3.Connection, recipe_id: int) -> Path:
@@ -68,3 +74,37 @@ def delete_photo(conn: sqlite3.Connection, relative_path: str) -> None:
 
 def delete_recipe_folder(conn: sqlite3.Connection, recipe_id: int) -> None:
     shutil.rmtree(recipe_folder(conn, recipe_id), ignore_errors=True)
+
+
+@dataclass(frozen=True)
+class MissingPhoto:
+    """A photo path the database still references but disk no longer has.
+
+    restore_backup() replaces the photo folder with the backup's, so a
+    reference can also dangle because a backup was taken before photos were
+    included. Either way the app should say which files are gone rather than
+    show an empty viewer with no explanation.
+    """
+
+    recipe_id: int
+    firing_test_id: int | None  # None = the recipe's hero photo
+    path: str
+
+
+def missing_photos(conn: sqlite3.Connection) -> list[MissingPhoto]:
+    """Every referenced photo file that is not on disk, in recipe order."""
+    import json
+
+    missing: list[MissingPhoto] = []
+    for row in conn.execute(
+        "SELECT id, recipe_id, photo_paths FROM firing_tests ORDER BY recipe_id, id"
+    ).fetchall():
+        for path in json.loads(row["photo_paths"]):
+            if not resolve_photo_path(conn, path).is_file():
+                missing.append(MissingPhoto(row["recipe_id"], row["id"], path))
+    for row in conn.execute(
+        "SELECT id, hero_photo FROM recipes WHERE hero_photo != ''"
+    ).fetchall():
+        if not resolve_photo_path(conn, row["hero_photo"]).is_file():
+            missing.append(MissingPhoto(row["id"], None, row["hero_photo"]))
+    return missing
