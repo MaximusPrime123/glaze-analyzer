@@ -56,6 +56,7 @@ from core.models import (
     list_firing_tests,
     list_inventory,
     list_recipes,
+    save_recipe,
     upsert_inventory,
 )
 from ui.materials_cache import MaterialsCache
@@ -71,6 +72,7 @@ import ui.inventory_panel as inventory_panel
 import ui.inventory_screen as inventory_screen
 import ui.line_blend_dialog as line_blend_dialog
 import ui.main_window as main_window
+import ui.material_merge_dialog as material_merge_dialog
 import ui.receive_stock_dialog as receive_stock_dialog
 import ui.revision_history_dialog as revision_history_dialog
 import ui.recipe_editor as recipe_editor
@@ -1329,6 +1331,73 @@ def run() -> bool:
             offsite.exists() and inspect_backup(offsite) == [],
             str(inspect_backup(offsite)) if offsite.exists() else "missing",
         )
+
+        print("== the merge dialog previews before deleting anything ==")
+
+        keep_id = add_material(
+            conn, Material(id=None, name="Preview keep", oxide_analysis={"SiO2": 100.0})
+        )
+        fold_id = add_material(
+            conn, Material(id=None, name="Preview fold", oxide_analysis={"SiO2": 100.0})
+        )
+        save_recipe(
+            conn,
+            Recipe(id=None, name="Uses the folded row", target_cone="cone 6"),
+            [(fold_id, 50.0, "percent", False)],
+        )
+        save_recipe(
+            conn,
+            Recipe(id=None, name="Uses both rows", target_cone="cone 6"),
+            [(keep_id, 60.0, "percent", False), (fold_id, 40.0, "percent", False)],
+        )
+
+        merge_dialog = material_merge_dialog.MaterialMergeDialog(MaterialsCache(conn))
+        merge_dialog.target_combo.setCurrentIndex(merge_dialog.target_combo.findData(keep_id))
+        merge_dialog.source_combo.setCurrentIndex(merge_dialog.source_combo.findData(fold_id))
+        preview_text = merge_dialog.preview.toPlainText()
+        check(
+            "the merge preview counts the recipes it will re-point",
+            "Recipes re-pointed to Preview keep: 1" in preview_text,
+            preview_text,
+        )
+        check(
+            "the merge preview counts the row a recipe would drop",
+            "Rows dropped (recipe already used Preview keep): 1" in preview_text,
+            preview_text,
+        )
+        check(
+            "the merge preview says which row disappears",
+            '"Preview fold" will be deleted' in preview_text,
+            preview_text,
+        )
+        check(
+            "the merge preview lists the alias the survivor gains",
+            "Aliases added: Preview fold" in preview_text,
+            preview_text,
+        )
+        check("a different pair enables the merge button", merge_dialog.merge_btn.isEnabled())
+
+        # Swapping which side is kept must swap the counts, not just the text:
+        # the "keep" side is the one the recipe rows move onto.
+        merge_dialog.target_combo.setCurrentIndex(merge_dialog.target_combo.findData(fold_id))
+        merge_dialog.source_combo.setCurrentIndex(merge_dialog.source_combo.findData(keep_id))
+        swapped_text = merge_dialog.preview.toPlainText()
+        check(
+            "swapping the two sides swaps the counts",
+            "Recipes re-pointed to Preview fold: 0" in swapped_text
+            and '"Preview keep" will be deleted' in swapped_text,
+            swapped_text,
+        )
+
+        merge_dialog.target_combo.setCurrentIndex(merge_dialog.target_combo.findData(fold_id))
+        merge_dialog.source_combo.setCurrentIndex(merge_dialog.source_combo.findData(fold_id))
+        check(
+            "merging a material into itself is disabled",
+            not merge_dialog.merge_btn.isEnabled()
+            and "Choose two different materials" in merge_dialog.preview.toPlainText(),
+            merge_dialog.preview.toPlainText()[:80],
+        )
+        merge_dialog.close()
 
         print("== receiving stock ==")
 
