@@ -1,0 +1,341 @@
+"""
+Predicted fit versus recorded outcome: the app checks whether its own COE
+warnings were right, and says plainly where the prediction came from.
+
+Why this suite exists: compatibility warnings were an estimate nobody ever
+compared with the fired tile, and the data to do it (clay body, fired revision,
+recorded defects) was already there. This suite pins the two things that make
+the comparison trustworthy: a prediction is taken from the fired revision's
+frozen chemistry when it has one, and an empty defect list is never counted as
+a successful prediction.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from PySide6.QtWidgets import QApplication
+
+from support import seeded_conn
+
+from core.fit_record import (
+    AGREES,
+    DISAGREES,
+    SOURCE_CURRENT,
+    SOURCE_FROZEN,
+    UNKNOWN,
+    agreement_summary,
+    body_warnings,
+    fit_history,
+    format_prediction,
+    outcome_matches,
+    predicted_risk,
+    recorded_direction,
+)
+from core.models import (
+    ClayBody,
+    FiringTest,
+    Recipe,
+    add_clay_body,
+    add_firing_test,
+    list_firing_tests,
+    list_materials,
+    list_recipe_revisions,
+    save_recipe,
+)
+from ui.fit_record_panel import FitRecordPanel
+
+failures: list[str] = []
+passed: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = "") -> bool:
+    if condition:
+        passed.append(name)
+        print(f"[PASS] {name}")
+        return True
+    failures.append(name)
+    print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
+    return False
+
+
+app = QApplication.instance() or QApplication([])
+
+conn = seeded_conn("fit_record")
+try:
+    materials = [m for m in list_materials(conn) if m.oxide_analysis and m.loi is not None][:3]
+    recipe_id = save_recipe(
+        conn,
+        Recipe(
+            id=None,
+            name="Fit record glaze",
+            target_cone="6",
+            notes="",
+            amount_unit="percent",
+            batch_weight=1000.0,
+            batch_weight_unit="g",
+            tags="fit",
+        ),
+        [(m.id, [50.0, 30.0, 20.0][i], "percent", False) for i, m in enumerate(materials)],
+    )
+    revision = list_recipe_revisions(conn, recipe_id)[0]
+    glaze_coe = revision.snapshot["chemistry"]["coe_x10_7"]
+
+    crazy_body_id = add_clay_body(conn, ClayBody(id=None, name="Crazy body", coe=glaze_coe - 25.0))
+    low_body_id = add_clay_body(conn, ClayBody(id=None, name="Matched body", coe=glaze_coe - 5.0))
+    shiver_body_id = add_clay_body(conn, ClayBody(id=None, name="Shiver body", coe=glaze_coe + 25.0))
+
+    def fire(day: str, body_id, defects, revision_id=revision.id):
+        return add_firing_test(
+            conn,
+            FiringTest(
+                id=None,
+                recipe_id=recipe_id,
+                date_fired=day,
+                cone_fired="6",
+                defects=defects,
+                clay_body_id=body_id,
+                recipe_revision_id=revision_id,
+            ),
+        )
+
+    crazed_id = fire("2026-01-01", crazy_body_id, ["Crazing"])
+    quiet_id = fire("2026-01-02", crazy_body_id, [])
+    low_disagree_id = fire("2026-01-03", low_body_id, ["Crazing"])
+    shivered_id = fire("2026-01-04", shiver_body_id, ["Shivering"])
+    no_body_id = fire("2026-01-05", None, ["Crazing"])
+    no_revision_id = fire("2026-01-06", low_body_id, ["Pinholing"], revision_id=None)
+
+    firings = {ft.id: ft for ft in list_firing_tests(conn, recipe_id)}
+
+    print("== the prediction comes from the revision that was fired ==")
+    risk = predicted_risk(conn, firings[crazed_id])
+    check("a firing with a body and a frozen revision predicts", risk.ok, str(risk))
+    check("the prediction is the frozen COE", risk.coe == glaze_coe, f"{risk.coe} vs {glaze_coe}")
+    check("it says so", risk.source == SOURCE_FROZEN, risk.source)
+    check("the zone is high", risk.zone == "high", risk.zone)
+    check("the direction is crazing", risk.direction == "crazing", str(risk.direction))
+    check(
+        "the body is named for the reader",
+        risk.body_name == "Crazy body",
+        str(risk.body_name),
+    )
+    check(
+        "it carries the compatibility caveat",
+        any("estimate" in warning.lower() or "always confirm" in warning.lower() for warning in risk.warnings),
+        str(risk.warnings),
+    )
+
+    print("== agreement needs a recorded fit defect ==")
+    check("crazing recorded where crazing was warned agrees", outcome_matches(risk, ["Crazing"]) == AGREES, outcome_matches(risk, ["Crazing"]))
+    check("an unrelated defect is not comparable", outcome_matches(risk, ["Pinholing"]) == UNKNOWN, outcome_matches(risk, ["Pinholing"]))
+    check("no defects recorded is not comparable", outcome_matches(risk, []) == UNKNOWN, outcome_matches(risk, []))
+    shiver_risk = predicted_risk(conn, firings[shivered_id])
+    check("a shivering warning with shivering recorded agrees", outcome_matches(shiver_risk, ["Shivering"]) == AGREES, outcome_matches(shiver_risk, ["Shivering"]))
+    check("the opposite fit defect disagrees", outcome_matches(risk, ["Shivering"]) == DISAGREES, outcome_matches(risk, ["Shivering"]))
+    low_risk = predicted_risk(conn, firings[low_disagree_id])
+    check("the matched body predicts low risk", low_risk.zone == "low", low_risk.zone)
+    check(
+        "crazing recorded despite a low-risk prediction disagrees",
+        outcome_matches(low_risk, ["Crazing"]) == DISAGREES,
+        outcome_matches(low_risk, ["Crazing"]),
+    )
+    check(
+        "defect matching is stem-based, since Shivering is free text",
+        recorded_direction(["Other: heavy shivering at the rim"]) == "shivering",
+        str(recorded_direction(["Other: heavy shivering at the rim"])),
+    )
+
+    print("== missing information is reported, never invented ==")
+    no_body = predicted_risk(conn, firings[no_body_id])
+    check("a firing with no body cannot be predicted", not no_body.ok and no_body.zone == UNKNOWN, str(no_body))
+    check("and says why", any("No clay body" in warning for warning in no_body.warnings), str(no_body.warnings))
+    current = predicted_risk(conn, firings[no_revision_id])
+    check("an unrecorded revision uses today's library", current.source == SOURCE_CURRENT, current.source)
+    check("and admits it", any("today's material analyses" in warning for warning in current.warnings), str(current.warnings))
+    check("it still predicts from the recorded body", current.ok and current.zone == "low", str(current.zone))
+
+    print("== history and counts ==")
+    history = fit_history(conn, recipe_id)
+    check("one row per firing", len(history) == 6, str(len(history)))
+    check("newest firing first", history[0].firing.id == no_revision_id, str(history[0].firing.id))
+    summary = agreement_summary(conn, recipe_id)
+    check("agreements are counted", summary.totals[AGREES] == 2, str(summary.totals))
+    check("disagreements are counted", summary.totals[DISAGREES] == 1, str(summary.totals))
+    check("incomparable firings are counted separately", summary.totals[UNKNOWN] == 3, str(summary.totals))
+    check("every firing lands in exactly one bucket", sum(summary.totals.values()) == 6, str(summary.totals))
+    check(
+        "the summary carries its caveat",
+        "not a statistical prediction" in summary.caveat,
+        summary.caveat,
+    )
+    check("the low-risk row is in the low zone", "low" in summary.by_zone, str(sorted(summary.by_zone)))
+    library_summary = agreement_summary(conn)
+    check(
+        "the library-wide summary covers this recipe's firings",
+        library_summary.totals[AGREES] >= summary.totals[AGREES],
+        str(library_summary.totals),
+    )
+    check("a prediction formats for a table", format_prediction(risk) == "high · crazing", format_prediction(risk))
+
+    print("== the same pair failing before is surfaced ==")
+    warnings = body_warnings(conn, recipe_id, crazy_body_id)
+    check("prior crazing on this body is reported", any("crazed" in w for w in warnings), str(warnings))
+    check(
+        "the warning says it is the user's own history",
+        any("not a statistical prediction" in w for w in warnings),
+        str(warnings),
+    )
+    check(
+        "excluding this firing removes the warning",
+        body_warnings(conn, recipe_id, crazy_body_id, exclude_firing_id=crazed_id) == [],
+        str(body_warnings(conn, recipe_id, crazy_body_id, exclude_firing_id=crazed_id)),
+    )
+    low_warnings = body_warnings(conn, recipe_id, low_body_id)
+    check(
+        "a failure the COE comparison did not expect says so",
+        any("even though" in w for w in low_warnings),
+        str(low_warnings),
+    )
+    check("a body that has not failed reports nothing", body_warnings(conn, recipe_id, 999999) == [], "")
+
+    print("== a legacy revision is labelled as recomputed ==")
+    snapshot = json.loads(
+        conn.execute(
+            "SELECT snapshot FROM recipe_revisions WHERE id = ?", (revision.id,)
+        ).fetchone()["snapshot"]
+    )
+    stripped = {k: v for k, v in snapshot.items() if k not in ("materials", "chemistry")}
+    conn.execute(
+        "UPDATE recipe_revisions SET snapshot = ? WHERE id = ?",
+        (json.dumps(stripped), revision.id),
+    )
+    conn.commit()
+    legacy_id = fire("2026-01-07", low_body_id, ["Pinholing"])
+    legacy_firing = next(ft for ft in list_firing_tests(conn, recipe_id) if ft.id == legacy_id)
+    legacy_risk = predicted_risk(conn, legacy_firing)
+    check("an unfrozen revision is recomputed", legacy_risk.source == SOURCE_CURRENT, legacy_risk.source)
+    check(
+        "and says the revision predates frozen chemistry",
+        any("predates frozen chemistry" in warning for warning in legacy_risk.warnings),
+        str(legacy_risk.warnings),
+    )
+
+    print("== the panel renders without a live database ==")
+    empty_panel = FitRecordPanel()
+    check("an empty panel has no rows", empty_panel.row_count() == 0, str(empty_panel.row_count()))
+    check("and explains itself", "Select a recipe" in empty_panel.summary_label.text(), empty_panel.summary_label.text())
+
+    panel = FitRecordPanel()
+    panel.set_context(conn, recipe_id)
+    check("the panel shows one row per firing", panel.row_count() == 7, str(panel.row_count()))
+    check(
+        "the panel shows the agreement line",
+        "agree" in panel.summary_label.text() and "disagree" in panel.summary_label.text(),
+        panel.summary_label.text(),
+    )
+    check(
+        "the prediction column names the direction",
+        panel.table.item(0, 2) is not None and "·" in panel.table.item(0, 2).text()
+        or panel.table.item(0, 2).text() == "low",
+        panel.table.item(0, 2).text() if panel.table.item(0, 2) else "missing",
+    )
+    check(
+        "the newest row is the newest firing",
+        panel.table.item(0, 0).text() == "2026-01-07",
+        panel.table.item(0, 0).text() if panel.table.item(0, 0) else "missing",
+    )
+    panel.set_context(None, None)
+    check("clearing the context empties the panel", panel.row_count() == 0, str(panel.row_count()))
+    panel.close()
+    empty_panel.close()
+
+    print("== saving a firing warns when this pairing failed before ==")
+    from ui.firing_test_dialog import FiringTestDialog
+
+    def dialog_for(body_id):
+        dialog = FiringTestDialog(conn, recipe_id)
+        index = dialog.clay_body_combo.findData(body_id)
+        assert index >= 0, f"body {body_id} not offered"
+        dialog.clay_body_combo.setCurrentIndex(index)
+        return dialog
+
+    refused = dialog_for(crazy_body_id)
+    asked: list[list[str]] = []
+    refused.confirm_previous_failure = lambda warnings: (asked.append(list(warnings)), False)[1]
+    before = len(list_firing_tests(conn, recipe_id))
+    refused.date_edit.setText("2026-02-01")
+    refused._on_accept()
+    check(
+        "declining the warning writes no firing",
+        refused.saved_test is None and len(list_firing_tests(conn, recipe_id)) == before,
+        f"saved={refused.saved_test!r} count={len(list_firing_tests(conn, recipe_id))} before={before}",
+    )
+    check(
+        "the warning is asked with the body and the earlier date",
+        bool(asked) and "Crazy body" in asked[0][0] and "2026-01-01" in asked[0][0],
+        str(asked),
+    )
+    refused.close()
+
+    accepted = dialog_for(crazy_body_id)
+    accepted.confirm_previous_failure = lambda warnings: True
+    accepted.date_edit.setText("2026-02-02")
+    accepted._on_accept()
+    check(
+        "accepting the warning still saves",
+        accepted.saved_test is not None,
+        str(accepted.saved_test),
+    )
+    check(
+        "the saved firing records the body",
+        accepted.saved_test is not None and accepted.saved_test.clay_body_id == crazy_body_id,
+        str(accepted.saved_test.clay_body_id) if accepted.saved_test else "no test",
+    )
+    accepted.close()
+
+    fresh_body_id = add_clay_body(conn, ClayBody(id=None, name="Fresh body"))
+    untouched = dialog_for(fresh_body_id)
+    prompts: list[list[str]] = []
+    untouched.confirm_previous_failure = lambda warnings: (prompts.append(list(warnings)), True)[1]
+    untouched.date_edit.setText("2026-02-03")
+    untouched._on_accept()
+    check(
+        "a pairing with no history is not interrupted",
+        untouched.saved_test is not None and prompts == [],
+        f"saved={untouched.saved_test!r} prompts={prompts}",
+    )
+    untouched.close()
+
+    crazed_firing = next(ft for ft in list_firing_tests(conn, recipe_id) if ft.id == crazed_id)
+    editing = FiringTestDialog(conn, recipe_id, existing_test=crazed_firing)
+    self_prompts: list[list[str]] = []
+    editing.confirm_previous_failure = lambda warnings: (self_prompts.append(list(warnings)), True)[1]
+    editing.notes_edit.setPlainText("edited, not re-failed")
+    editing._on_accept()
+    check(
+        "editing the failed firing does not warn about itself",
+        editing.saved_test is not None and self_prompts == [],
+        f"saved={editing.saved_test!r} prompts={self_prompts}",
+    )
+    check(
+        "the edit still lands",
+        editing.saved_test is not None and editing.saved_test.notes == "edited, not re-failed",
+        str(editing.saved_test.notes) if editing.saved_test else "no test",
+    )
+    editing.close()
+finally:
+    conn.close()
+
+total = len(passed) + len(failures)
+print(f"\n{len(passed)} passed, {len(failures)} failed")
+if failures:
+    print("FAILURES:")
+    for name in failures:
+        print(f"  - {name}")
+sys.exit(1 if failures else 0)

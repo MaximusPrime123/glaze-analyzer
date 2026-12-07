@@ -24,7 +24,7 @@ from __future__ import annotations
 from datetime import date
 import sqlite3
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -46,11 +46,33 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QSpinBox,
     QDoubleSpinBox,
+    QMessageBox,
 )
 
-from core.models import FiringTest, add_firing_test, list_clay_bodies, update_firing_test
+from core.models import (
+    FiringTest,
+    add_firing_test,
+    list_clay_bodies,
+    list_recipe_revisions,
+    update_firing_test,
+)
 from core import recipe_files
+from core.firings import (
+    Firing,
+    attach_test,
+    detach_test,
+    firing_for_test,
+    firings_by_id,
+    format_load,
+    get_firing,
+    repeat_last_firing,
+    test_counts_by_firing,
+)
+from core.fit_record import firing_warnings
 from ui.error_reporting import report_write_failure
+from ui.firing_load_dialog import FiringLoadDialog
+from ui.schedule_editor import ScheduleEditor
+from ui.schedule_logic import validate_schedule
 
 ATMOSPHERE_PRESETS = ["Oxidation", "Reduction", "Neutral", "Wood", "Salt/Soda"]
 SURFACE_RESULT_PRESETS = ["Glossy", "Satin", "Matte"]
@@ -73,9 +95,13 @@ class FiringTestDialog(QDialog):
         self._existing_test = existing_test
         self._photo_paths: list[str] = list(existing_test.photo_paths) if existing_test else []
         self.saved_test: Optional[FiringTest] = None
+        # Injectable so a suite can answer without a modal box. The default
+        # asks and treats Cancel as the answer.
+
+        self.confirm_previous_failure: Callable[[list[str]], bool] = self._ask_previous_failure
 
         self.setWindowTitle("Edit Firing Test" if existing_test else "Add Firing Test")
-        self.resize(440, 540)
+        self.resize(480, 760)
 
         self.date_edit = QLineEdit(self)
         self.date_edit.setPlaceholderText("YYYY-MM-DD")
@@ -126,8 +152,81 @@ class FiringTestDialog(QDialog):
         self.sg_spin.setSpecialValueText("—")
         self.sg_spin.setValue((existing_test.specific_gravity or 0.0) if existing_test else 0.0)
 
+        # -- which saved formulation was actually fired -----------------------
+        # The recipe may have been edited since this tile came out of the kiln;
+        # a defect only means something next to the version that produced it.
+        self.revision_combo = QComboBox(self)
+        self.revision_combo.addItem("— not recorded —", None)
+        revisions = list_recipe_revisions(self._conn, self._recipe_id)  # newest first
+        for index, revision in enumerate(revisions):
+            version = len(revisions) - index
+            label = f"v{version} · {revision.saved_at}"
+            if index == 0:
+                label += " (current)"
+            self.revision_combo.addItem(label, revision.id)
+        if existing_test is not None and existing_test.recipe_revision_id is not None:
+            revision_index = self.revision_combo.findData(existing_test.recipe_revision_id)
+            if revision_index >= 0:
+                self.revision_combo.setCurrentIndex(revision_index)
+        elif existing_test is None and revisions:
+            # A new firing almost always used whatever was saved when it was
+            # loaded -- offer that as the default, still changeable to blank.
+            self.revision_combo.setCurrentIndex(1)
+
+        # -- which kiln load it came out of ------------------------------------
+        # A load is the firing; this test is one glaze in it. Deliberately
+        # defaults to standalone for a new test: guessing "the last load" would
+        # silently group a result with the wrong firing. "Repeat last firing"
+        # copies the load only when the user asks for it.
+        self.load_combo = QComboBox(self)
+        self._populate_loads()
+        if existing_test is not None and existing_test.id is not None:
+            linked = firing_for_test(self._conn, existing_test.id)
+            if linked is not None:
+                index = self.load_combo.findData(linked.id)
+                if index >= 0:
+                    self.load_combo.setCurrentIndex(index)
+        self._last_load_index = self.load_combo.currentIndex()
+        self.load_combo.currentIndexChanged.connect(self._on_load_changed)
+
+        self.repeat_btn = QPushButton("Repeat last firing", self)
+        self.repeat_btn.setToolTip(
+            "Copy the cone, atmosphere, body, application, coat count, slip SG, "
+            "schedule and load from this recipe's most recent firing"
+        )
+        self.repeat_btn.setVisible(existing_test is None)
+        self.repeat_btn.setEnabled(bool(repeat_last_firing(self._conn, self._recipe_id)))
+        self.repeat_btn.clicked.connect(self._on_repeat_last_firing)
+        self.repeat_note = QLabel(self)
+        self.repeat_note.setStyleSheet("color: #666; font-size: 11px;")
+        self.repeat_note.setVisible(False)
+
+        # -- test-tile measurements -----------------------------------------
+        # -1 is the "not measured" sentinel so a measured zero (0.0) stays
+        # distinguishable from "nobody measured this tile".
+        self.shrinkage_spin = self._measurement_spin()
+        self.absorption_spin = self._measurement_spin()
+        if existing_test is not None and existing_test.shrinkage_percent is not None:
+            self.shrinkage_spin.setValue(existing_test.shrinkage_percent)
+        if existing_test is not None and existing_test.water_absorption_percent is not None:
+            self.absorption_spin.setValue(existing_test.water_absorption_percent)
+
+        measurement_hint = QLabel(
+            "Absorption guide, studio rule of thumb rather than a test result: "
+            "≤0.5% very vitrified · ≤3% vitrified · >6% porous.",
+            self,
+        )
+        measurement_hint.setWordWrap(True)
+        measurement_hint.setStyleSheet("color: #666; font-size: 11px;")
+
+        self.schedule_editor = ScheduleEditor(self)
+        self.schedule_editor.set_schedule(existing_test.schedule if existing_test else [])
+
         form = QFormLayout()
         form.addRow("Date fired", self.date_edit)
+        form.addRow("Kiln load", self.load_combo)
+        form.addRow("", self.repeat_btn)
+        form.addRow("", self.repeat_note)
         form.addRow("Cone fired", self.cone_edit)
         form.addRow("Atmosphere", self.atmosphere_combo)
         form.addRow("Surface result", self.surface_combo)
@@ -135,6 +234,9 @@ class FiringTestDialog(QDialog):
         form.addRow("Applied by", self.application_combo)
         form.addRow("Coats", self.coats_spin)
         form.addRow("Slip SG", self.sg_spin)
+        form.addRow("Recipe version fired", self.revision_combo)
+        form.addRow("Linear shrinkage %", self.shrinkage_spin)
+        form.addRow("Water absorption %", self.absorption_spin)
 
         # -- defects -----------------------------------------------------------
         existing_defects = set(existing_test.defects) if existing_test else set()
@@ -194,6 +296,9 @@ class FiringTestDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.addLayout(form)
+        layout.addWidget(measurement_hint)
+        layout.addWidget(QLabel("<b>Kiln schedule</b> (ramps and holds, optional)", self))
+        layout.addWidget(self.schedule_editor)
         layout.addWidget(QLabel("Defects", self))
         layout.addLayout(defects_layout)
         layout.addWidget(QLabel("Notes", self))
@@ -202,6 +307,112 @@ class FiringTestDialog(QDialog):
         layout.addWidget(self.photo_list)
         layout.addLayout(photo_buttons)
         layout.addWidget(buttons)
+
+    # -- kiln loads -------------------------------------------------------------
+
+    NEW_LOAD = "__new_load__"
+
+    def _populate_loads(self, selected_id: Optional[int] = None) -> None:
+        """Rebuild the load list: standalone, each load (with its test count), New."""
+        counts = test_counts_by_firing(self._conn)
+        self.load_combo.blockSignals(True)
+        self.load_combo.clear()
+        self.load_combo.addItem("\u2014 standalone (no load recorded) \u2014", None)
+        for firing in firings_by_id(self._conn).values():
+            count = counts.get(firing.id, 0)
+            label = format_load(firing) + f" \u00b7 {count} test{'s' if count != 1 else ''}"
+            self.load_combo.addItem(label, firing.id)
+        self.load_combo.addItem("New load\u2026", self.NEW_LOAD)
+        if selected_id is not None:
+            index = self.load_combo.findData(selected_id)
+            if index >= 0:
+                self.load_combo.setCurrentIndex(index)
+        self.load_combo.blockSignals(False)
+
+    def _on_load_changed(self, _index: int) -> None:
+        data = self.load_combo.currentData()
+        if data == self.NEW_LOAD:
+            # The sentinel is not a choice: put the previous selection back,
+            # then let the new-load dialog supply a real one.
+            self.load_combo.blockSignals(True)
+            self.load_combo.setCurrentIndex(self._last_load_index)
+            self.load_combo.blockSignals(False)
+            dialog = FiringLoadDialog(self._conn, parent=self)
+            if dialog.exec() and dialog.saved_firing is not None:
+                firing = dialog.saved_firing
+                self._populate_loads(selected_id=firing.id)
+                self._last_load_index = self.load_combo.currentIndex()
+                self._apply_load(firing)
+            return
+
+        self._last_load_index = self.load_combo.currentIndex()
+        if isinstance(data, int):
+            firing = get_firing(self._conn, data)
+            if firing is not None:
+                self._apply_load(firing)
+
+    def _apply_load(self, firing: Firing) -> None:
+        """Mirror the load's own details into the form.
+
+        The load IS the firing, so its date/cone/atmosphere/schedule are the
+        defaults for a test in it. Everything stays editable: the test's
+        surface result, measurements and defects are its own, and a firing that
+        overshot is worth recording on the test as well.
+        """
+        if firing.date_fired:
+            self.date_edit.setText(firing.date_fired)
+        if firing.cone_fired:
+            self.cone_edit.setText(firing.cone_fired)
+        if firing.atmosphere:
+            self.atmosphere_combo.setCurrentText(firing.atmosphere)
+        if firing.schedule:
+            self.schedule_editor.set_schedule(firing.schedule)
+
+    def _on_repeat_last_firing(self) -> None:
+        defaults = repeat_last_firing(self._conn, self._recipe_id)
+        if not defaults:
+            return
+        # Choose the load FIRST: selecting it mirrors the load's own
+        # date/atmosphere/schedule, and the repeated values must win over that
+        # mirroring (they are what the last firing actually ran).
+        firing_id = defaults.get("firing_id")
+        if firing_id is not None:
+            index = self.load_combo.findData(firing_id)
+            if index >= 0:
+                self.load_combo.setCurrentIndex(index)
+        self.date_edit.setText(defaults["date_fired"])
+        self.cone_edit.setText(defaults["cone_fired"])
+        self.atmosphere_combo.setCurrentText(defaults["atmosphere"])
+        body_id = defaults.get("clay_body_id")
+        if body_id is not None:
+            index = self.clay_body_combo.findData(body_id)
+            if index >= 0:
+                self.clay_body_combo.setCurrentIndex(index)
+        self.application_combo.setCurrentText(defaults["application"])
+        self.coats_spin.setValue(defaults["coats"] or 0)
+        self.sg_spin.setValue(defaults["specific_gravity"] or 0.0)
+        self.schedule_editor.set_schedule(defaults["schedule"])
+        self.repeat_note.setText(
+            "Copied from the last firing \u2014 the recipe version still points at "
+            "the current save; review before saving."
+        )
+        self.repeat_note.setVisible(True)
+
+    # -- measurements ---------------------------------------------------------
+
+    def _measurement_spin(self) -> QDoubleSpinBox:
+        """A 0-100 % field whose lowest position means "not measured"."""
+        spin = QDoubleSpinBox(self)
+        spin.setRange(-1.0, 100.0)
+        spin.setDecimals(1)
+        spin.setSingleStep(0.1)
+        spin.setSpecialValueText("\u2014 not measured")
+        spin.setValue(-1.0)
+        return spin
+
+    @staticmethod
+    def _measurement_value(spin: QDoubleSpinBox) -> Optional[float]:
+        return None if spin.value() < 0 else round(float(spin.value()), 1)
 
     # -- photos -----------------------------------------------------------------
 
@@ -261,7 +472,37 @@ class FiringTestDialog(QDialog):
                 defects.append(custom_text)
         return defects
 
+    def _ask_previous_failure(self, warnings: list[str]) -> bool:
+        """Ask whether to save despite this pairing's recorded failures.
+
+        Cancel is the default and the escape action: the point of the check is
+        to make the potter look, not to make saving harder.
+        """
+        box = QMessageBox(self)
+        box.setWindowTitle("This pairing has failed before")
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setText("This recipe has already failed on this clay body.")
+        box.setInformativeText(
+            "\n\n".join(warnings) + "\n\nSave this firing anyway?"
+        )
+        save_button = box.addButton("Save anyway", QMessageBox.ButtonRole.AcceptRole)
+        cancel_button = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel_button)
+        box.setEscapeButton(cancel_button)
+        box.exec()
+        return box.clickedButton() is save_button
+
     def _on_accept(self) -> None:
+        schedule = self.schedule_editor.schedule()
+        problems = validate_schedule(schedule)
+        if problems:
+            QMessageBox.warning(
+                self,
+                "Check the kiln schedule",
+                "\n".join(problems),
+            )
+            return
+
         firing_test = FiringTest(
             id=self._existing_test.id if self._existing_test else None,
             recipe_id=self._recipe_id,
@@ -276,7 +517,16 @@ class FiringTestDialog(QDialog):
             application=self.application_combo.currentText().strip(),
             coats=self.coats_spin.value() or None,
             specific_gravity=self.sg_spin.value() or None,
+            recipe_revision_id=self.revision_combo.currentData(),
+            shrinkage_percent=self._measurement_value(self.shrinkage_spin),
+            water_absorption_percent=self._measurement_value(self.absorption_spin),
+            schedule=schedule,
         )
+        # The only moment this can still change your mind: check what this
+        # pairing has done before, before the row is written.
+        warnings = firing_warnings(self._conn, firing_test)
+        if warnings and not self.confirm_previous_failure(warnings):
+            return
         try:
             if self._existing_test:
                 update_firing_test(self._conn, firing_test)
@@ -288,5 +538,16 @@ class FiringTestDialog(QDialog):
             # and keep the dialog open with everything the user typed in it.
             report_write_failure(self, "Couldn't save firing test", exc)
             return
+        selected_load = self.load_combo.currentData()
+        try:
+            if isinstance(selected_load, int):
+                attach_test(self._conn, firing_test.id, selected_load)
+            else:
+                detach_test(self._conn, firing_test.id)
+        except (ValueError, sqlite3.Error) as exc:
+            # The test itself is saved; only the grouping failed. Say so and
+            # still close, rather than reporting a save failure that wasn't one.
+            report_write_failure(self, "Couldn't link the firing to its kiln load", exc)
+
         self.saved_test = firing_test
         self.accept()

@@ -32,11 +32,24 @@ from PySide6.QtWidgets import (
     QTextEdit,
 )
 
-from core.models import delete_firing_test, get_firing_test, list_clay_bodies, list_firing_tests
+from core.models import (
+    delete_firing_test,
+    get_firing_test,
+    latest_recipe_revision_id,
+    list_clay_bodies,
+    list_firing_tests,
+    list_materials,
+    list_recipe_revisions,
+    set_recipe_hero_photo,
+    update_firing_test,
+)
+from core.firings import firing_ids_for_tests, firings_by_id, format_load, test_counts_by_firing
+from core.revisions import diff_snapshots
 from core import recipe_files
 from ui.error_reporting import report_write_failure
 from ui.firing_test_dialog import FiringTestDialog
 from ui.photo_gallery import PhotoGallery
+from ui.schedule_logic import schedule_summary
 
 COL_DATE = 0
 COL_CONE = 1
@@ -47,12 +60,19 @@ COL_SURFACE = 5
 COL_BODY = 6
 COL_DEFECTS = 7
 COL_NOTES = 8
+COL_SHRINK = 9
+COL_ABSORB = 10
+# Appended last (like the kiln log's) so every earlier index keeps its meaning.
+COL_LOAD = 11
 
 
 class FiringHistoryPanel(QWidget):
     # Add/edit/delete happened -- e.g. so the Recipe Log tab (whose
     # columns summarize the latest firing) knows to refresh too.
     firingTestsChanged = Signal()
+    # A different photo was chosen as the recipe's representative photo, so
+    # the sidebar (which may show it) should reload.
+    heroPhotoChanged = Signal(int)
 
     def __init__(self, conn, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -78,9 +98,12 @@ class FiringHistoryPanel(QWidget):
         # reasoning as the Materials Database tab: reachable without
         # horizontal scrolling), Notes gets the stretch since it's the
         # one open-ended field.
-        self.table = QTableWidget(0, 9, self)
+        self.table = QTableWidget(0, 12, self)
         self.table.setHorizontalHeaderLabels(
-            ["Date", "Cone", "", "", "Atmosphere", "Surface", "Body / applied", "Defects", "Notes"]
+            [
+                "Date", "Cone", "", "", "Atmosphere", "Surface", "Body / applied",
+                "Defects", "Notes", "Shrink %", "Absorb %", "Load",
+            ]
         )
         self.table.horizontalHeader().setSectionResizeMode(COL_NOTES, QHeaderView.ResizeMode.Stretch)
         self.table.setColumnWidth(COL_DATE, 85)
@@ -91,6 +114,9 @@ class FiringHistoryPanel(QWidget):
         self.table.setColumnWidth(COL_SURFACE, 70)
         self.table.setColumnWidth(COL_BODY, 150)
         self.table.setColumnWidth(COL_DEFECTS, 130)
+        self.table.setColumnWidth(COL_SHRINK, 70)
+        self.table.setColumnWidth(COL_ABSORB, 70)
+        self.table.setColumnWidth(COL_LOAD, 140)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -112,13 +138,36 @@ class FiringHistoryPanel(QWidget):
         self.advice_box.setStyleSheet("color: #333; background: #fafafa; font-size: 12px;")
         self.table.itemSelectionChanged.connect(self._update_advice)
 
+        # Measurements, schedule, and -- the useful part -- what changed in the
+        # formulation after this particular firing was recorded.
+        self.details_box = QTextEdit(self)
+        self.details_box.setReadOnly(True)
+        self.details_box.setMaximumHeight(180)
+        self.details_box.setVisible(False)
+        self.details_box.setStyleSheet("color: #333; background: #f7f7f2; font-size: 12px;")
+
+        self.link_version_btn = QPushButton("Link to current version", self)
+        self.link_version_btn.setToolTip(
+            "Record that this firing used the formulation that is saved now"
+        )
+        self.link_version_btn.setVisible(False)
+        self.link_version_btn.clicked.connect(self._on_link_to_current)
+        link_row = QHBoxLayout()
+        link_row.addWidget(self.link_version_btn)
+        link_row.addStretch(1)
+
+        self.table.itemSelectionChanged.connect(self._update_details)
+
         self.photo_gallery = PhotoGallery(self._conn, self)
+        self.photo_gallery.heroPhotoRequested.connect(self._on_hero_photo_requested)
 
         layout = QVBoxLayout(self)
         layout.addWidget(self.placeholder_label)
         layout.addLayout(top_row)
         layout.addWidget(self.table)
         layout.addWidget(self.advice_box)
+        layout.addWidget(self.details_box)
+        layout.addLayout(link_row)
         layout.addWidget(self.photo_gallery, stretch=1)
 
         self.set_recipe(None)
@@ -132,6 +181,128 @@ class FiringHistoryPanel(QWidget):
     def set_advice_provider(self, provider) -> None:
         """Register a callable(firing_test) -> FiringAdvice | None."""
         self._advice_provider = provider
+
+    def _selected_firing_test(self):
+        """The firing test behind the selected row, or None."""
+        if self._loading_table:
+            return None
+        row = self.table.currentRow()
+        if row < 0:
+            return None
+        item = self.table.item(row, COL_DATE)
+        firing_test_id = item.data(Qt.ItemDataRole.UserRole) if item else None
+        if firing_test_id is None:
+            return None
+        return get_firing_test(self._conn, firing_test_id)
+
+    def _update_details(self) -> None:
+        """Measurements, schedule, and the diff since the fired version."""
+        firing_test = self._selected_firing_test()
+        if firing_test is None or self._recipe_id is None:
+            self.details_box.setVisible(False)
+            self.link_version_btn.setVisible(False)
+            return
+
+        lines: list[str] = []
+        if (
+            firing_test.shrinkage_percent is None
+            and firing_test.water_absorption_percent is None
+        ):
+            lines.append("<b>Test tile</b> — no measurements recorded.")
+        else:
+            parts = []
+            if firing_test.shrinkage_percent is not None:
+                parts.append(f"shrinkage {firing_test.shrinkage_percent:g}%")
+            if firing_test.water_absorption_percent is not None:
+                parts.append(f"absorption {firing_test.water_absorption_percent:g}%")
+            lines.append("<b>Test tile</b> — " + html.escape(" · ".join(parts)))
+
+        if firing_test.schedule:
+            lines.append(
+                "<b>Schedule</b> — " + html.escape(schedule_summary(firing_test.schedule))
+            )
+
+        firing_id = getattr(self, "_test_loads", {}).get(firing_test.id)
+        firing = getattr(self, "_loads", {}).get(firing_id) if firing_id else None
+        if firing is not None:
+            count = getattr(self, "_load_counts", {}).get(firing.id, 0)
+            lines.append(
+                f"<b>Kiln load</b> — {html.escape(format_load(firing))} "
+                f"({count} test{'s' if count != 1 else ''} in this load)"
+            )
+        else:
+            lines.append("<b>Kiln load</b> — standalone; not part of a recorded load.")
+
+        revisions = list_recipe_revisions(self._conn, self._recipe_id)  # newest first
+        can_link = False
+        if not revisions:
+            lines.append("<b>Version fired</b> — no saved versions recorded yet.")
+        elif firing_test.recipe_revision_id is None:
+            lines.append(
+                "<b>Version fired</b> — this firing isn't linked to a saved version."
+            )
+            can_link = True
+        elif firing_test.recipe_revision_id == revisions[0].id:
+            lines.append(
+                "<b>What changed since this firing</b> — nothing; it used the "
+                "current saved version."
+            )
+        else:
+            revision = next(
+                (r for r in revisions if r.id == firing_test.recipe_revision_id), None
+            )
+            if revision is None:
+                lines.append(
+                    "<b>Version fired</b> — the linked version is no longer in the history."
+                )
+            else:
+                version = len(revisions) - revisions.index(revision)
+                material_names = {m.id: m.name for m in list_materials(self._conn)}
+                changes = diff_snapshots(
+                    revision.snapshot, revisions[0].snapshot, material_names
+                )
+                heading = (
+                    f"<b>What changed since this firing</b> (v{version} → current)"
+                )
+                if changes:
+                    lines.append(
+                        heading
+                        + "<br>"
+                        + "<br>".join("• " + html.escape(line) for line in changes)
+                    )
+                else:
+                    lines.append(heading + " — no formulation changes.")
+
+        self.details_box.setHtml("<br>".join(lines))
+        self.details_box.setVisible(True)
+        self.link_version_btn.setVisible(can_link)
+
+    def _on_link_to_current(self) -> None:
+        firing_test = self._selected_firing_test()
+        if firing_test is None or self._recipe_id is None:
+            return
+        revision_id = latest_recipe_revision_id(self._conn, self._recipe_id)
+        if revision_id is None:
+            return
+        firing_test.recipe_revision_id = revision_id
+        try:
+            update_firing_test(self._conn, firing_test)
+        except (ValueError, sqlite3.Error) as exc:
+            report_write_failure(self, "Couldn't link the firing to a version", exc)
+            return
+        self.refresh()
+        self.firingTestsChanged.emit()
+
+    def _on_hero_photo_requested(self, relative_path: str) -> None:
+        if self._recipe_id is None:
+            return
+        try:
+            set_recipe_hero_photo(self._conn, self._recipe_id, relative_path)
+        except sqlite3.Error as exc:
+            report_write_failure(self, "Couldn't set the recipe photo", exc)
+            return
+        self.photo_gallery.refresh()
+        self.heroPhotoChanged.emit(self._recipe_id)
 
     def _update_advice(self) -> None:
         """Show the advice for the selected firing test, if any."""
@@ -185,6 +356,7 @@ class FiringHistoryPanel(QWidget):
             self.table.setVisible(False)
             self._loading_table = False
             self._update_advice()
+            self._update_details()
             return
 
         self.placeholder_label.setVisible(False)
@@ -197,6 +369,9 @@ class FiringHistoryPanel(QWidget):
             self.placeholder_label.setVisible(True)
 
         clay_body_names = {body.id: body.name for body in list_clay_bodies(self._conn)}
+        self._loads = firings_by_id(self._conn)
+        self._test_loads = firing_ids_for_tests(self._conn)
+        self._load_counts = test_counts_by_firing(self._conn)
         self.table.setRowCount(len(tests))
         for row, ft in enumerate(tests):
             date_item = QTableWidgetItem(ft.date_fired or "—")
@@ -237,11 +412,35 @@ class FiringHistoryPanel(QWidget):
             notes_item = QTableWidgetItem(notes_preview)
             notes_item.setToolTip(ft.notes)
             self.table.setItem(row, COL_NOTES, notes_item)
+
+            shrink = "—" if ft.shrinkage_percent is None else f"{ft.shrinkage_percent:g}%"
+            absorb = "—" if ft.water_absorption_percent is None else f"{ft.water_absorption_percent:g}%"
+            shrink_item = QTableWidgetItem(shrink)
+            shrink_item.setToolTip("Linear shrinkage of the test tile")
+            absorb_item = QTableWidgetItem(absorb)
+            absorb_item.setToolTip("Water absorption of the test tile")
+            self.table.setItem(row, COL_SHRINK, shrink_item)
+            self.table.setItem(row, COL_ABSORB, absorb_item)
+
+            firing_id = self._test_loads.get(ft.id)
+            firing = self._loads.get(firing_id) if firing_id else None
+            load_item = QTableWidgetItem(format_load(firing) if firing is not None else "—")
+            if firing is not None:
+                tip = [format_load(firing)]
+                if firing.kiln:
+                    tip.append(firing.kiln)
+                load_item.setToolTip("\n".join(tip))
+            self.table.setItem(row, COL_LOAD, load_item)
         self.table.resizeRowsToContents()
         self._loading_table = False
         self._update_advice()
+        self._update_details()
 
     # -- actions -----------------------------------------------------------------
+
+    def open_new_firing_test(self) -> None:
+        """Open the add-firing dialog for the current recipe (used by menus)."""
+        self._on_add_clicked()
 
     def _on_add_clicked(self) -> None:
         if self._recipe_id is None:
