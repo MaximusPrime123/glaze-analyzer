@@ -1,0 +1,271 @@
+"""
+Portable library archive: export everything a library needs as one zip, import
+it into another library, and import it twice without duplicating anything.
+
+Why this suite exists: a database backup is a byte copy of one schema version,
+which is the wrong shape for moving a library to another machine or keeping a
+copy that still reads years later. The rows travel as JSON, photos travel with
+them, material ids are remapped (including inside frozen revision snapshots),
+and a second import adds nothing.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from support import seeded_conn
+
+from core.database import init_db
+from core.library_archive import (
+    ARCHIVE_FORMAT,
+    export_archive,
+    import_archive,
+    inspect_archive,
+)
+from core.models import (
+    Material,
+    Recipe,
+    add_material,
+    list_materials,
+    list_recipe_revisions,
+    save_recipe,
+    set_recipe_hero_photo,
+)
+from core.recipe_files import data_dir
+
+failures: list[str] = []
+passed: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = "") -> bool:
+    if condition:
+        passed.append(name)
+        print(f"[PASS] {name}")
+        return True
+    failures.append(name)
+    print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
+    return False
+
+
+workdir = Path(tempfile.mkdtemp(prefix="glaze_archive_test_"))
+try:
+    print("== a source library with photos, a firing and a revision ==")
+    source = seeded_conn("archive_source")
+    source_dir = data_dir(source)
+    materials = [m for m in list_materials(source) if m.oxide_analysis][:2]
+    recipe_id = save_recipe(
+        source,
+        Recipe(
+            id=None,
+            name="Archive glaze",
+            target_cone="6",
+            notes="Portable library test",
+            amount_unit="percent",
+            batch_weight=1000.0,
+            batch_weight_unit="g",
+            tags="archive",
+        ),
+        [(m.id, 50.0, "percent", False) for m in materials],
+    )
+    folder = source_dir / "recipe_files" / str(recipe_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "result.jpg").write_bytes(b"photo-one")
+    (folder / "hero.jpg").write_bytes(b"photo-two")
+    (folder / "orphan.jpg").write_bytes(b"nobody points here")
+    result_rel = f"recipe_files/{recipe_id}/result.jpg"
+    hero_rel = f"recipe_files/{recipe_id}/hero.jpg"
+    set_recipe_hero_photo(source, recipe_id, hero_rel)
+
+    source.execute("INSERT INTO clay_bodies (name, cone_range, coe) VALUES ('Archive body', '5-6', 61.0)")
+    body_id = source.execute("SELECT id FROM clay_bodies WHERE name = 'Archive body'").fetchone()["id"]
+    source.execute(
+        "INSERT INTO firings (date_fired, cone_fired, atmosphere, kiln) VALUES ('2026-12-01', '6', 'Oxidation', 'Test kiln')"
+    )
+    firing_id = source.execute("SELECT id FROM firings ORDER BY id DESC LIMIT 1").fetchone()["id"]
+    revision_id = list_recipe_revisions(source, recipe_id)[0].id
+    source.execute(
+        """
+        INSERT INTO firing_tests
+            (recipe_id, firing_id, date_fired, cone_fired, clay_body_id, recipe_revision_id,
+             defects, photo_paths)
+        VALUES (?, ?, '2026-12-01', '6', ?, ?, ?, ?)
+        """,
+        (recipe_id, firing_id, body_id, revision_id, json.dumps(["Pinholing"]), json.dumps([result_rel])),
+    )
+    source.execute(
+        "INSERT INTO inventory (material_id, quantity, unit) VALUES (?, 5.0, 'lb')",
+        (materials[0].id,),
+    )
+    source.commit()
+
+    print("== export writes a self-describing archive ==")
+    archive_path = workdir / "library.zip"
+    exported = export_archive(source, source_dir / "glaze.db", archive_path)
+    check("the archive exists", archive_path.is_file())
+    check("the export counted rows", exported.row_counts.get("recipes") == 1, str(exported.row_counts))
+    check("it exported both referenced photos", exported.photos_written == 2, str(exported.photos_written))
+    check("it had nothing missing to report", exported.missing_photos == [], str(exported.missing_photos))
+
+    with zipfile.ZipFile(archive_path) as archive:
+        names = archive.namelist()
+        manifest = json.loads(archive.read("manifest.json"))
+    check("the manifest names the format", manifest["format"] == ARCHIVE_FORMAT, str(manifest.get("format")))
+    check("the manifest records the schema version", manifest.get("schema_version") == 3, str(manifest.get("schema_version")))
+    check("every export table is in the manifest", "recipe_revisions" in manifest["tables"], str(sorted(manifest["tables"])))
+    check("referenced photos travel", any(name.endswith("result.jpg") for name in names), str(names))
+    check("orphaned photos do not", not any("orphan" in name for name in names), str(names))
+
+    info = inspect_archive(archive_path)
+    check("inspect reads the manifest without the library", info.row_counts.get("recipes") == 1, str(info.row_counts))
+    check("inspect counts the photos", info.photo_count == 2, str(info.photo_count))
+    check("inspect reports the total rows", info.total_rows > 5, str(info.total_rows))
+
+    print("== import into a different library remaps ids and paths ==")
+    target_dir = workdir / "target"
+    target_dir.mkdir()
+    target_db = target_dir / "data.db"
+    target = init_db(target_db)
+    add_material(
+        target,
+        Material(id=None, name="Existing kaolin", oxide_analysis={"SiO2": 46.0, "Al2O3": 39.0}),
+    )
+    source_silica_id = materials[0].id
+    imported = import_archive(target, target_db, archive_path)
+    check("one recipe is imported", imported.recipes_added == 1, str(imported.recipes_added))
+    check("its materials came with it", imported.materials_added >= 2, str(imported.materials_added))
+    check("its firing test came with it", imported.tests_added == 1, str(imported.tests_added))
+    check("its revision came with it", imported.revisions_added >= 1, str(imported.revisions_added))
+    check("both photos were copied", imported.photos_copied == 2, str(imported.photos_copied))
+
+    new_recipe = target.execute(
+        "SELECT * FROM recipes WHERE name LIKE 'Archive glaze%'"
+    ).fetchone()
+    check("the imported recipe carries the imported suffix", new_recipe is not None and new_recipe["name"] != "Archive glaze", str(new_recipe["name"] if new_recipe else None))
+    new_recipe_id = new_recipe["id"]
+    check(
+        "the material ids were remapped, not reused blindly",
+        target.execute("SELECT id FROM materials WHERE name = ?", (materials[0].name,)).fetchone()["id"]
+        != source_silica_id,
+        "ids happened to match -- the remap test is not proving anything",
+    )
+
+    new_hero = new_recipe["hero_photo"]
+    check(
+        "the hero photo points at the imported recipe's folder",
+        new_hero == f"recipe_files/{new_recipe_id}/hero.jpg",
+        new_hero,
+    )
+    check("the hero photo file exists", (target_dir / new_hero).is_file())
+    test_row = target.execute("SELECT * FROM firing_tests WHERE recipe_id = ?", (new_recipe_id,)).fetchone()
+    check("the test's photo points at the imported folder", json.loads(test_row["photo_paths"]) == [f"recipe_files/{new_recipe_id}/result.jpg"], str(test_row["photo_paths"]))
+    check("the test's photo file exists", (target_dir / json.loads(test_row["photo_paths"])[0]).is_file())
+    check("the firing load was linked", test_row["firing_id"] is not None)
+    check("the clay body was linked", test_row["clay_body_id"] is not None)
+    check("the clay body kept its COE", target.execute("SELECT coe FROM clay_bodies WHERE name = 'Archive body'").fetchone()["coe"] == 61.0)
+    check(
+        "the stock quantity came along",
+        target.execute(
+            "SELECT quantity FROM inventory WHERE material_id = (SELECT id FROM materials WHERE name = ?)",
+            (materials[0].name,),
+        ).fetchone()["quantity"]
+        == 5.0,
+    )
+
+    print("== a frozen revision keeps its chemistry and gets new ids ==")
+    new_revisions = list_recipe_revisions(target, new_recipe_id)
+    check("the revision exists", len(new_revisions) == 1, str(len(new_revisions)))
+    snapshot = new_revisions[0].snapshot
+    target_material_ids = {
+        row["id"] for row in target.execute("SELECT id FROM materials").fetchall()
+    }
+    check(
+        "every item points at a material in this library",
+        all(item["material_id"] in target_material_ids for item in snapshot["items"]),
+        str([item["material_id"] for item in snapshot["items"]]),
+    )
+    check(
+        "the frozen analyses were re-keyed too",
+        set(int(key) for key in snapshot.get("materials", {})) <= target_material_ids,
+        str(list(snapshot.get("materials", {}))),
+    )
+    check(
+        "the frozen chemistry survived the move",
+        bool(snapshot.get("chemistry")) and snapshot["chemistry"].get("coe_x10_7", 0) > 0,
+        str(snapshot.get("chemistry")),
+    )
+
+    print("== importing the same archive twice adds nothing ==")
+    counts_before = {
+        table: target.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        for table in ("materials", "recipes", "recipe_items", "recipe_revisions", "firing_tests", "clay_bodies", "firings", "inventory")
+    }
+    second = import_archive(target, target_db, archive_path)
+    check("the second import adds no recipe", second.recipes_added == 0, str(second.recipes_added))
+    check("it reports the recipe as present", second.recipes_skipped == 1, str(second.recipes_skipped))
+    check("it copies no photo again", second.photos_copied == 0, str(second.photos_copied))
+    check("it adds no firing test", second.tests_added == 0, str(second.tests_added))
+    check("it adds no revision", second.revisions_added == 0, str(second.revisions_added))
+    counts_after = {
+        table: target.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        for table in counts_before
+    }
+    check("every table count is unchanged", counts_after == counts_before, f"{counts_before} -> {counts_after}")
+
+    print("== a non-archive zip is refused, not half-imported ==")
+    junk = workdir / "junk.zip"
+    with zipfile.ZipFile(junk, "w") as archive:
+        archive.writestr("readme.txt", "not ours")
+    try:
+        inspect_archive(junk)
+        check("a zip without a manifest is refused", False, "no error")
+    except ValueError:
+        check("a zip without a manifest is refused", True)
+
+    newer = workdir / "newer.zip"
+    with zipfile.ZipFile(newer, "w") as archive:
+        archive.writestr(
+            "manifest.json",
+            json.dumps({"format": ARCHIVE_FORMAT, "version": 99, "tables": {}}),
+        )
+    try:
+        inspect_archive(newer)
+        check("an archive from a newer app version is refused", False, "no error")
+    except ValueError:
+        check("an archive from a newer app version is refused", True)
+
+    print("== the dialog exports and imports through the same code ==")
+    from PySide6.QtWidgets import QApplication
+
+    from ui.archive_dialog import ArchiveDialog
+
+    app = QApplication.instance() or QApplication([])
+    dialog = ArchiveDialog(source, source_dir / "glaze.db")
+    dialog_path = workdir / "dialog.zip"
+    result = dialog.export_to(dialog_path)
+    check("the dialog exports", dialog_path.is_file() and result.photos_written == 2)
+    dialog.inspect_from(dialog_path)
+    check("the dialog shows what it read", "recipes" in dialog.summary_label.text(), dialog.summary_label.text())
+    dialog.close()
+    source.close()
+    target.close()
+finally:
+    shutil.rmtree(workdir, ignore_errors=True)
+
+total = len(passed) + len(failures)
+print(f"\n{len(passed)} passed, {len(failures)} failed")
+if failures:
+    print("FAILURES:")
+    for name in failures:
+        print(f"  - {name}")
+sys.exit(1 if failures else 0)

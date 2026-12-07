@@ -1,0 +1,553 @@
+"""
+A portable archive of the whole glaze library: one zip that holds the data as
+versioned JSON plus every referenced photo.
+
+A database backup (core.backup) is the right tool for "put this machine back
+the way it was": it is a byte copy of one schema version. This is the right
+tool for "move my library to the new laptop" or "keep a copy that still reads
+in five years": the rows travel as JSON, materials are matched by name, and an
+import into a library that already has some of them adds only what is missing.
+
+Deliberately not included: `inventory_movements` and `undo_journal` (session
+state, not library content), orphaned photos (nothing references them), and
+absolute paths (everything is relative to the database's folder).
+
+Import is idempotent by natural key: materials and clay bodies by name,
+firings by date/cone/atmosphere/kiln, recipes by name (an imported copy is
+recognised by its " (imported)" suffix). Importing the same archive twice adds
+nothing the second time -- the point of an archive is that re-running it is
+safe.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+import zipfile
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+from typing import Any, Optional
+
+from core.database import schema_version
+from core.recipe_files import RECIPE_FILES_SUBDIR
+
+ARCHIVE_FORMAT = "glaze-analyzer-library"
+ARCHIVE_VERSION = 1
+MANIFEST_NAME = "manifest.json"
+PHOTO_PREFIX = "photos/"
+
+EXPORT_TABLES: tuple[str, ...] = (
+    "materials",
+    "clay_bodies",
+    "firings",
+    "recipes",
+    "recipe_items",
+    "recipe_revisions",
+    "firing_tests",
+    "inventory",
+)
+
+IMPORTED_SUFFIX = " (imported)"
+
+
+@dataclass
+class ExportResult:
+    path: Path
+    row_counts: dict[str, int]
+    photos_written: int
+    missing_photos: list[str] = field(default_factory=list)
+
+
+@dataclass
+class ArchiveInfo:
+    schema_version: int
+    exported_at: str
+    row_counts: dict[str, int]
+    photo_count: int
+    missing_photos: list[str] = field(default_factory=list)
+
+    @property
+    def total_rows(self) -> int:
+        return sum(self.row_counts.values())
+
+
+@dataclass
+class ImportResult:
+    materials_added: int = 0
+    materials_matched: int = 0
+    bodies_added: int = 0
+    firings_added: int = 0
+    recipes_added: int = 0
+    recipes_skipped: int = 0
+    revisions_added: int = 0
+    tests_added: int = 0
+    inventory_added: int = 0
+    photos_copied: int = 0
+    skipped_recipe_names: list[str] = field(default_factory=list)
+
+    def summary(self) -> str:
+        return (
+            f"{self.recipes_added} recipe(s) imported, {self.recipes_skipped} already present, "
+            f"{self.materials_added} material(s) added, {self.tests_added} firing test(s), "
+            f"{self.photos_copied} photo(s)"
+        )
+
+
+# ---------------------------------------------------------------------------
+# reading
+# ---------------------------------------------------------------------------
+
+def _dump_table(conn: sqlite3.Connection, table: str) -> list[dict[str, Any]]:
+    """Rows as plain dicts, independent of the connection's row factory."""
+    cursor = conn.execute(f"SELECT * FROM {table}")
+    columns = [description[0] for description in cursor.description]
+    return [dict(zip(columns, row)) for row in cursor.fetchall()]
+
+
+def _norm_photo(path: str) -> str:
+    cleaned = (path or "").replace("\\", "/").strip()
+    while cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    return cleaned
+
+
+def _referenced_photo_files(conn: sqlite3.Connection) -> list[str]:
+    """Every distinct referenced photo path, hero photos included."""
+    paths: list[str] = []
+    seen: set[str] = set()
+    for row in conn.execute("SELECT photo_paths FROM firing_tests").fetchall():
+        try:
+            entries = json.loads(row["photo_paths"])
+        except (TypeError, ValueError):
+            entries = []
+        for entry in entries or []:
+            normalized = _norm_photo(str(entry))
+            if normalized and normalized not in seen:
+                seen.add(normalized)
+                paths.append(normalized)
+    for row in conn.execute("SELECT hero_photo FROM recipes WHERE hero_photo != ''").fetchall():
+        normalized = _norm_photo(row["hero_photo"])
+        if normalized and normalized not in seen:
+            seen.add(normalized)
+            paths.append(normalized)
+    return paths
+
+
+def export_archive(
+    conn: sqlite3.Connection,
+    db_path: Path | str,
+    out_zip: Path | str,
+) -> ExportResult:
+    """Write the whole library and its referenced photos to `out_zip`.
+
+    The zip is replaced if it exists. Photos that are referenced but missing
+    on disk are listed in the manifest rather than silently dropped, so an
+    archive can say "this one was already broken when I made it".
+    """
+    db_path = Path(db_path)
+    data_root = db_path.resolve().parent
+    out_zip = Path(out_zip)
+    out_zip.parent.mkdir(parents=True, exist_ok=True)
+
+    tables = {table: _dump_table(conn, table) for table in EXPORT_TABLES}
+    row_counts = {table: len(rows) for table, rows in tables.items()}
+
+    referenced = _referenced_photo_files(conn)
+    present: list[str] = []
+    missing: list[str] = []
+    for relative in referenced:
+        source = (data_root / relative).resolve()
+        if source.is_file() and source.is_relative_to(data_root):
+            present.append(relative)
+        else:
+            missing.append(relative)
+
+    manifest = {
+        "format": ARCHIVE_FORMAT,
+        "version": ARCHIVE_VERSION,
+        "schema_version": schema_version(conn),
+        "exported_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat(timespec="seconds"),
+        "row_counts": row_counts,
+        "photo_count": len(present),
+        "missing_photos": missing,
+        "tables": tables,
+    }
+
+    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(MANIFEST_NAME, json.dumps(manifest, indent=1))
+        for relative in present:
+            archive.write(data_root / relative, PHOTO_PREFIX + relative)
+
+    return ExportResult(out_zip, row_counts, len(present), missing)
+
+
+def _read_manifest(archive: zipfile.ZipFile) -> dict[str, Any]:
+    try:
+        raw = archive.read(MANIFEST_NAME)
+    except KeyError as exc:
+        raise ValueError("Not a glaze library archive (no manifest.json).") from exc
+    try:
+        manifest = json.loads(raw)
+    except ValueError as exc:
+        raise ValueError("The archive's manifest is not readable JSON.") from exc
+    if manifest.get("format") != ARCHIVE_FORMAT:
+        raise ValueError("This zip is not a glaze library archive.")
+    if int(manifest.get("version", 0)) > ARCHIVE_VERSION:
+        raise ValueError(
+            "This archive was written by a newer version of the app "
+            f"(format {manifest.get('version')}, this build reads {ARCHIVE_VERSION})."
+        )
+    return manifest
+
+
+def inspect_archive(zip_path: Path | str) -> ArchiveInfo:
+    """Read an archive's manifest without touching the library."""
+    with zipfile.ZipFile(Path(zip_path)) as archive:
+        manifest = _read_manifest(archive)
+        photo_count = sum(
+            1
+            for name in archive.namelist()
+            if name.startswith(PHOTO_PREFIX) and not name.endswith("/")
+        )
+    return ArchiveInfo(
+        schema_version=int(manifest.get("schema_version", 0)),
+        exported_at=str(manifest.get("exported_at", "")),
+        row_counts={key: int(value) for key, value in (manifest.get("row_counts") or {}).items()},
+        photo_count=photo_count,
+        missing_photos=list(manifest.get("missing_photos") or []),
+    )
+
+
+# ---------------------------------------------------------------------------
+# writing
+# ---------------------------------------------------------------------------
+
+def _table_columns(conn: sqlite3.Connection, table: str) -> list[str]:
+    return [row["name"] for row in conn.execute(f"PRAGMA table_info({table})")]
+
+
+def _insert(conn: sqlite3.Connection, table: str, values: dict[str, Any]) -> int:
+    allowed = set(_table_columns(conn, table))
+    columns = [column for column in values if column in allowed]
+    if not columns:
+        raise ValueError(f"Nothing to insert into {table}")
+    cursor = conn.execute(
+        f"INSERT INTO {table} ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})",
+        tuple(values[column] for column in columns),
+    )
+    return int(cursor.lastrowid)
+
+
+def _photo_recipe_id(path: str) -> Optional[int]:
+    """The recipe id named by a stored photo path, if it names one."""
+    parts = PurePosixPath(_norm_photo(path)).parts
+    if len(parts) >= 3 and parts[0] == RECIPE_FILES_SUBDIR and parts[1].isdigit():
+        return int(parts[1])
+    return None
+
+
+def _map_photo_path(path: str, recipe_map: dict[int, int]) -> str:
+    """Point a photo path at the imported recipe's folder.
+
+    Paths that do not name a recipe folder (a hand-edited absolute path, say)
+    are returned unchanged -- they are reported later by
+    core.recipe_files.missing_photos instead of being guessed at.
+    """
+    normalized = _norm_photo(path)
+    parts = PurePosixPath(normalized).parts
+    if len(parts) >= 3 and parts[0] == RECIPE_FILES_SUBDIR and parts[1].isdigit():
+        source_id = int(parts[1])
+        if source_id in recipe_map:
+            return "/".join((RECIPE_FILES_SUBDIR, str(recipe_map[source_id]), *parts[2:]))
+    return normalized
+
+
+def _remap_snapshot(raw: str, material_map: dict[int, int]) -> str:
+    """Re-point a frozen revision at the imported material ids.
+
+    Without this the revision's item ids would name materials in the source
+    database -- which may be different materials, or missing entirely -- while
+    its frozen analyses (and so the chemistry) would silently describe
+    something else.
+    """
+    try:
+        snapshot = json.loads(raw)
+    except (TypeError, ValueError):
+        return raw
+    for item in snapshot.get("items", []):
+        try:
+            material_id = int(item.get("material_id"))
+        except (TypeError, ValueError):
+            continue
+        item["material_id"] = material_map.get(material_id, material_id)
+    materials = snapshot.get("materials")
+    if isinstance(materials, dict):
+        remapped: dict[str, Any] = {}
+        for key, value in materials.items():
+            try:
+                source_id = int(key)
+            except (TypeError, ValueError):
+                remapped[key] = value
+                continue
+            remapped[str(material_map.get(source_id, source_id))] = value
+        snapshot["materials"] = remapped
+    return json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
+
+
+def _existing_recipe_id(conn: sqlite3.Connection, name: str) -> Optional[int]:
+    # Escape LIKE's wildcards: a recipe literally named "50% cobalt" must not
+    # match every recipe whose name starts with "50".
+    escaped = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    row = conn.execute(
+        "SELECT id FROM recipes WHERE name = ? OR name LIKE ? ESCAPE '\\' ORDER BY id LIMIT 1",
+        (name, escaped + IMPORTED_SUFFIX + "%"),
+    ).fetchone()
+    return int(row["id"]) if row else None
+
+
+def _unique_imported_name(conn: sqlite3.Connection, name: str) -> str:
+    candidate = f"{name}{IMPORTED_SUFFIX}"
+    counter = 2
+    while conn.execute("SELECT 1 FROM recipes WHERE name = ?", (candidate,)).fetchone():
+        candidate = f"{name}{IMPORTED_SUFFIX} {counter}"
+        counter += 1
+    return candidate
+
+
+def import_archive(
+    conn: sqlite3.Connection,
+    db_path: Path | str,
+    zip_path: Path | str,
+) -> ImportResult:
+    """Add everything in `zip_path` that is not already in this library.
+
+    One transaction: a failure part-way leaves the library exactly as it was.
+    Photo files are copied before the commit, so a copy failure also aborts the
+    rows that would have referenced them (a stray file is harmless and the
+    cleanup tool removes it; a row pointing at nothing is not).
+    """
+    db_path = Path(db_path)
+    data_root = db_path.resolve().parent
+    result = ImportResult()
+
+    with zipfile.ZipFile(Path(zip_path)) as archive:
+        manifest = _read_manifest(archive)
+        tables = manifest.get("tables") or {}
+
+        try:
+            material_map: dict[int, int] = {}
+            for row in tables.get("materials", []):
+                existing = conn.execute(
+                    "SELECT id FROM materials WHERE name = ?", (row["name"],)
+                ).fetchone()
+                if existing:
+                    material_map[int(row["id"])] = int(existing["id"])
+                    result.materials_matched += 1
+                    continue
+                values = {key: value for key, value in row.items() if key != "id"}
+                material_map[int(row["id"])] = _insert(conn, "materials", values)
+                result.materials_added += 1
+
+            body_map: dict[int, int] = {}
+            for row in tables.get("clay_bodies", []):
+                existing = conn.execute(
+                    "SELECT id FROM clay_bodies WHERE name = ?", (row["name"],)
+                ).fetchone()
+                if existing:
+                    body_map[int(row["id"])] = int(existing["id"])
+                    continue
+                values = {key: value for key, value in row.items() if key != "id"}
+                body_map[int(row["id"])] = _insert(conn, "clay_bodies", values)
+                result.bodies_added += 1
+
+            firing_map: dict[int, int] = {}
+            for row in tables.get("firings", []):
+                key = (
+                    row.get("date_fired", ""),
+                    row.get("cone_fired", ""),
+                    row.get("atmosphere", ""),
+                    row.get("kiln", ""),
+                )
+                existing = conn.execute(
+                    """
+                    SELECT id FROM firings
+                    WHERE date_fired = ? AND cone_fired = ? AND atmosphere = ? AND kiln = ?
+                    LIMIT 1
+                    """,
+                    key,
+                ).fetchone()
+                if existing:
+                    firing_map[int(row["id"])] = int(existing["id"])
+                    continue
+                values = {name: value for name, value in row.items() if name != "id"}
+                firing_map[int(row["id"])] = _insert(conn, "firings", values)
+                result.firings_added += 1
+
+            recipe_map: dict[int, int] = {}
+            for row in tables.get("recipes", []):
+                source_id = int(row["id"])
+                existing_id = _existing_recipe_id(conn, row["name"])
+                if existing_id is not None:
+                    result.recipes_skipped += 1
+                    result.skipped_recipe_names.append(row["name"])
+                    continue
+                values = {
+                    key: value
+                    for key, value in row.items()
+                    if key not in ("id", "parent_recipe_id", "hero_photo")
+                }
+                values["name"] = _unique_imported_name(conn, row["name"])
+                values["hero_photo"] = ""
+                new_id = _insert(conn, "recipes", values)
+                recipe_map[source_id] = new_id
+                # The hero path is remapped only now: the destination folder is
+                # named after the id this recipe just received.
+                hero_photo = _map_photo_path(row.get("hero_photo", ""), recipe_map)
+                if hero_photo:
+                    conn.execute(
+                        "UPDATE recipes SET hero_photo = ? WHERE id = ?",
+                        (hero_photo, new_id),
+                    )
+                result.recipes_added += 1
+
+            # Parent links need every recipe inserted first.
+            for row in tables.get("recipes", []):
+                source_id = int(row["id"])
+                if source_id not in recipe_map:
+                    continue
+                parent_id = row.get("parent_recipe_id")
+                parent_new = recipe_map.get(int(parent_id)) if parent_id else None
+                conn.execute(
+                    "UPDATE recipes SET parent_recipe_id = ? WHERE id = ?",
+                    (parent_new, recipe_map[source_id]),
+                )
+
+            for row in tables.get("recipe_items", []):
+                source_recipe = int(row["recipe_id"])
+                if source_recipe not in recipe_map:
+                    continue
+                material_new = material_map.get(int(row["material_id"]))
+                if material_new is None:
+                    continue
+                _insert(
+                    conn,
+                    "recipe_items",
+                    {
+                        "recipe_id": recipe_map[source_recipe],
+                        "material_id": material_new,
+                        "amount": row["amount"],
+                        "amount_unit": row.get("amount_unit", "percent"),
+                        "is_addition": row.get("is_addition", 0),
+                    },
+                )
+
+            revision_map: dict[int, int] = {}
+            for row in tables.get("recipe_revisions", []):
+                source_recipe = int(row["recipe_id"])
+                if source_recipe not in recipe_map:
+                    continue
+                revision_map[int(row["id"])] = _insert(
+                    conn,
+                    "recipe_revisions",
+                    {
+                        "recipe_id": recipe_map[source_recipe],
+                        "saved_at": row.get("saved_at"),
+                        "snapshot": _remap_snapshot(row.get("snapshot", "{}"), material_map),
+                    },
+                )
+                result.revisions_added += 1
+
+            for row in tables.get("firing_tests", []):
+                source_recipe = int(row["recipe_id"])
+                if source_recipe not in recipe_map:
+                    continue
+                photo_paths = row.get("photo_paths", "[]")
+                try:
+                    paths = json.loads(photo_paths)
+                except (TypeError, ValueError):
+                    paths = []
+                remapped_paths = [_map_photo_path(str(path), recipe_map) for path in paths]
+                values = {
+                    key: value
+                    for key, value in row.items()
+                    if key
+                    not in (
+                        "id",
+                        "recipe_id",
+                        "clay_body_id",
+                        "firing_id",
+                        "recipe_revision_id",
+                        "photo_paths",
+                    )
+                }
+                values.update(
+                    {
+                        "recipe_id": recipe_map[source_recipe],
+                        "clay_body_id": body_map.get(int(row["clay_body_id"]))
+                        if row.get("clay_body_id")
+                        else None,
+                        "firing_id": firing_map.get(int(row["firing_id"]))
+                        if row.get("firing_id")
+                        else None,
+                        "recipe_revision_id": revision_map.get(int(row["recipe_revision_id"]))
+                        if row.get("recipe_revision_id")
+                        else None,
+                        "photo_paths": json.dumps(remapped_paths),
+                    }
+                )
+                _insert(conn, "firing_tests", values)
+                result.tests_added += 1
+
+            for row in tables.get("inventory", []):
+                material_new = material_map.get(int(row["material_id"]))
+                if material_new is None:
+                    continue
+                exists = conn.execute(
+                    "SELECT 1 FROM inventory WHERE material_id = ?", (material_new,)
+                ).fetchone()
+                if exists:
+                    continue
+                _insert(
+                    conn,
+                    "inventory",
+                    {
+                        "material_id": material_new,
+                        "quantity": row.get("quantity", 0.0),
+                        "unit": row.get("unit", "lb"),
+                        "reorder_threshold": row.get("reorder_threshold"),
+                    },
+                )
+                result.inventory_added += 1
+
+            # Photos: only files for recipes that were actually imported, so an
+            # archive never drags an existing recipe's pictures over its own.
+            destination_root = data_root / RECIPE_FILES_SUBDIR
+            for name in archive.namelist():
+                if not name.startswith(PHOTO_PREFIX) or name.endswith("/"):
+                    continue
+                relative = name[len(PHOTO_PREFIX):]
+                source_recipe = _photo_recipe_id(relative)
+                if source_recipe is None or source_recipe not in recipe_map:
+                    # Belongs to a recipe that was skipped (or is not a recipe
+                    # folder at all) -- leave the existing library untouched.
+                    # Comparing the remapped path instead would be wrong: an
+                    # import onto an empty library maps id 1 to id 1, so a
+                    # real photo would look like an unchanged skip.
+                    continue
+                mapped = _map_photo_path(relative, recipe_map)
+                destination = (data_root / mapped).resolve()
+                if not destination.is_relative_to(destination_root.resolve()):
+                    continue
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(name) as source, destination.open("wb") as target:
+                    shutil.copyfileobj(source, target)
+                result.photos_copied += 1
+
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+
+    return result
