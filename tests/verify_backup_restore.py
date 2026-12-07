@@ -120,7 +120,10 @@ def run() -> bool:
             create_backup(conn, db_path)
         copies = list_backups(db_path)
         check("only the newest copies are kept", len(copies) == BACKUP_KEEP, str(len(copies)))
-        check("they come back newest first", copies == sorted(copies, reverse=True))
+        # Newest first means by creation time. A name check would only pass
+        # until pruning freed a counter and a later copy reused it.
+        mtimes = [path.stat().st_mtime_ns for path in copies]
+        check("they come back newest first", mtimes == sorted(mtimes, reverse=True), str([p.name for p in copies]))
 
         removed = prune_backups(db_path, keep=2)
         check("pruning keeps the requested number", len(list_backups(db_path)) == 2, str(len(list_backups(db_path))))
