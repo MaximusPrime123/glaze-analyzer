@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton
 
@@ -26,11 +26,16 @@ from core import recipe_files
 
 
 class PhotoGallery(QWidget):
+    # The user chose the currently shown photo as the recipe's representative
+    # photo. The panel owns the database write; the gallery only asks.
+    heroPhotoRequested = Signal(str)
+
     def __init__(self, conn, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self._conn = conn
         self._recipe_id: Optional[int] = None
         self._photos: list[tuple[str, str]] = []  # (caption, relative_path), most-recent-firing-first
+        self._hero_path = ""
         self._index = 0
         self._current_pixmap: Optional[QPixmap] = None  # cached so resizing doesn't re-read the file
 
@@ -48,10 +53,18 @@ class PhotoGallery(QWidget):
         self.next_btn = QPushButton("Next ▶", self)
         self.next_btn.clicked.connect(self._on_next)
 
+        self.hero_btn = QPushButton("Use as recipe photo", self)
+        self.hero_btn.setToolTip(
+            "Show this photo beside the recipe in lists -- the tile that best "
+            "represents how the glaze actually came out"
+        )
+        self.hero_btn.clicked.connect(self._on_use_as_hero)
+
         nav_row = QHBoxLayout()
         nav_row.addStretch(1)
         nav_row.addWidget(self.prev_btn)
         nav_row.addWidget(self.next_btn)
+        nav_row.addWidget(self.hero_btn)
         nav_row.addStretch(1)
 
         layout = QVBoxLayout(self)
@@ -82,6 +95,12 @@ class PhotoGallery(QWidget):
                 caption = " — ".join(label_bits)
                 for photo_path in ft.photo_paths:
                     self._photos.append((caption, photo_path))
+        self._hero_path = ""
+        if self._recipe_id is not None:
+            row = self._conn.execute(
+                "SELECT hero_photo FROM recipes WHERE id = ?", (self._recipe_id,)
+            ).fetchone()
+            self._hero_path = row["hero_photo"] if row else ""
         self._index = min(self._index, max(len(self._photos) - 1, 0))
         self._load_current_pixmap()
         self._refresh_display()
@@ -101,6 +120,7 @@ class PhotoGallery(QWidget):
         has_photos = bool(self._photos)
         self.prev_btn.setEnabled(has_photos)
         self.next_btn.setEnabled(has_photos)
+        self.hero_btn.setEnabled(has_photos)
 
         if not has_photos:
             self.image_label.setPixmap(QPixmap())
@@ -117,7 +137,10 @@ class PhotoGallery(QWidget):
         else:
             self.image_label.setText("")
             self._rescale_and_show()
-        self.caption_label.setText(f"Photo {self._index + 1} of {len(self._photos)} — {caption}")
+        suffix = " · recipe photo" if self._photos[self._index][1] == self._hero_path else ""
+        self.caption_label.setText(
+            f"Photo {self._index + 1} of {len(self._photos)} — {caption}{suffix}"
+        )
 
     def _rescale_and_show(self) -> None:
         if self._current_pixmap is None:
@@ -132,6 +155,10 @@ class PhotoGallery(QWidget):
     def resizeEvent(self, event) -> None:  # noqa: N802 (Qt override naming)
         super().resizeEvent(event)
         self._rescale_and_show()
+
+    def _on_use_as_hero(self) -> None:
+        if self._photos:
+            self.heroPhotoRequested.emit(self._photos[self._index][1])
 
     def _on_prev(self) -> None:
         if self._photos:
