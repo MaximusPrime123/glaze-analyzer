@@ -1241,7 +1241,13 @@ class MainWindow(QMainWindow):
 
     def _on_backup_restored(self, safety_path: str) -> None:
         self._show_restored_database(Path(safety_path))
-        self.statusBar().showMessage("Restored from a verified backup.", 8000)
+        # The helper above already named the copy the restore kept;
+        # this line used to erase that, leaving no way back to it.
+        self.statusBar().showMessage(
+            "Restored from a verified backup; the replaced state was saved as "
+            f"{Path(safety_path).name}.",
+            8000,
+        )
 
     def _on_new_kiln_load(self) -> None:
         dialog = FiringLoadDialog(self.conn, parent=self)

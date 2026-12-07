@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -1829,6 +1830,322 @@ def main() -> int:
             window.current_recipe_id is None
             and "review, then Save" in window.statusBar().currentMessage(),
             f"id={window.current_recipe_id} status={window.statusBar().currentMessage()}",
+        )
+        window.editor.mark_clean()
+
+        print("== the last entry points, and the restored database ==")
+        # The recorder table names these menus already; nothing had run their
+        # bodies. Same treatment again: the real menu action, the dialog
+        # replaced, and every claim made about what the window then does.
+        late_actions = {
+            label: menu_action(window, label)
+            for label in (
+                "Filter recipes by chemistry…",
+                "Recipe history…",
+                "Copy latest backup to…",
+                "Verify backups…",
+            )
+        }
+        check(
+            "every last entry point is in the menu bar",
+            all(late_actions.values()),
+            str([label for label, action in late_actions.items() if action is None]),
+        )
+
+        # -- Chemistry filter: a result opens its own recipe --------------------
+        chem_target = save_recipe(
+            window.conn,
+            Recipe(
+                id=None,
+                name="Chemistry target",
+                target_cone="cone 8",
+                amount_unit="percent",
+            ),
+            [(kaolin_id, 30.0, "percent", False)],
+        )
+        window._refresh_library_views()
+
+        class _ChemistryFilterRecorder:
+            created: list = []
+
+            def __init__(self, conn, parent=None):
+                self.conn = conn
+                self.open_recipe_requested = _FakeSignal()
+                _ChemistryFilterRecorder.created.append(self)
+
+            def exec(self) -> int:
+                # What the real dialog does when a result row is opened.
+                self.open_recipe_requested.emit(chem_target)
+                return 1
+
+        original_chem_filter = main_window_module.ChemistryFilterDialog
+        main_window_module.ChemistryFilterDialog = _ChemistryFilterRecorder
+        try:
+            filter_entry = late_actions["Filter recipes by chemistry…"]
+            if filter_entry is not None:
+                filter_entry.trigger()
+        finally:
+            main_window_module.ChemistryFilterDialog = original_chem_filter
+        filter_dialog = (
+            _ChemistryFilterRecorder.created[-1] if _ChemistryFilterRecorder.created else None
+        )
+        check(
+            "the chemistry filter runs on the window's connection",
+            filter_dialog is not None and filter_dialog.conn is window.conn,
+            "never built" if filter_dialog is None else "built on another connection",
+        )
+        check(
+            "the chemistry filter opens the recipe it reports",
+            window.current_recipe_id == chem_target
+            and window.editor.name_edit.text() == "Chemistry target",
+            f"id={window.current_recipe_id} name={window.editor.name_edit.text()!r}",
+        )
+
+        # -- Recipe history: a restore reloads, a plain close does not ---------
+        history_victim = save_recipe(
+            window.conn,
+            Recipe(id=None, name="History victim", target_cone="cone 6", amount_unit="percent"),
+            [(kaolin_id, 45.0, "percent", False)],
+        )
+        window._refresh_library_views()
+        window.open_recipe_by_id(history_victim)
+        check(
+            "the recipe whose history is about to be shown is open",
+            window.current_recipe_id == history_victim,
+            str(window.current_recipe_id),
+        )
+
+        class _HistoryRecorder:
+            """Puts an older version back when it is told to, then closes."""
+
+            answer = True
+            created: list = []
+
+            def __init__(self, conn, recipe_id, material_names=None, parent=None):
+                self.conn = conn
+                self.recipe_id = recipe_id
+                self.material_names = dict(material_names or {})
+                self.restored = False
+                _HistoryRecorder.created.append(self)
+
+            def exec(self) -> int:
+                self.restored = _HistoryRecorder.answer
+                if self.restored:
+                    self.conn.execute(
+                        "UPDATE recipes SET name = ? WHERE id = ?",
+                        ("History restored", self.recipe_id),
+                    )
+                    self.conn.commit()
+                return 1
+
+        original_history = main_window_module.RevisionHistoryDialog
+        main_window_module.RevisionHistoryDialog = _HistoryRecorder
+        try:
+            history_entry = late_actions["Recipe history…"]
+            if history_entry is not None:
+                history_entry.trigger()
+        finally:
+            main_window_module.RevisionHistoryDialog = original_history
+        history_dialog = _HistoryRecorder.created[-1] if _HistoryRecorder.created else None
+        check(
+            "the history dialog is given the open recipe and the cache's material names",
+            history_dialog is not None
+            and history_dialog.recipe_id == history_victim
+            and history_dialog.material_names.get(kaolin_id) == "EPK Kaolin",
+            "never built"
+            if history_dialog is None
+            else f"recipe={history_dialog.recipe_id} "
+            f"materials={history_dialog.material_names.get(kaolin_id)!r}",
+        )
+        check(
+            "a restored revision reaches the editor",
+            window.editor.name_edit.text() == "History restored",
+            window.editor.name_edit.text(),
+        )
+        sidebar_names = [
+            window.recipe_list.item(i).text() for i in range(window.recipe_list.count())
+        ]
+        check(
+            "a restored revision rebuilds the sidebar",
+            any(name.startswith("History restored") for name in sidebar_names),
+            str(sidebar_names),
+        )
+        check(
+            "a restored revision says so",
+            "Restored an earlier version" in window.statusBar().currentMessage(),
+            window.statusBar().currentMessage(),
+        )
+
+        # The same dialog, restored = False: the window must leave the editor
+        # holding what it had, even though the database moved on meanwhile.
+        _HistoryRecorder.answer = False
+        window.conn.execute(
+            "UPDATE recipes SET name = ? WHERE id = ?",
+            ("History changed elsewhere", history_victim),
+        )
+        window.conn.commit()
+        window.statusBar().clearMessage()
+        main_window_module.RevisionHistoryDialog = _HistoryRecorder
+        try:
+            history_entry = late_actions["Recipe history…"]
+            if history_entry is not None:
+                history_entry.trigger()
+        finally:
+            main_window_module.RevisionHistoryDialog = original_history
+        _HistoryRecorder.answer = True
+        check(
+            "closing history without a restore leaves the editor alone",
+            window.editor.name_edit.text() == "History restored"
+            and "Restored an earlier version" not in window.statusBar().currentMessage(),
+            f"name={window.editor.name_edit.text()!r} "
+            f"status={window.statusBar().currentMessage()!r}",
+        )
+
+        # -- Copy backup: a real snapshot on disk, and nothing on cancel -------
+        copied_path = workdir / "copied-backup.db"
+        _SaveDialog.chosen = str(copied_path)
+        main_window_module.QFileDialog = _SaveDialog
+        try:
+            copy_entry = late_actions["Copy latest backup to…"]
+            if copy_entry is not None:
+                copy_entry.trigger()
+        finally:
+            main_window_module.QFileDialog = original_file_dialog
+        copied_names: list[str] = []
+        copy_error = ""
+        if copied_path.exists():
+            copy_conn = sqlite3.connect(copied_path)
+            try:
+                copied_names = [
+                    row[0] for row in copy_conn.execute("SELECT name FROM recipes ORDER BY name")
+                ]
+            except sqlite3.DatabaseError as exc:
+                # A file that is not a usable database is a failed copy, and
+                # this check should say so rather than take the suite down.
+                copy_error = str(exc)
+            finally:
+                copy_conn.close()  # Windows would otherwise keep the temp folder locked
+        live_names = [
+            row[0] for row in window.conn.execute("SELECT name FROM recipes ORDER BY name")
+        ]
+        check(
+            "the copy is a snapshot of the whole library",
+            copied_names == live_names and bool(live_names),
+            f"copy={len(copied_names)} database={len(live_names)}"
+            + (f" ({copy_error})" if copy_error else ""),
+        )
+        check(
+            "the copy says where it went",
+            copied_path.name in window.statusBar().currentMessage(),
+            window.statusBar().currentMessage(),
+        )
+
+        dbs_before_cancel = {path.name for path in workdir.glob("*.db")}
+        _SaveDialog.chosen = ""  # the user pressed Cancel in the file picker
+        window.statusBar().clearMessage()
+        main_window_module.QFileDialog = _SaveDialog
+        try:
+            copy_entry = late_actions["Copy latest backup to…"]
+            if copy_entry is not None:
+                copy_entry.trigger()
+        finally:
+            main_window_module.QFileDialog = original_file_dialog
+        dbs_after_cancel = {path.name for path in workdir.glob("*.db")}
+        check(
+            "cancelling the copy writes nothing and claims nothing",
+            dbs_after_cancel == dbs_before_cancel
+            and window.statusBar().currentMessage() == "",
+            f"new={sorted(dbs_after_cancel - dbs_before_cancel)} "
+            f"status={window.statusBar().currentMessage()!r}",
+        )
+
+        # -- A verified restore: every panel, and the note naming the copy ----
+        restore_victim = save_recipe(
+            window.conn,
+            Recipe(id=None, name="Restore victim", target_cone="cone 6", amount_unit="percent"),
+            [(kaolin_id, 35.0, "percent", False)],
+        )
+        window._refresh_library_views()
+        window.open_recipe_by_id(restore_victim)
+        # The variants picker only lists the recipes it was built with, so it
+        # has to be rebuilt before it can show this one. Without that,
+        # set_recipe finds no match, the panel is already empty, and the check
+        # below would pass with the restore doing nothing at all.
+        window.variants_screen.refresh()
+        window.variants_screen.set_recipe(restore_victim)
+        window.firing_history_panel.set_recipe(restore_victim)
+        showing_in_history = window.firing_history_panel._recipe_id
+        showing_in_variants = window.variants_screen.current_recipe_id()
+
+        class _VerifyRestoreRecorder:
+            """Replaces the database's content, then emits the safety copy.
+
+            The restored copy still holds the recipe, as a real backup would --
+            only its earlier name comes back. Deleting it instead would clear
+            the panels by itself and prove nothing about the window telling
+            them to let go.
+            """
+
+            def __init__(self, conn, _db_path, parent=None):
+                self.conn = conn
+                self.restored = _FakeSignal()
+
+            def exec(self) -> int:
+                self.conn.execute(
+                    "UPDATE recipes SET name = ? WHERE id = ?",
+                    ("Restore victim (from backup)", restore_victim),
+                )
+                self.conn.commit()
+                self.restored.emit(str(workdir / "backup-before-verify.db"))
+                return 1
+
+        # Open the inventory screen the way the user does, so the restore is
+        # refreshing the screen this window built, not a stand-in handed to it.
+        inventory_button = sidebar_button.get("Inventory…")
+        screens_before = len(_InventoryRecorder.created)
+        real_inventory_screen = main_window_module.InventoryScreen
+        main_window_module.InventoryScreen = _InventoryRecorder
+        try:
+            if inventory_button is not None:
+                inventory_button.click()
+        finally:
+            main_window_module.InventoryScreen = real_inventory_screen
+        open_screen = (
+            _InventoryRecorder.created[-1]
+            if len(_InventoryRecorder.created) > screens_before
+            else None
+        )
+
+        original_verify_dialog = main_window_module.BackupVerifyDialog
+        main_window_module.BackupVerifyDialog = _VerifyRestoreRecorder
+        try:
+            verify_entry = late_actions["Verify backups…"]
+            if verify_entry is not None:
+                verify_entry.trigger()
+        finally:
+            main_window_module.BackupVerifyDialog = original_verify_dialog
+        check(
+            "a restored database clears the firing history panel",
+            showing_in_history == restore_victim
+            and window.firing_history_panel._recipe_id is None,
+            f"was {showing_in_history}, now {window.firing_history_panel._recipe_id}",
+        )
+        check(
+            "a restored database clears the variants panel",
+            showing_in_variants == restore_victim
+            and window.variants_screen.current_recipe_id() is None,
+            f"was {showing_in_variants}, now {window.variants_screen.current_recipe_id()}",
+        )
+        check(
+            "a restored database reloads an open inventory screen",
+            open_screen is not None and open_screen.reloads == 1,
+            "no screen opened" if open_screen is None else f"{open_screen.reloads} reload(s)",
+        )
+        check(
+            "a restored database says where the replaced state went",
+            "Restored from a verified backup" in window.statusBar().currentMessage()
+            and "backup-before-verify.db" in window.statusBar().currentMessage(),
+            window.statusBar().currentMessage(),
         )
         window.editor.mark_clean()
     finally:
