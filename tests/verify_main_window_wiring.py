@@ -734,6 +734,50 @@ def main() -> int:
             if discard_win is not None:
                 discard_win.editor.mark_clean()
                 discard_win.close()
+
+        print("== a draft whose recipe was deleted still comes back ==")
+        write_draft(
+            draft,
+            draft_payload({"name": "Orphan draft"}, 999_999, "2026-12-07T09:30:00"),
+        )
+        _RecoveryBox.answer = "Recover"
+        _RecoveryBox.created.clear()
+        main_window_module.QMessageBox = _RecoveryBox
+        orphan_win = None
+        try:
+            orphan_win = MainWindow(
+                db_path,
+                settings=AppSettings(
+                    QSettings(str(workdir / "orphan-settings.ini"), QSettings.Format.IniFormat)
+                ),
+            )
+            check("a draft for a deleted recipe is still offered", bool(_RecoveryBox.created))
+            check(
+                "the orphan draft's edits come back",
+                orphan_win.editor.name_edit.text() == "Orphan draft",
+                orphan_win.editor.name_edit.text(),
+            )
+            check(
+                "an orphan draft opens no recipe",
+                orphan_win.current_recipe_id is None,
+                str(orphan_win.current_recipe_id),
+            )
+            check(
+                "an orphan draft leaves the sidebar empty",
+                orphan_win.recipe_list.currentItem() is None,
+                str(orphan_win.recipe_list.currentRow()),
+            )
+            check(
+                "an orphan draft does not leave the firing panel on a recipe",
+                orphan_win.firing_history_panel._recipe_id is None,
+                str(orphan_win.firing_history_panel._recipe_id),
+            )
+            check("recovering an orphan draft clears it", not draft.exists())
+        finally:
+            main_window_module.QMessageBox = original_box
+            if orphan_win is not None:
+                orphan_win.editor.mark_clean()
+                orphan_win.close()
     finally:
         window.close()
         shutil.rmtree(workdir, ignore_errors=True)
