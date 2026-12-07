@@ -13,6 +13,8 @@
 # recipes. From then on the two databases are independent -- the packaged copy
 # is a snapshot, not a second live app you edit.
 
+param([switch]$Smoke)
+
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -63,3 +65,33 @@ $exe = Resolve-Path "dist\GlazeAnalyzer\GlazeAnalyzer.exe"
 Write-Host ""
 Write-Host "Built: $exe" -ForegroundColor Green
 Write-Host "Launch it, or copy the whole dist\GlazeAnalyzer folder anywhere you like."
+
+# -Smoke proves the PACKAGED app starts and carries the current schema. The
+# suites only cover the source tree, so a build that is missing a module (or
+# predates a migration) looks perfectly healthy until someone double-clicks it.
+# The exe is built without a console, so its stdout is unavailable -- the run
+# writes a JSON report to the temp folder and the exit code is checked too.
+if ($Smoke) {
+    $report = Join-Path $env:TEMP ("glaze-smoke-" + [guid]::NewGuid().ToString("N") + ".json")
+    Write-Host ""
+    Write-Host "Running the packaged app's smoke test ..."
+    $process = Start-Process -FilePath $exe -ArgumentList @(
+        "--smoke-test", "--smoke-report", $report
+    ) -Wait -PassThru
+    $code = $process.ExitCode
+    if (-not (Test-Path $report)) {
+        Write-Host "SMOKE FAIL: the packaged app wrote no report (exit code $code)." -ForegroundColor Red
+        exit 1
+    }
+    $result = Get-Content -Raw -Path $report | ConvertFrom-Json
+    Remove-Item -Path $report -Force
+    if ($code -eq 0 -and $result.ok) {
+        Write-Host "SMOKE PASS: $($result.marker)" -ForegroundColor Green
+        Write-Host "Smoke database: $($result.database)"
+    }
+    else {
+        Write-Host "SMOKE FAIL (exit code $code): $($result.error)" -ForegroundColor Red
+        if ($result.traceback) { Write-Host $result.traceback }
+        exit 1
+    }
+}

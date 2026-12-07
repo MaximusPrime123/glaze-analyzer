@@ -7,20 +7,176 @@ Run: python main.py
 Requires PySide6 (see requirements.txt: `pip install -r requirements.txt`).
 Uses the same data/glaze_analyzer.db that init_db.py creates/seeds --
 run `python init_db.py` first if you haven't already.
+
+Smoke test (used by build.ps1 -Smoke and tools/release_check.ps1):
+
+    python main.py --smoke-test [--smoke-report PATH]
+
+Opens a throwaway database in the system temp folder, builds the real
+MainWindow against it, and checks the schema and the expected tabs. It never
+reads or writes data/ beside this file, needs no display, and exits 0 only if
+all of that worked. `--smoke-report` additionally writes the same result as
+JSON -- the packaged exe is built without a console (`console=False` in
+GlazeAnalyzer.spec), so a file is the only way a build script can read it.
 """
 
 from __future__ import annotations
 
+import json
+import os
+import shutil
 import sys
+import tempfile
+import traceback
 from pathlib import Path
 
 # So `python main.py` works regardless of the current working directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from core.database import DEFAULT_DB_PATH
+from core.database import DEFAULT_DB_PATH  # noqa: E402
+
+# Tables this smoke test insists on, because they are the most recently added
+# and the easiest for a stale packaged build to be missing entirely.
+REQUIRED_TABLES = ("firings", "inventory_movements", "undo_journal")
+# Tabs that must exist for the window to count as "the current app", not an
+# old build that merely starts.
+REQUIRED_TABS = ("Kiln Log", "Variants", "Materials Audit", "Firing History")
+
+
+def _parse_args(argv: list[str]) -> tuple[bool, Path | None]:
+    smoke = False
+    report: Path | None = None
+    index = 1
+    while index < len(argv):
+        arg = argv[index]
+        if arg == "--smoke-test":
+            smoke = True
+        elif arg == "--smoke-report" and index + 1 < len(argv):
+            index += 1
+            report = Path(argv[index]).expanduser().resolve()
+        index += 1
+    return smoke, report
+
+
+def _write_report(path: Path | None, payload: dict) -> None:
+    if path is None:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def _tab_labels(window) -> list[str]:
+    from PySide6.QtWidgets import QTabWidget
+
+    labels: list[str] = []
+    for widget in window.findChildren(QTabWidget):
+        for index in range(widget.count()):
+            labels.append(widget.tabText(index))
+    return labels
+
+
+def smoke_test(report_path: Path | None = None) -> int:
+    """Build the real window against a temp database and report what it saw.
+
+    Deliberately returns an exit code instead of raising: a frozen GUI app has
+    no console, so the build script's only signals are the exit code and the
+    report file. Both are written on failure too.
+    """
+    payload: dict = {"ok": False, "marker": "", "error": None}
+    workdir = Path(tempfile.mkdtemp(prefix="glaze_smoke_"))
+    try:
+        # Offscreen and a private settings scope: the smoke run must not need a
+        # display and must not read or write the user's real preferences.
+        os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
+        from PySide6.QtCore import QSettings
+        from PySide6.QtWidgets import QApplication
+
+        settings_dir = workdir / "settings"
+        settings_dir.mkdir()
+        QSettings.setDefaultFormat(QSettings.Format.IniFormat)
+        QSettings.setPath(QSettings.Format.IniFormat, QSettings.Scope.UserScope, str(settings_dir))
+
+        from core.database import SCHEMA_VERSION, get_connection, schema_version
+
+        db_path = workdir / "data" / "smoke.db"
+        db_path.parent.mkdir()
+        conn = get_connection(db_path)
+        try:
+            version = schema_version(conn)
+            if version != SCHEMA_VERSION:
+                raise RuntimeError(
+                    f"schema version is {version}, expected {SCHEMA_VERSION} -- "
+                    "this build's migration did not run"
+                )
+            present = {
+                row["name"]
+                for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            }
+            missing = [table for table in REQUIRED_TABLES if table not in present]
+            if missing:
+                raise RuntimeError(f"schema is missing table(s): {', '.join(missing)}")
+            test_columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(firing_tests)")
+            }
+            if "firing_id" not in test_columns:
+                raise RuntimeError("firing_tests is missing firing_id (schema v3 not applied)")
+
+            app = QApplication.instance() or QApplication([])
+            from ui.main_window import MainWindow
+
+            window = MainWindow(db_path=db_path)
+            # The window opens its own connection; closing only the widget
+            # leaves that handle open, and Windows then refuses to delete the
+            # temp folder. Take it down explicitly.
+            window_conn = getattr(window, "conn", None)
+            try:
+                labels = _tab_labels(window)
+                missing_tabs = [tab for tab in REQUIRED_TABS if tab not in labels]
+                if missing_tabs:
+                    raise RuntimeError(
+                        "window is missing tab(s): " + ", ".join(missing_tabs)
+                    )
+                tab_count = len(labels)
+            finally:
+                window.close()
+                if window_conn is not None:
+                    window_conn.close()
+            app.processEvents()
+        finally:
+            conn.close()
+
+        marker = f"SMOKE OK schema={version} tabs={tab_count}"
+        payload.update(
+            {
+                "ok": True,
+                "marker": marker,
+                "schema": version,
+                "tabs": tab_count,
+                "database": str(db_path),
+                "tables_checked": list(REQUIRED_TABLES),
+                "tabs_checked": list(REQUIRED_TABS),
+            }
+        )
+        print(marker)
+        _write_report(report_path, payload)
+        return 0
+    except BaseException as exc:  # noqa: BLE001 - the report must survive anything
+        print(f"SMOKE FAILED: {exc}", file=sys.stderr)
+        traceback.print_exc()
+        payload["error"] = f"{type(exc).__name__}: {exc}"
+        payload["traceback"] = traceback.format_exc()
+        _write_report(report_path, payload)
+        return 1
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
 
 
 def main() -> int:
+    smoke, report = _parse_args(sys.argv)
+    if smoke:
+        return smoke_test(report)
+
     if not DEFAULT_DB_PATH.exists():
         print(
             f"No database found at {DEFAULT_DB_PATH}.\n"

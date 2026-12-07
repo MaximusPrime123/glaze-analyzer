@@ -1,0 +1,139 @@
+"""
+The `--smoke-test` entry point: the real window starts against a throwaway
+database, with no display and without touching the live library.
+
+Why this suite exists: this is the only check that runs the app the way the
+packaged exe does (through main.py, with no test scaffolding), and it is what
+`build.ps1 -Smoke` and `tools/release_check.ps1` rely on. It also guards the
+promise that a smoke run can never read or write data/glaze_analyzer.db.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from core.database import DEFAULT_DB_PATH, SCHEMA_VERSION
+
+failures: list[str] = []
+passed: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = "") -> bool:
+    if condition:
+        passed.append(name)
+        print(f"[PASS] {name}")
+        return True
+    failures.append(name)
+    print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
+    return False
+
+
+def _db_mtime() -> int | None:
+    try:
+        return DEFAULT_DB_PATH.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def _run(*args: str) -> subprocess.CompletedProcess:
+    env = dict(os.environ)
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    env["PYTHONIOENCODING"] = "utf-8"
+    return subprocess.run(
+        [sys.executable, str(ROOT / "main.py"), *args],
+        cwd=str(ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=180,
+    )
+
+
+print("== the smoke run starts the real app headlessly ==")
+live_before = _db_mtime()
+report_path = Path(tempfile.mkdtemp(prefix="glaze_smoke_test_")) / "report.json"
+result = _run("--smoke-test", "--smoke-report", str(report_path))
+
+check("the smoke run exits 0", result.returncode == 0, f"{result.returncode}\n{result.stderr[-1500:]}")
+check(
+    "it prints a machine-readable marker",
+    "SMOKE OK" in result.stdout,
+    result.stdout[-800:] + result.stderr[-800:],
+)
+check(
+    "the marker names the current schema version",
+    f"schema={SCHEMA_VERSION}" in result.stdout,
+    result.stdout[-400:],
+)
+check("it reports a nonzero tab count", "tabs=0" not in result.stdout, result.stdout[-200:])
+check("it writes the JSON report the build script reads", report_path.exists(), str(report_path))
+
+payload: dict = {}
+if report_path.exists():
+    try:
+        payload = json.loads(report_path.read_text(encoding="utf-8"))
+    except ValueError as exc:
+        payload = {}
+        check("the report is valid JSON", False, str(exc))
+    else:
+        check("the report is valid JSON", True)
+
+check("the report says the run succeeded", payload.get("ok") is True, str(payload.get("error")))
+check(
+    "the report's schema matches the code",
+    payload.get("schema") == SCHEMA_VERSION,
+    str(payload.get("schema")),
+)
+check(
+    "the report checked the newest tables",
+    set(payload.get("tables_checked") or []) >= {"firings", "inventory_movements", "undo_journal"},
+    str(payload.get("tables_checked")),
+)
+check(
+    "the report checked the expected tabs",
+    set(payload.get("tabs_checked") or []) >= {"Kiln Log", "Variants", "Materials Audit"},
+    str(payload.get("tabs_checked")),
+)
+
+print("== it never touches the live library ==")
+smoke_db = payload.get("database")
+check(
+    "the smoke database is a throwaway file in the temp folder",
+    bool(smoke_db)
+    and Path(smoke_db).resolve() != DEFAULT_DB_PATH.resolve()
+    and str(Path(smoke_db).resolve()).lower().startswith(str(Path(tempfile.gettempdir()).resolve()).lower()),
+    str(smoke_db),
+)
+check(
+    "the smoke database was cleaned up afterwards",
+    bool(smoke_db) and not Path(smoke_db).exists(),
+    str(smoke_db),
+)
+check(
+    "the live database was not modified",
+    _db_mtime() == live_before,
+    f"{_db_mtime()} vs {live_before}",
+)
+
+print("== the report is optional ==")
+plain = _run("--smoke-test")
+check("a run without --smoke-report still succeeds", plain.returncode == 0, plain.stderr[-800:])
+check("it still prints the marker", "SMOKE OK" in plain.stdout, plain.stdout[-400:])
+
+total = len(passed) + len(failures)
+print(f"\n{len(passed)} passed, {len(failures)} failed")
+if failures:
+    print("FAILURES:")
+    for name in failures:
+        print(f"  - {name}")
+sys.exit(1 if failures else 0)

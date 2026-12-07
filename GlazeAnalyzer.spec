@@ -27,7 +27,12 @@ analysis = Analysis(
     pathex=[str(ROOT)],
     binaries=[],
     datas=[],
-    hiddenimports=[],
+    # QtPrintSupport is imported by ui/pdf_export.py; naming it explicitly
+    # keeps PDF export working if that import ever moves behind a lazy path
+    # that PyInstaller's static analysis cannot see. Everything else is found
+    # through normal imports, including the chemistry summary's function-local
+    # imports (modulegraph analyses function bodies).
+    hiddenimports=["PySide6.QtPrintSupport"],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
