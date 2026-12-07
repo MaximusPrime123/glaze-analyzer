@@ -115,20 +115,48 @@ def main() -> int:
             ),
         )
 
-        print("== library refresh covers every view ==")
-        try:
-            window._refresh_library_views(window.current_recipe_id)
-            refreshed = True
-        except Exception as exc:  # noqa: BLE001 - the point is to catch any wiring error
-            refreshed = False
-            detail = repr(exc)
-        check("refresh rebuilds all views without raising", refreshed, locals().get("detail", ""))
-        check(
-            "kiln log shows the one firing",
-            len(window.kiln_log_screen.visible_entries()) == 1
-            if hasattr(window.kiln_log_screen, "visible_entries")
-            else window.kiln_log_screen.rowCount() >= 0,
+        print("== library refresh shows the saved state, not just survives it ==")
+        window.open_recipe_by_id(recipe_id)
+        # Renamed behind the window, the way a save leaves it: the sidebar, its
+        # selection and the recipe log have to show the new name.
+        window.conn.execute(
+            "UPDATE recipes SET name = ? WHERE id = ?", ("Wiring clear (renamed)", recipe_id)
         )
+        window.conn.commit()
+        window._refresh_library_views(recipe_id)
+        refreshed_texts = [
+            window.recipe_list.item(i).text() for i in range(window.recipe_list.count())
+        ]
+        check(
+            "the sidebar shows the saved name",
+            any(text.startswith("Wiring clear (renamed)") for text in refreshed_texts),
+            str(refreshed_texts),
+        )
+        check(
+            "the sidebar drops the name it replaced",
+            not any(
+                text.startswith("Wiring clear") and "(renamed)" not in text
+                for text in refreshed_texts
+            ),
+            str(refreshed_texts),
+        )
+        check(
+            "the refresh keeps the saved recipe selected",
+            window.recipe_list.currentItem() is not None
+            and window.recipe_list.currentItem().data(Qt.ItemDataRole.UserRole) == recipe_id,
+            str(window.recipe_list.currentRow()),
+        )
+        log_names = [
+            window.recipe_log_screen.table.item(row, 0).text()
+            for row in range(window.recipe_log_screen.table.rowCount())
+            if window.recipe_log_screen.table.item(row, 0) is not None
+        ]
+        check(
+            "the recipe log shows the saved name",
+            "Wiring clear (renamed)" in log_names,
+            str(log_names),
+        )
+        check("kiln log shows the one firing", len(window.kiln_log_screen.visible_entries()) == 1)
 
         print("== scale-to-stock reaches the editor ==")
         window._on_batch_weight_suggested(2500.0, "g")
@@ -211,6 +239,15 @@ def main() -> int:
             "the merge re-read the open recipe instead of keeping its copy",
             target_id in row_ids and source_id not in row_ids,
             str(row_ids),
+        )
+        browser_names = [
+            window.materials_browser.table.item(row, 0).text()
+            for row in range(window.materials_browser.table.rowCount())
+        ]
+        check(
+            "the materials screen drops the merged row and keeps the survivor",
+            "Reload source" not in browser_names and "Reload target" in browser_names,
+            str(browser_names),
         )
         labels = [point.label for point in list_undo_points(window.conn)]
         check(

@@ -76,6 +76,7 @@ import ui.main_window as main_window
 import ui.material_merge_dialog as material_merge_dialog
 import ui.receive_stock_dialog as receive_stock_dialog
 import ui.revision_history_dialog as revision_history_dialog
+import ui.tag_manager_dialog as tag_manager_dialog
 import ui.recipe_editor as recipe_editor
 import ui.triaxial_dialog as triaxial_dialog
 
@@ -1234,6 +1235,18 @@ def run() -> bool:
             get_recipe(conn, rid).tags == "matte,cone 6",
             get_recipe(conn, rid).tags,
         )
+        tag_dialog = tag_manager_dialog.TagManagerDialog(conn)
+        tag_dialog.refresh()
+        listed_tags = [
+            tag_dialog.tag_table.item(row, 0).text()
+            for row in range(tag_dialog.tag_table.rowCount())
+        ]
+        check(
+            "the tag manager lists the tags that save added",
+            "matte" in listed_tags and "cone 6" in listed_tags,
+            str(listed_tags),
+        )
+        tag_dialog.close()
 
         library_win.recipe_search.setText("matte")
         listed = [
