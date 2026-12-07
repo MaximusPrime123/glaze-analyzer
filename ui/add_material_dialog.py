@@ -32,6 +32,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QVBoxLayout,
@@ -53,6 +54,7 @@ from PySide6.QtWidgets import (
 from core.models import Material, add_material, update_material
 from ui.error_reporting import report_write_failure
 from core.chemistry import reference_data as ref
+from core.chemistry.compound_oxides import COMPOUNDS, analysis_from_compound, parse_compound
 from ui.material_form_logic import validate_new_material, OxideEntry
 from ui.materials_cache import MaterialsCache
 
@@ -115,6 +117,45 @@ class AddMaterialDialog(QDialog):
         oxide_buttons = QHBoxLayout()
         oxide_buttons.addWidget(add_oxide_btn)
         oxide_buttons.addStretch(1)
+
+        # -- raw material -> oxide helper -----------------------------------
+        # Data sheets often quote a material as bought (CaCO3, dolomite,
+        # borax decahydrate). Converting here keeps the CO2/water in LOI
+        # instead of letting it inflate an oxide, which is the single most
+        # common way a hand-entered analysis goes wrong.
+        self.compound_combo = QComboBox(self)
+        for compound in COMPOUNDS:
+            self.compound_combo.addItem(compound.name, compound.name)
+            index = self.compound_combo.count() - 1
+            self.compound_combo.setItemData(
+                index, f"{compound.formula}\n{compound.summary()}", Qt.ToolTipRole
+            )
+        self.compound_amount_spin = QDoubleSpinBox(self)
+        self.compound_amount_spin.setRange(0.0, 100.0)
+        self.compound_amount_spin.setDecimals(2)
+        self.compound_amount_spin.setValue(100.0)
+        self.compound_amount_spin.setSuffix(" %")
+        self.compound_amount_spin.setToolTip(
+            "How much of this raw material is in the material being entered; "
+            "its oxides and LOI are added proportionally"
+        )
+        add_compound_btn = QPushButton("Add to analysis", self)
+        add_compound_btn.setToolTip("Convert this raw material into oxides and LOI and add them below")
+        add_compound_btn.clicked.connect(self._on_add_compound)
+
+        compound_row = QHBoxLayout()
+        compound_row.addWidget(QLabel("Raw material:", self))
+        compound_row.addWidget(self.compound_combo, 1)
+        compound_row.addWidget(self.compound_amount_spin)
+        compound_row.addWidget(add_compound_btn)
+
+        compound_hint = QLabel(
+            "Adding from a raw material (whiting, dolomite, borax…) converts it to "
+            "its fired oxides and adds the carbonate/hydrate loss to LOI.",
+            self,
+        )
+        compound_hint.setStyleSheet("color: #666; font-style: italic;")
+        compound_hint.setWordWrap(True)
 
         self.loi_enabled = QCheckBox("LOI known:", self)
         self.loi_enabled.setChecked(existing_material.loi is not None if existing_material else True)
@@ -204,6 +245,8 @@ class AddMaterialDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(QLabel("Oxide analysis (weight %)", self))
+        layout.addLayout(compound_row)
+        layout.addWidget(compound_hint)
         layout.addWidget(self.oxide_table)
         layout.addLayout(oxide_buttons)
         layout.addLayout(loi_row)
@@ -224,6 +267,54 @@ class AddMaterialDialog(QDialog):
                 self._add_oxide_row(oxide, weight_pct)
         else:
             self._add_oxide_row()  # start with one empty row for convenience
+        self._update_total_label()
+
+    # -- raw material helper -----------------------------------------------
+
+    def _find_oxide_row(self, oxide: str) -> Optional[int]:
+        """The row already holding `oxide`, if any (case-insensitive)."""
+        for row in range(self.oxide_table.rowCount()):
+            widget = self.oxide_table.cellWidget(row, 0)
+            if widget is not None and widget.currentText().strip().lower() == oxide.lower():
+                return row
+        return None
+
+    def _first_blank_row(self) -> Optional[int]:
+        """An empty oxide row left over from the form's initial state, if any."""
+        for row in range(self.oxide_table.rowCount()):
+            widget = self.oxide_table.cellWidget(row, 0)
+            if widget is not None and not widget.currentText().strip():
+                return row
+        return None
+
+    def _on_add_compound(self) -> None:
+        """Merge the selected raw material's fired analysis into the table."""
+        name = self.compound_combo.currentData() or self.compound_combo.currentText()
+        compound = parse_compound(name)
+        if compound is None:  # the combo is data-driven; unreachable in practice
+            return
+        try:
+            oxides, loi = analysis_from_compound(compound, self.compound_amount_spin.value())
+        except ValueError:
+            return
+
+        for oxide, pct in oxides.items():
+            row = self._find_oxide_row(oxide)
+            if row is None:
+                row = self._first_blank_row()
+            if row is None:
+                self._add_oxide_row(oxide, pct)
+                continue
+            oxide_widget = self.oxide_table.cellWidget(row, 0)
+            weight_widget = self.oxide_table.cellWidget(row, 1)
+            if oxide_widget is not None and not oxide_widget.currentText().strip():
+                oxide_widget.setCurrentText(oxide)
+            if weight_widget is not None:
+                weight_widget.setValue(min(100.0, weight_widget.value() + pct))
+
+        if loi > 0:
+            self.loi_enabled.setChecked(True)
+            self.loi_spin.setValue(min(100.0, self.loi_spin.value() + loi))
         self._update_total_label()
 
     # -- oxide table helpers -----------------------------------------------
