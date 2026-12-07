@@ -1,0 +1,247 @@
+"""
+Validation suite for core/material_import.py -- reading supplier spreadsheets
+and CSVs into materials without silently corrupting an analysis.
+
+Covers: CSV delimiter/quoted-field handling, .xlsx reading (shared strings,
+inline strings, numbers, missing cells, missing sharedStrings part), header
+guessing including "SiO2 %"-style columns, build issues (no name, non-numeric
+oxide, negative oxide), decimal commas, add-vs-update planning, and applying a
+plan to a throwaway database.
+
+Run: python tests/verify_material_import.py
+"""
+
+from __future__ import annotations
+
+import shutil
+import sys
+import tempfile
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from core.database import get_connection
+from core.material_import import (
+    IGNORE,
+    apply_plan,
+    build_materials,
+    describe_changes,
+    guess_mapping,
+    merged_material,
+    plan_import,
+    read_table,
+)
+from core.models import Material, get_material_by_name
+
+PASS: list[str] = []
+FAIL: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = ""):
+    if condition:
+        PASS.append(name)
+    else:
+        FAIL.append(f"{name}" + (f" -- {detail}" if detail else ""))
+
+
+def write_xlsx(path: Path) -> None:
+    shared = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="3" uniqueCount="3">'
+        "<si><t>Material</t></si>"
+        "<si><t>SiO2 %</t></si>"
+        "<si><t>LoI</t></si>"
+        "</sst>"
+    )
+    sheet = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        "<sheetData>"
+        '<row r="1">'
+        '<c r="A1" t="s"><v>0</v></c>'
+        '<c r="B1" t="s"><v>1</v></c>'
+        '<c r="C1" t="s"><v>2</v></c>'
+        "</row>"
+        '<row r="2">'
+        '<c r="A2" t="inlineStr"><is><t>EPK Kaolin</t></is></c>'
+        '<c r="B2"><v>50.5</v></c>'
+        '<c r="C2"><v>13.2</v></c>'
+        "</row>"
+        # B3 has no cell at all: a genuinely blank oxide, not a zero written in.
+        '<row r="3">'
+        '<c r="A3" t="inlineStr"><is><t>Silica</t></is></c>'
+        '<c r="C3"><v>0</v></c>'
+        "</row>"
+        "</sheetData></worksheet>"
+    )
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("xl/sharedStrings.xml", shared)
+        archive.writestr("xl/worksheets/sheet1.xml", sheet)
+
+
+def run() -> bool:
+    tmp = Path(tempfile.mkdtemp(prefix="glaze_import_test_"))
+    try:
+        # -- CSV -------------------------------------------------------------
+        print("== CSV reading ==")
+        csv_path = tmp / "materials.csv"
+        csv_path.write_text(
+            "\n"  # a blank leading row, common in exported sheets
+            "Material,Category,SiO2 %,Al2O3,LOI,Cost per lb\n"
+            'Custer Feldspar,feldspar,68.2,17.5,0.4,1.25\n'
+            '"Frit, special",frit,55,9,1,3.10\n'
+            ",,,,,\n",
+            encoding="utf-8",
+        )
+        table = read_table(csv_path)
+        check("blank leading row is not taken as the header", table.headers[0] == "Material", str(table.headers))
+        check("quoted comma stays inside one cell", table.rows[1][0] == "Frit, special", table.rows[1][0])
+        check("blank trailing row is still read (build_materials skips it)", len(table.rows) == 3)
+
+        semi_path = tmp / "semicolon.csv"
+        semi_path.write_text("Material;SiO2\nCuster;68,2\n", encoding="utf-8")
+        semi_table = read_table(semi_path)
+        check("semicolon-delimited file parses", semi_table.headers == ["Material", "SiO2"], str(semi_table.headers))
+        check("decimal comma survives as one cell", semi_table.rows[0][1] == "68,2")
+
+        # -- XLSX ------------------------------------------------------------
+        print("== XLSX reading ==")
+        xlsx_path = tmp / "materials.xlsx"
+        write_xlsx(xlsx_path)
+        xlsx = read_table(xlsx_path)
+        check("xlsx headers come from shared strings", xlsx.headers == ["Material", "SiO2 %", "LoI"], str(xlsx.headers))
+        check("xlsx inline string cell is read", xlsx.rows[0][0] == "EPK Kaolin", xlsx.rows[0][0])
+        check("xlsx numeric cell is read", xlsx.rows[0][1] == "50.5", xlsx.rows[0][1])
+        check("xlsx rows are padded to header width", all(len(row) == 3 for row in xlsx.rows))
+        check("a missing cell reads as empty, not zero", xlsx.rows[1][1] == "", repr(xlsx.rows[1][1]))
+
+        # -- mapping ---------------------------------------------------------
+        print("== header guessing ==")
+        mapping = guess_mapping(["Material", "Category", "SiO2 %", "Al2O3", "LOI", "Cost per lb"])
+        check("Material maps to name", mapping[0] == "name", str(mapping))
+        check("Category maps to category", mapping[1] == "category")
+        check("\"SiO2 %\" maps to SiO2 (unit suffix tolerated)", mapping[2] == "SiO2", str(mapping))
+        check("\"Al2O3\" maps to Al2O3", mapping[3] == "Al2O3")
+        check("LOI maps to loi", mapping[4] == "loi")
+        check("\"Cost per lb\" maps to cost", mapping[5] == "cost_per_unit", str(mapping))
+        check("an unknown column is ignored", guess_mapping(["Widgets", "Name"])[0] == IGNORE)
+        check("only the first Name column claims the field", list(guess_mapping(["Name", "Material name"]).values()).count("name") == 1)
+        check("ZrSiO4 is not mistaken for SiO2", guess_mapping(["ZrSiO4"])[0] == IGNORE, str(guess_mapping(["ZrSiO4"])))
+
+        # -- build -----------------------------------------------------------
+        print("== building materials ==")
+        good_table = read_table(csv_path)
+        materials, issues = build_materials(good_table, guess_mapping(good_table.headers), "materials.csv")
+        check("two usable materials from two filled rows", len(materials) == 2, str(len(materials)))
+        check("blank row is skipped without an issue", not any(issue.row_number == 4 for issue in issues))
+        first = materials[0]
+        check("name is read", first.name == "Custer Feldspar")
+        check("category is read", first.category == "feldspar")
+        check("oxides are numeric", first.oxide_analysis.get("SiO2") == 68.2, str(first.oxide_analysis))
+        check("LOI is numeric", first.loi == 0.4)
+        check("cost is numeric", first.cost_per_unit == 1.25)
+        check("imported materials are unverified", first.verified is False)
+        check("source notes name the file and row", "materials.csv" in first.source_notes and "row 2" in first.source_notes, first.source_notes)
+
+        check("decimal comma is parsed as a decimal point", read_table(semi_path).rows[0][1] == "68,2")
+        semi_materials, semi_issues = build_materials(semi_table, guess_mapping(semi_table.headers))
+        check("decimal comma becomes 68.2 in the analysis", semi_materials[0].oxide_analysis.get("SiO2") == 68.2, str(semi_materials[0].oxide_analysis))
+
+        bad_path = tmp / "bad.csv"
+        bad_path.write_text(
+            "Material,SiO2,Al2O3\n"
+            ",50,10\n"
+            "Mystery Material,n/a,10\n"
+            "Negative Oxide,50,-3\n",
+            encoding="utf-8",
+        )
+        bad_table = read_table(bad_path)
+        bad_materials, bad_issues = build_materials(bad_table, guess_mapping(bad_table.headers))
+        check("no material is produced from unusable rows", bad_materials == [])
+        check("missing name is reported with its row", any("no material name" in issue.problem for issue in bad_issues))
+        check("non-numeric oxide is reported, not coerced to zero", any("not a number" in issue.problem for issue in bad_issues))
+        check("negative oxide is reported", any("negative" in issue.problem for issue in bad_issues))
+        check("issues name the material when it has one", any(issue.name == "Mystery Material" for issue in bad_issues))
+
+        no_name_mapping = guess_mapping(bad_table.headers)
+        no_name_mapping = {index: (IGNORE if value == "name" else value) for index, value in no_name_mapping.items()}
+        none_materials, none_issues = build_materials(bad_table, no_name_mapping)
+        check("a mapping with no Name column imports nothing and says why",
+              none_materials == [] and "No column is mapped to Name" in none_issues[0].problem)
+
+        # -- planning --------------------------------------------------------
+        print("== planning ==")
+        existing = [Material(id=1, name="custer feldspar", usage_count=9, verified=True, oxide_analysis={"SiO2": 60.0})]
+        incoming = [
+            Material(id=None, name="Custer Feldspar", oxide_analysis={"SiO2": 68.2}),
+            Material(id=None, name="New Material", oxide_analysis={"SiO2": 5.0}),
+        ]
+        add_plan = plan_import(incoming, existing, mode="add")
+        check("add mode creates the new name", [m.name for m in add_plan.to_create] == ["New Material"])
+        check("add mode skips the existing name case-insensitively", add_plan.skipped == ["Custer Feldspar"], str(add_plan.skipped))
+        check("add mode never queues an update", add_plan.to_update == [])
+
+        update_plan = plan_import(incoming, existing, mode="update")
+        check("update mode pairs the existing row with the imported one", len(update_plan.to_update) == 1)
+        check("update mode still creates genuinely new names", [m.name for m in update_plan.to_create] == ["New Material"])
+        check("update mode skips nothing", update_plan.skipped == [])
+
+        try:
+            plan_import(incoming, existing, mode="replace")
+            check("an unknown mode is refused", False)
+        except ValueError:
+            check("an unknown mode is refused", True)
+
+        merged = merged_material(existing[0], incoming[0])
+        check("merged row keeps the existing row's id", merged.id == 1)
+        check("merged row keeps the canonical name", merged.name == "custer feldspar")
+        check("merged row keeps the usage ranking", merged.usage_count == 9)
+        check("merged row keeps the verified flag", merged.verified is True)
+        check("merged row takes the imported analysis", merged.oxide_analysis == {"SiO2": 68.2}, str(merged.oxide_analysis))
+
+        changes = describe_changes(existing[0], incoming[0])
+        check("change summary names the oxide difference", any(line.startswith("SiO2: 60.0 -> 68.2") for line in changes), str(changes))
+
+        union_merged = merged_material(
+            Material(id=2, name="Frit", aliases=["F3134"]),
+            Material(id=None, name="Frit", aliases=["F-3134", "f3134"]),
+        )
+        check("aliases are unioned case-insensitively", sorted(a.lower() for a in union_merged.aliases) == ["f-3134", "f3134"], str(union_merged.aliases))
+
+        # -- applying --------------------------------------------------------
+        print("== applying a plan ==")
+        db_path = tmp / "apply.db"
+        conn = get_connection(db_path)
+        try:
+            created = apply_plan(conn, plan_import(incoming, [], mode="add"))
+            check("apply reports what it created", sorted(created.created) == ["Custer Feldspar", "New Material"])
+            stored = get_material_by_name(conn, "Custer Feldspar")
+            check("created material is in the database", stored is not None)
+            check("created analysis round-trips", stored.oxide_analysis.get("SiO2") == 68.2)
+
+            existing_stored = [stored]
+            refreshed = apply_plan(
+                conn,
+                plan_import([Material(id=None, name="custer feldspar", oxide_analysis={"SiO2": 70.0})], existing_stored, mode="update"),
+            )
+            check("apply reports what it updated", refreshed.updated == ["Custer Feldspar"], str(refreshed.updated))
+            after = get_material_by_name(conn, "Custer Feldspar")
+            check("update replaces the analysis", after.oxide_analysis.get("SiO2") == 70.0, str(after.oxide_analysis))
+            check("update keeps the row count at one", conn.execute("SELECT COUNT(*) AS c FROM materials").fetchone()["c"] == 2)
+        finally:
+            conn.close()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    print()
+    print(f"{len(PASS)} passed, {len(FAIL)} failed")
+    if FAIL:
+        print("\nFAILURES:")
+        for failure in FAIL:
+            print(f"  - {failure}")
+    return len(FAIL) == 0
+
+
+if __name__ == "__main__":
+    sys.exit(0 if run() else 1)

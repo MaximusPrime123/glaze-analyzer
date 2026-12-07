@@ -1,0 +1,274 @@
+"""
+Bulk material import dialog: pick a .csv/.xlsx, confirm the column mapping,
+preview what will change, then write it.
+
+The mapping UI exists because no two supplier sheets agree on headers. Guessing
+gets a normal sheet right (see core.material_import.guess_mapping), but guessing
+wrong about which column is SiO2 would corrupt the analysis silently -- so every
+column is shown with its header text from the file and can be corrected before
+anything is imported.
+
+Nothing is written until Import is pressed, and the summary afterwards names
+how many materials were created, updated and skipped, plus every row that could
+not be read (with its spreadsheet row number). The dialog stays open on that
+summary rather than closing immediately, so the numbers can actually be read.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from typing import Optional
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.material_import import (
+    FIELD_LABELS,
+    IGNORE,
+    OXIDE_SYMBOLS,
+    Table,
+    apply_plan,
+    build_materials,
+    guess_mapping,
+    plan_import,
+    read_table,
+)
+from ui.error_reporting import report_write_failure
+from ui.materials_cache import MaterialsCache
+
+MODE_ADD = "add"
+MODE_UPDATE = "update"
+
+PREVIEW_ROWS = 6
+
+
+class MaterialImportDialog(QDialog):
+    """Import materials from a spreadsheet. `result_summary` holds the outcome."""
+
+    def __init__(self, cache: MaterialsCache, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._cache = cache
+        self._table: Optional[Table] = None
+        self._mapping_combos: dict[int, QComboBox] = {}
+        self.result_summary = ""
+
+        self.setWindowTitle("Import materials from a spreadsheet")
+        self.resize(860, 640)
+
+        intro = QLabel(
+            "Read materials from a .csv or .xlsx file. Check the column mapping "
+            "below before importing -- a misread oxide column changes every "
+            "calculation that uses the material.",
+            self,
+        )
+        intro.setWordWrap(True)
+
+        self.path_edit = QLineEdit(self)
+        self.path_edit.setReadOnly(True)
+        self.path_edit.setPlaceholderText("No file chosen")
+        browse_btn = QPushButton("Choose file…", self)
+        browse_btn.clicked.connect(self._on_browse)
+        path_row = QHBoxLayout()
+        path_row.addWidget(self.path_edit, 1)
+        path_row.addWidget(browse_btn)
+
+        self.preview_table = QTableWidget(0, 0, self)
+        self.preview_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.preview_table.setMaximumHeight(150)
+
+        self.mapping_container = QWidget(self)
+        self.mapping_layout = QGridLayout(self.mapping_container)
+        self.mapping_layout.setContentsMargins(0, 0, 0, 0)
+        self.mapping_layout.setHorizontalSpacing(8)
+        mapping_scroll = QScrollArea(self)
+        mapping_scroll.setWidgetResizable(True)
+        mapping_scroll.setWidget(self.mapping_container)
+        mapping_scroll.setMinimumHeight(160)
+
+        self.mode_combo = QComboBox(self)
+        self.mode_combo.addItem("Add new materials (skip names that already exist)", MODE_ADD)
+        self.mode_combo.addItem("Update existing materials by name", MODE_UPDATE)
+
+        self.summary_label = QLabel(self)
+        self.summary_label.setWordWrap(True)
+        self.summary_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.summary_label.setStyleSheet("color: #333;")
+        self.summary_label.setVisible(False)
+
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel, self)
+        self.import_btn = self.buttons.addButton("Import", QDialogButtonBox.ButtonRole.AcceptRole)
+        self.import_btn.setEnabled(False)
+        self.import_btn.clicked.connect(self._on_import)
+        self.buttons.rejected.connect(self.reject)
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(intro)
+        layout.addLayout(path_row)
+        layout.addWidget(QLabel("First rows of the file", self))
+        layout.addWidget(self.preview_table)
+        layout.addWidget(QLabel("Column mapping", self))
+        layout.addWidget(mapping_scroll, 1)
+        layout.addWidget(QLabel("When a name already exists in the library:", self))
+        layout.addWidget(self.mode_combo)
+        layout.addWidget(self.summary_label)
+        layout.addWidget(self.buttons)
+
+    # -- loading -----------------------------------------------------------
+
+    def _on_browse(self) -> None:
+        chosen, _filter = QFileDialog.getOpenFileName(
+            self,
+            "Choose a materials file",
+            str(Path.home()),
+            "Spreadsheets and CSV (*.csv *.xlsx *.txt);;All files (*)",
+        )
+        if chosen:
+            self.load_file(Path(chosen))
+
+    def load_file(self, path: Path) -> None:
+        """Read `path` and rebuild the preview and mapping widgets."""
+        try:
+            table = read_table(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Couldn't read that file", str(exc))
+            return
+        self._table = table
+        self.path_edit.setText(str(path))
+        self._fill_preview(table)
+        self._rebuild_mapping(table, guess_mapping(table.headers))
+        self.import_btn.setEnabled(True)
+        self.summary_label.setVisible(False)
+        self.result_summary = ""
+
+    def _fill_preview(self, table: Table) -> None:
+        self.preview_table.clear()
+        self.preview_table.setColumnCount(len(table.headers))
+        self.preview_table.setHorizontalHeaderLabels(
+            [header or f"Column {index + 1}" for index, header in enumerate(table.headers)]
+        )
+        shown = table.rows[:PREVIEW_ROWS]
+        self.preview_table.setRowCount(len(shown))
+        for row_index, row in enumerate(shown):
+            for column_index, value in enumerate(row):
+                self.preview_table.setItem(row_index, column_index, QTableWidgetItem(value))
+        self.preview_table.resizeColumnsToContents()
+
+    def _choices(self) -> list[tuple[str, str]]:
+        choices = [(IGNORE, "(ignore this column)")]
+        choices += [(key, label) for key, label in FIELD_LABELS.items()]
+        choices += [(symbol, symbol) for symbol in OXIDE_SYMBOLS]
+        return choices
+
+    def _rebuild_mapping(self, table: Table, mapping: dict[int, str]) -> None:
+        while self.mapping_layout.count():
+            item = self.mapping_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self._mapping_combos = {}
+        choices = self._choices()
+        for index, header in enumerate(table.headers):
+            header_label = QLabel(header or f"Column {index + 1}", self.mapping_container)
+            header_label.setStyleSheet("color: #555;")
+            combo = QComboBox(self.mapping_container)
+            for value, label in choices:
+                combo.addItem(label, value)
+            wanted = mapping.get(index, IGNORE)
+            position = combo.findData(wanted)
+            combo.setCurrentIndex(position if position >= 0 else 0)
+            self.mapping_layout.addWidget(header_label, index, 0)
+            self.mapping_layout.addWidget(combo, index, 1)
+            self._mapping_combos[index] = combo
+        self.mapping_layout.setRowStretch(len(table.headers), 1)
+
+    # -- importing ---------------------------------------------------------
+
+    def current_mapping(self) -> dict[int, str]:
+        return {index: combo.currentData() for index, combo in self._mapping_combos.items()}
+
+    def _on_import(self) -> None:
+        if self._table is None:
+            return
+        mapping = self.current_mapping()
+        materials, issues = build_materials(self._table, mapping, self._table.source_name)
+        mode = self.mode_combo.currentData()
+
+        if not materials:
+            lines = ["Nothing could be read from this file."]
+            lines += [f"Row {issue.row_number}: {issue.problem}" for issue in issues[:12]]
+            self._show_summary("\n".join(lines), error=True)
+            return
+
+        plan = plan_import(materials, self._cache.materials, mode=mode)
+        plan.issues = issues
+        would_change = len(plan.to_create) + len(plan.to_update)
+        if would_change == 0:
+            self._show_summary(
+                f"Nothing to do: all {len(plan.skipped)} name(s) already exist and the mode is "
+                "\"add new\". Choose \"Update existing\" to refresh their analyses.",
+                error=True,
+            )
+            return
+
+        if mode == MODE_UPDATE:
+            confirm = QMessageBox.question(
+                self,
+                "Update existing materials?",
+                f"This will replace the analysis of {len(plan.to_update)} existing material(s) "
+                "with data from the file. Names, usage ranking and verified flags are kept.\n\n"
+                "Continue?",
+            )
+            if confirm != QMessageBox.StandardButton.Yes:
+                return
+
+        try:
+            result = apply_plan(self._cache.conn, plan)
+        except (ValueError, sqlite3.Error) as exc:
+            report_write_failure(
+                self,
+                "Couldn't import the materials",
+                exc,
+                summary="Materials imported before the failure were saved; the rest were not.",
+            )
+            return
+
+        self._cache.refresh()
+        lines = [
+            f"Created {len(result.created)} material(s), updated {len(result.updated)}, "
+            f"skipped {len(result.skipped)} that already existed."
+        ]
+        if result.created:
+            lines.append("Created: " + ", ".join(result.created[:20]) + ("…" if len(result.created) > 20 else ""))
+        if result.updated:
+            lines.append("Updated: " + ", ".join(result.updated[:20]) + ("…" if len(result.updated) > 20 else ""))
+        if issues:
+            lines.append(f"\n{len(issues)} row(s) could not be read and were left out:")
+            lines += [f"  Row {issue.row_number}: {issue.name or '(no name)'} -- {issue.problem}" for issue in issues[:12]]
+            if len(issues) > 12:
+                lines.append(f"  … and {len(issues) - 12} more")
+        self._show_summary("\n".join(lines))
+        self.result_summary = lines[0]
+        self.import_btn.setEnabled(False)
+        self.mode_combo.setEnabled(False)
+
+    def _show_summary(self, text: str, error: bool = False) -> None:
+        self.summary_label.setText(text)
+        self.summary_label.setStyleSheet("color: #c62828;" if error else "color: #333;")
+        self.summary_label.setVisible(True)
