@@ -35,9 +35,12 @@ batch-weight input is disabled.
 
 from __future__ import annotations
 
+from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -73,10 +76,30 @@ from ui.recipe_editor_logic import (
     rows_to_db_items,
     row_weight_grams,
 )
+from ui.editor_history import (
+    EditorHistory,
+    clear_draft,
+    draft_payload,
+    write_draft,
+)
+
+
+# How long after the last edit a snapshot becomes one undo step. Long enough
+# that typing a word or nudging a spin box lands as one step, short enough that
+# pausing to think and then pressing Ctrl+Z does what the user expects.
+HISTORY_DEBOUNCE_MS = 600
+
+# Drafts are written less often than undo steps: the point is to survive a
+# crash or a power cut, not to be a keystroke log.
+DRAFT_DEBOUNCE_MS = 2000
 
 
 class RecipeEditor(QWidget):
     recipeChanged = Signal()  # rows/amounts/unit changed -- parent should recompute chemistry
+    # Availability of the editor's own undo/redo, for the main window's menu
+    # actions (the shortcuts live on the widget itself, see __init__).
+    undoAvailable = Signal(bool)
+    redoAvailable = Signal(bool)
 
     COL_MATERIAL = 0
     COL_AMOUNT = 1
@@ -91,12 +114,37 @@ class RecipeEditor(QWidget):
         # cleared, which reads as "nothing to lose yet".
         self._clean_snapshot: Optional[tuple] = None
 
+        # Undo/redo over whole-editor snapshots. The timer coalesces a burst of
+        # edits into one step (see ui.editor_history); `_rebuilding` suppresses
+        # both history and recipeChanged while a snapshot is being applied, so
+        # undo does not record itself as a new edit or recompute chemistry once
+        # per restored row.
+        self._history = EditorHistory()
+        self._rebuilding = False
+        self._history_timer = QTimer(self)
+        self._history_timer.setSingleShot(True)
+        self._history_timer.setInterval(HISTORY_DEBOUNCE_MS)
+        self._history_timer.timeout.connect(self.flush_history)
+
+        # Crash-safe draft of unsaved edits. Off unless a path provider is set
+        # (main_window installs one pointing at the app's data folder), so a
+        # bare editor in a test never writes files.
+        self._draft_timer = QTimer(self)
+        self._draft_timer.setSingleShot(True)
+        self._draft_timer.setInterval(DRAFT_DEBOUNCE_MS)
+        self._draft_timer.timeout.connect(self.flush_draft)
+        self._draft_path_provider = None
+        self._draft_recipe_id: Optional[int] = None
+        self._last_undo_available = False
+        self._last_redo_available = False
+
         self.name_edit = QLineEdit(self)
         self.name_edit.setPlaceholderText("e.g. \"Cone 6 Clear\"")
-        self.name_edit.textChanged.connect(lambda _text: self.recipeChanged.emit())
+        self.name_edit.textChanged.connect(self._on_header_changed)
 
         self.target_cone_edit = QLineEdit(self)
         self.target_cone_edit.setPlaceholderText("e.g. \"cone 6\" (free text)")
+        self.target_cone_edit.textChanged.connect(lambda _text: self._note_edit())
 
         self.unit_combo = QComboBox(self)
         self.unit_combo.addItem("Percent", PERCENT)
@@ -107,11 +155,11 @@ class RecipeEditor(QWidget):
         self.batch_weight_spin.setRange(0.0, 1_000_000.0)
         self.batch_weight_spin.setDecimals(1)
         self.batch_weight_spin.setValue(1000.0)
-        self.batch_weight_spin.valueChanged.connect(self._update_weight_columns)
+        self.batch_weight_spin.valueChanged.connect(self._on_batch_weight_changed)
         self.batch_weight_unit_combo = QComboBox(self)
         for unit_key in ("g", "kg", "lb", "oz"):
             self.batch_weight_unit_combo.addItem(unit_key, unit_key)
-        self.batch_weight_unit_combo.currentIndexChanged.connect(self._update_weight_columns)
+        self.batch_weight_unit_combo.currentIndexChanged.connect(self._on_batch_weight_changed)
         sg_calculator_btn = QPushButton("SG Calculator…", self)
         sg_calculator_btn.clicked.connect(self._on_open_sg_calculator)
         batch_weight_row = QHBoxLayout()
@@ -122,10 +170,12 @@ class RecipeEditor(QWidget):
         self.tags_edit = QLineEdit(self)
         self.tags_edit.setPlaceholderText("e.g. matte, food safe, customer name (comma-separated)")
         self.tags_edit.textChanged.connect(lambda _text: self.recipeChanged.emit())
+        self.tags_edit.textChanged.connect(lambda _text: self._note_edit())
 
         self.notes_edit = QTextEdit(self)
         self.notes_edit.setFixedHeight(50)
         self.notes_edit.setPlaceholderText("Notes")
+        self.notes_edit.textChanged.connect(self._note_edit)
 
         # Tightened from Qt's defaults -- the recipe name/cone/unit/notes
         # form was eating enough vertical space on its own that a recipe
@@ -197,6 +247,26 @@ class RecipeEditor(QWidget):
         self._update_total_labels()
         self._on_unit_changed()  # sets initial batch-weight enabled state + weight column
 
+        # Editor-scoped, so Ctrl+Z does not depend on the main window's focus or
+        # on the window having a menu. These deliberately supersede a focused
+        # QLineEdit's native undo: one history has to cover the header fields
+        # AND both tables, otherwise undoing after deleting a row would walk
+        # back through old keystrokes in whichever text field was last focused
+        # instead of restoring the row.
+        undo_shortcut = QShortcut(QKeySequence.StandardKey.Undo, self)
+        undo_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        undo_shortcut.activated.connect(self.undo)
+        redo_shortcut = QShortcut(QKeySequence.StandardKey.Redo, self)
+        redo_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        redo_shortcut.activated.connect(self.redo)
+        # StandardKey.Redo is Ctrl+Y on Windows; Ctrl+Shift+Z is the other
+        # binding people arrive with from other editors.
+        redo_alt = QShortcut(QKeySequence("Ctrl+Shift+Z"), self)
+        redo_alt.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        redo_alt.activated.connect(self.redo)
+
+        self._reset_history()
+
     def _build_table(self) -> QTableWidget:
         table = QTableWidget(0, 4, self)
         table.setHorizontalHeaderLabels(["Material", "Amount", "Weight (g)", ""])
@@ -230,7 +300,18 @@ class RecipeEditor(QWidget):
         self.batch_weight_unit_combo.setEnabled(is_percent)
         self._update_total_labels()
         self._update_weight_columns()
-        self.recipeChanged.emit()
+        self._note_edit()
+        if not self._rebuilding:
+            self.recipeChanged.emit()
+
+    def _on_batch_weight_changed(self) -> None:
+        self._update_weight_columns()
+        self._note_edit()
+
+    def _on_header_changed(self, _text: str = "") -> None:
+        self._note_edit()
+        if not self._rebuilding:
+            self.recipeChanged.emit()
 
     # -- batch weight -----------------------------------------------------------
 
@@ -340,7 +421,202 @@ class RecipeEditor(QWidget):
     def _on_row_changed(self) -> None:
         self._update_total_labels()
         self._update_weight_columns()
+        self._note_edit()
+        if not self._rebuilding:
+            self.recipeChanged.emit()
+
+    # -- undo/redo + drafts -----------------------------------------------------
+
+    def _note_edit(self) -> None:
+        """An edit happened: schedule the undo snapshot and the draft write.
+
+        Suppressed while a snapshot is being applied, so undoing does not
+        record itself as a new edit (which would make redo unreachable).
+        """
+        if self._rebuilding:
+            return
+        self._history_timer.start()
+        if self._draft_path_provider is not None:
+            self._draft_timer.start()
+
+    def current_state_dict(self) -> dict:
+        """A complete, JSON-safe description of the editor's current state.
+
+        Typed-but-unresolved material text is included deliberately: undoing
+        after half-typing a material name should put the text back, not just
+        the resolved rows.
+        """
+        return {
+            "name": self.name_edit.text(),
+            "target_cone": self.target_cone_edit.text(),
+            "tags": self.tags_edit.text(),
+            "notes": self.notes_edit.toPlainText(),
+            "amount_unit": self.amount_unit,
+            "batch_weight": round(float(self.batch_weight_spin.value()), 6),
+            "batch_weight_unit": self.batch_weight_unit_combo.currentData() or "g",
+            "rows": [
+                {
+                    "material_id": row.material_id,
+                    "material_name": row.material_name,
+                    "amount": round(float(row.amount), 6),
+                    "is_addition": bool(row.is_addition),
+                }
+                for row in self.row_states()
+            ],
+        }
+
+    def flush_history(self) -> None:
+        """Commit any debounced edits as one undo step, immediately.
+
+        Public so the main window (and the tests) can force a snapshot before
+        an action that expects the history to be current, without waiting out
+        the debounce.
+        """
+        self._history_timer.stop()
+        if self._history.push(self.current_state_dict()):
+            self._emit_history_availability()
+
+    def history_depth(self) -> int:
+        return self._history.depth
+
+    def can_undo(self) -> bool:
+        return self._history.can_undo
+
+    def can_redo(self) -> bool:
+        return self._history.can_redo
+
+    def undo(self) -> bool:
+        self.flush_history()
+        state = self._history.undo()
+        if state is None:
+            return False
+        self._apply_state(state)
+        self._emit_history_availability()
+        return True
+
+    def redo(self) -> bool:
+        # Flushing first is deliberate: if there are pending edits, redo has
+        # nothing to go forward to any more, and push() discards that branch.
+        self.flush_history()
+        state = self._history.redo()
+        if state is None:
+            return False
+        self._apply_state(state)
+        self._emit_history_availability()
+        return True
+
+    def restore_state(self, state: dict) -> None:
+        """Apply a saved snapshot (draft recovery) and make it the newest state."""
+        self._apply_state(state)
+        self._history.push(self.current_state_dict())
+        self._emit_history_availability()
+
+    def _apply_state(self, state: dict) -> None:
+        self._rebuilding = True
+        try:
+            unit = state.get("amount_unit", PERCENT)
+            self.unit_combo.setCurrentIndex(0 if unit == PERCENT else 1)
+            self.name_edit.setText(str(state.get("name", "")))
+            self.target_cone_edit.setText(str(state.get("target_cone", "")))
+            self.tags_edit.setText(str(state.get("tags", "")))
+            self.notes_edit.setPlainText(str(state.get("notes", "")))
+            self.batch_weight_spin.setValue(float(state.get("batch_weight", 1000.0) or 0.0))
+            unit_index = self.batch_weight_unit_combo.findData(
+                state.get("batch_weight_unit", "g") or "g"
+            )
+            if unit_index >= 0:
+                self.batch_weight_unit_combo.setCurrentIndex(unit_index)
+
+            self.base_table.setRowCount(0)
+            self.addition_table.setRowCount(0)
+            materials_by_id = self._cache.as_dict()
+            for row in state.get("rows", []):
+                target_table = self.addition_table if row.get("is_addition") else self.base_table
+                material = materials_by_id.get(row.get("material_id"))
+                self.add_row(target_table, material=material, amount=float(row.get("amount", 0.0) or 0.0))
+                if material is None and row.get("material_name"):
+                    field = target_table.cellWidget(target_table.rowCount() - 1, self.COL_MATERIAL)
+                    if field is not None:
+                        field.line_edit.setText(str(row["material_name"]))
+                        field.refresh_status()
+            self._update_total_labels()
+            self._update_weight_columns()
+        finally:
+            self._rebuilding = False
+        # Restored state is the new current state; pushing it is a no-op when
+        # it is the same state undo moved away from, which keeps redo intact.
+        self.flush_history()
+        self._note_edit()
         self.recipeChanged.emit()
+
+    def _reset_history(self) -> None:
+        """Restart undo from the current state (a load, a clear, startup)."""
+        self._history_timer.stop()
+        self._history.reset(self.current_state_dict())
+        self._emit_history_availability()
+
+    def _emit_history_availability(self) -> None:
+        undo_available = self._history.can_undo
+        redo_available = self._history.can_redo
+        if undo_available != self._last_undo_available:
+            self._last_undo_available = undo_available
+            self.undoAvailable.emit(undo_available)
+        if redo_available != self._last_redo_available:
+            self._last_redo_available = redo_available
+            self.redoAvailable.emit(redo_available)
+
+    # -- crash-safe drafts ------------------------------------------------------
+
+    def set_draft_path_provider(self, provider) -> None:
+        """Where to write recovery drafts: a zero-argument callable returning a
+        Path (or None to disable). Off by default so tests never write files."""
+        self._draft_path_provider = provider
+
+    def _draft_path(self) -> Optional[Path]:
+        if self._draft_path_provider is None:
+            return None
+        try:
+            value = self._draft_path_provider()
+        except Exception:  # a bad provider must not break editing
+            return None
+        return Path(value) if value else None
+
+    def set_draft_interval_ms(self, interval_ms: int) -> None:
+        """Change how long the editor waits before writing its crash-safe draft.
+
+        Owned by the Preferences dialog. A bare editor keeps the built-in
+        default, so a test that never touches settings still behaves the same.
+        """
+        self._draft_timer.setInterval(max(250, int(interval_ms)))
+
+    def flush_draft(self) -> None:
+        """Write the recovery draft now, if drafts are enabled."""
+        self._draft_timer.stop()
+        path = self._draft_path()
+        if path is None:
+            return
+        try:
+            write_draft(
+                path,
+                draft_payload(
+                    self.current_state_dict(),
+                    self._draft_recipe_id,
+                    datetime.now().isoformat(timespec="seconds"),
+                ),
+            )
+        except OSError:
+            # Best effort by design: a failed draft must never interrupt the
+            # edit the user is in the middle of.
+            pass
+
+    def _clear_draft_file(self) -> None:
+        path = self._draft_path()
+        if path is not None:
+            clear_draft(path)
+
+    @property
+    def draft_recipe_id(self) -> Optional[int]:
+        return self._draft_recipe_id
 
     # -- state in/out -----------------------------------------------------------
 
@@ -385,6 +661,7 @@ class RecipeEditor(QWidget):
             )
 
     def clear(self) -> None:
+        self._draft_recipe_id = None
         self.base_table.setRowCount(0)
         self.addition_table.setRowCount(0)
         self.name_edit.clear()
@@ -396,8 +673,10 @@ class RecipeEditor(QWidget):
         self.batch_weight_unit_combo.setCurrentIndex(self.batch_weight_unit_combo.findData("g"))
         self.add_row(self.base_table)
         self.mark_clean()
+        self._reset_history()
 
     def load_recipe(self, recipe: Recipe) -> None:
+        self._draft_recipe_id = recipe.id
         self.base_table.setRowCount(0)
         self.addition_table.setRowCount(0)
         self.name_edit.setText(recipe.name)
@@ -442,6 +721,9 @@ class RecipeEditor(QWidget):
                 target_table = self.addition_table if item.is_addition else self.base_table
                 self.add_row(target_table, material=material, amount=item.amount)
         self.mark_clean()
+        # Loading is not an undoable action: history restarts from the loaded
+        # recipe so Ctrl+Z can never pull another recipe's rows in.
+        self._reset_history()
 
     def to_recipe(self, existing_id: Optional[int]) -> Recipe:
         """Build a Recipe object from current editor state. Caller is
@@ -489,8 +771,16 @@ class RecipeEditor(QWidget):
         )
 
     def mark_clean(self) -> None:
-        """Record the current state as saved (or as loaded)."""
+        """Record the current state as saved (or as loaded).
+
+        The undo history is deliberately NOT reset here: after saving, Ctrl+Z
+        should still be able to walk back through the edits that led to the
+        saved state. The recovery draft, however, is no longer needed, so it is
+        deleted (drafts exist only for work that has not reached the database).
+        """
         self._clean_snapshot = self._state_snapshot()
+        self._draft_timer.stop()
+        self._clear_draft_file()
 
     def is_modified(self) -> bool:
         """True when the editor holds changes a save would write.
