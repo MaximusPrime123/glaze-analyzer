@@ -29,6 +29,12 @@ def _default_data_dir() -> Path:
 
 DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 
+# Bumped whenever a migration step is added. Stored in SQLite's own
+# `PRAGMA user_version`, so an existing database knows which numbered steps it
+# has already had instead of every step being re-derived from the shape of the
+# tables. Steps must stay ordered and additive; see _MIGRATIONS below.
+SCHEMA_VERSION = 3
+
 SCHEMA = """
 PRAGMA foreign_keys = ON;
 
@@ -75,6 +81,12 @@ CREATE TABLE IF NOT EXISTS recipes (
     batch_weight        REAL NOT NULL DEFAULT 1000.0,  -- batch size the recipe is mixed at, in batch_weight_unit
     batch_weight_unit   TEXT NOT NULL DEFAULT 'g',
     tags                TEXT NOT NULL DEFAULT '',      -- comma-separated, lower-case, e.g. "matte,food safe"
+    parent_recipe_id    INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
+        -- the recipe this one was derived from (a line/triaxial blend step,
+        -- a duplicate-then-edit); NULL for a root recipe. Read-only through
+        -- save_recipe: set with models.set_recipe_parent.
+    hero_photo          TEXT NOT NULL DEFAULT '',        -- relative path of the best result photo, shown in lists
+    mixed_on            TEXT NOT NULL DEFAULT '',        -- date this recipe was last mixed, for the bucket label
     date_created        TEXT NOT NULL DEFAULT (datetime('now')),
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
@@ -131,6 +143,12 @@ CREATE TABLE IF NOT EXISTS firing_tests (
     application         TEXT NOT NULL DEFAULT '',           -- e.g. "Dip", "Pour", "Spray" -- free text
     coats               INTEGER,                            -- NULL = not recorded
     specific_gravity    REAL,                               -- applied slip's SG, NULL = not recorded
+    recipe_revision_id  INTEGER REFERENCES recipe_revisions(id) ON DELETE SET NULL,
+        -- which saved formulation was actually fired (NULL = not recorded);
+        -- lets a result be read against the change that produced it
+    shrinkage_percent   REAL,                               -- test-tile linear shrinkage, NULL = not measured
+    water_absorption_percent REAL,                          -- test-tile absorption, NULL = not measured
+    schedule_json       TEXT NOT NULL DEFAULT '[]',          -- JSON list of {"rate_c_per_hour", "target_c", "hold_min"}
     defects             TEXT NOT NULL DEFAULT '[]',           -- JSON list of strings, e.g. ["Crazing", "Pinholing"]
     notes               TEXT DEFAULT '',
     photo_paths         TEXT NOT NULL DEFAULT '[]',            -- JSON list of paths, relative to the database's own directory
@@ -207,6 +225,62 @@ CREATE TABLE IF NOT EXISTS clay_bodies (
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- ---------------------------------------------------------------------
+-- Firings: one kiln LOAD, which can hold many firing tests.
+-- A potter fires one kiln with several glazes in it; before this, every
+-- firing_tests row carried its own copy of the date/cone/atmosphere/
+-- schedule, so one load looked like eight unrelated firings. Tests made
+-- before this table existed keep firing_id NULL and still read fine as
+-- standalone firings (deliberately not guessed into groups -- two loads on
+-- the same day at the same cone are normal).
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS firings (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    date_fired          TEXT NOT NULL DEFAULT '',
+    cone_fired          TEXT NOT NULL DEFAULT '',
+    atmosphere          TEXT NOT NULL DEFAULT '',
+    kiln                TEXT NOT NULL DEFAULT '',
+    notes               TEXT NOT NULL DEFAULT '',
+    schedule_json       TEXT NOT NULL DEFAULT '[]',
+    created_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_firings_date ON firings(date_fired DESC);
+
+-- ---------------------------------------------------------------------
+-- Inventory movements: an append-only explanation of the balance in
+-- `inventory`. `inventory.quantity` stays the current balance (cheap to
+-- read, and what the rest of the app already uses); this table is the
+-- audit trail that answers "why is this number what it is" and lets a
+-- batch deduction name itself instead of silently changing a total.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS inventory_movements (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    material_id         INTEGER NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+    delta               REAL NOT NULL,
+    unit                TEXT NOT NULL DEFAULT 'lb',
+    reason              TEXT NOT NULL DEFAULT 'adjustment',  -- opening/purchase/mixed/adjustment/correction
+    note                TEXT NOT NULL DEFAULT '',
+    created_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_inventory_movements_material
+    ON inventory_movements(material_id, id DESC);
+
+-- ---------------------------------------------------------------------
+-- Undo journal: a full copy of the user's tables taken just before a
+-- bulk/destructive operation (material merge, spreadsheet import, bulk
+-- tag change). These are single-shot and otherwise irreversible; the
+-- journal makes them undoable without touching the append-only revision
+-- history. Old points are pruned; the payload is JSON, one entry per table.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS undo_journal (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+    label               TEXT NOT NULL,
+    payload             TEXT NOT NULL
+);
 """
 
 
@@ -255,7 +329,64 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "application": "application TEXT NOT NULL DEFAULT ''",
         "coats": "coats INTEGER",
         "specific_gravity": "specific_gravity REAL",
+        "recipe_revision_id": "recipe_revision_id INTEGER REFERENCES recipe_revisions(id) ON DELETE SET NULL",
+        "shrinkage_percent": "shrinkage_percent REAL",
+        "water_absorption_percent": "water_absorption_percent REAL",
+        "schedule_json": "schedule_json TEXT NOT NULL DEFAULT '[]'",
+        "firing_id": "firing_id INTEGER REFERENCES firings(id) ON DELETE SET NULL",
     })
+    # Recipe lineage, a chosen result photo, and the date a batch was mixed.
+    # These are written through dedicated helpers (models.set_recipe_parent,
+    # set_recipe_hero_photo, set_recipe_mixed_on) rather than save_recipe, so
+    # an ordinary save can never clear them.
+    _add_missing_columns(conn, "recipes", {
+        "parent_recipe_id": "parent_recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL",
+        "hero_photo": "hero_photo TEXT NOT NULL DEFAULT ''",
+        "mixed_on": "mixed_on TEXT NOT NULL DEFAULT ''",
+    })
+    _backfill_inventory_ledger(conn)
+    _record_schema_version(conn)
+
+
+def _backfill_inventory_ledger(conn: sqlite3.Connection) -> None:
+    """Give every pre-ledger stock balance an opening movement, once.
+
+    Runs only while the database still reports an older version, so the
+    opening entries cannot be duplicated by later connections. Without this
+    the ledger would claim a material has no history while `inventory` shows
+    40 lb of it -- the first adjustment would then look like it came from
+    nowhere.
+    """
+    current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    if current >= 3:
+        return
+    rows = conn.execute(
+        "SELECT material_id, quantity, unit FROM inventory WHERE quantity != 0"
+    ).fetchall()
+    for row in rows:
+        conn.execute(
+            """
+            INSERT INTO inventory_movements (material_id, delta, unit, reason, note)
+            VALUES (?, ?, ?, 'opening', 'Balance carried over when stock history was added.')
+            """,
+            (row["material_id"], row["quantity"], row["unit"]),
+        )
+    if rows:
+        conn.commit()
+
+
+def _record_schema_version(conn: sqlite3.Connection) -> None:
+    """Stamp the current version once the additive steps above have run.
+
+    Every migration here is `IF NOT EXISTS`/column-presence checked, so
+    re-stamping is harmless; the version exists so future steps that cannot be
+    expressed additively (a table rebuild, a data backfill) have a reliable
+    "has this already happened?" answer.
+    """
+    current = conn.execute("PRAGMA user_version").fetchone()[0]
+    if current != SCHEMA_VERSION:
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        conn.commit()
 
 
 def get_connection(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
@@ -268,6 +399,11 @@ def get_connection(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     _migrate_schema(conn)
     return conn
+
+
+def schema_version(conn: sqlite3.Connection) -> int:
+    """The version stamped on `conn`'s database (0 = pre-versioning)."""
+    return int(conn.execute("PRAGMA user_version").fetchone()[0])
 
 
 def init_db(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:

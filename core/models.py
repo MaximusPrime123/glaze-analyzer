@@ -11,7 +11,12 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from core.revisions import header_from_snapshot, snapshot_from_recipe
+from core.revisions import (
+    formulation_of,
+    has_frozen_chemistry,
+    header_from_snapshot,
+    snapshot_from_recipe,
+)
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -134,6 +139,13 @@ class Recipe:
     batch_weight: float = 1000.0
     batch_weight_unit: str = "g"
     tags: str = ""  # comma-separated free text, normalized by normalize_tags()
+    # Read-only on this dataclass: these three are written through their own
+    # helpers (set_recipe_parent / set_recipe_hero_photo / set_recipe_mixed_on)
+    # so that an ordinary save -- whose Recipe was built without them -- can
+    # never silently clear them.
+    parent_recipe_id: Optional[int] = None
+    hero_photo: str = ""
+    mixed_on: str = ""
 
     @staticmethod
     def from_row(row: sqlite3.Row) -> "Recipe":
@@ -147,6 +159,9 @@ class Recipe:
             batch_weight=row["batch_weight"],
             batch_weight_unit=row["batch_weight_unit"],
             tags=row["tags"],
+            parent_recipe_id=row["parent_recipe_id"],
+            hero_photo=row["hero_photo"],
+            mixed_on=row["mixed_on"],
         )
 
     def total_amount(self) -> float:
@@ -175,6 +190,16 @@ class FiringTest:
     application: str = ""  # e.g. "Dip", "Pour", "Spray" -- free text
     coats: Optional[int] = None
     specific_gravity: Optional[float] = None
+    # Which saved formulation was fired. The defect on a tile is only
+    # interpretable next to the change that produced it, and the recipe may
+    # have been edited since -- so the revision is stored, not assumed.
+    recipe_revision_id: Optional[int] = None
+    # Test-tile measurements. NULL means "not measured", never 0 -- a tile
+    # that cracked and could not be measured is not a zero-shrinkage tile.
+    shrinkage_percent: Optional[float] = None  # linear shrinkage, %
+    water_absorption_percent: Optional[float] = None
+    # The kiln schedule actually run: [{"rate_c_per_hour", "target_c", "hold_min"}, ...]
+    schedule: list[dict] = field(default_factory=list)
 
     @staticmethod
     def from_row(row: sqlite3.Row) -> "FiringTest":
@@ -193,6 +218,10 @@ class FiringTest:
             application=row["application"],
             coats=row["coats"],
             specific_gravity=row["specific_gravity"],
+            recipe_revision_id=row["recipe_revision_id"],
+            shrinkage_percent=row["shrinkage_percent"],
+            water_absorption_percent=row["water_absorption_percent"],
+            schedule=json.loads(row["schedule_json"]),
         )
 
 
@@ -204,6 +233,16 @@ class RecipeLogEntry:
     recipe: Recipe
     material_names: list[str]
     firing_tests: list[FiringTest]
+
+
+@dataclass
+class KilnLogEntry:
+    """One firing test plus the recipe it belongs to, for the kiln log
+    (every firing across every recipe, by date)."""
+    firing_test: FiringTest
+    recipe_id: int
+    recipe_name: str
+    recipe_cone: Optional[str] = None
 
 
 @dataclass
@@ -624,6 +663,8 @@ def duplicate_recipe(
 def set_inventory_quantities(
     conn: sqlite3.Connection,
     updates: list[tuple[int, float, str]],
+    reason: str = "adjustment",
+    note: str = "",
 ) -> None:
     """Set several inventory rows' (quantity, unit) in ONE transaction.
 
@@ -631,13 +672,33 @@ def set_inventory_quantities(
     partway through must not leave some materials deducted and not others.
     Only rows that already exist are updated -- this never creates an
     inventory record for a material that wasn't tracked.
+
+    Each changed quantity also writes an `inventory_movements` row carrying
+    the delta, so the audit trail explains the new balance instead of only
+    recording it. `reason` names the operation ("mixed" for a batch
+    deduction, the default for a hand-entered correction).
     """
     with _transaction(conn):
         for material_id, quantity, unit in updates:
+            row = conn.execute(
+                "SELECT quantity, unit FROM inventory WHERE material_id = ?",
+                (material_id,),
+            ).fetchone()
+            if row is None:
+                continue
+            delta = quantity - row["quantity"]
             conn.execute(
                 "UPDATE inventory SET quantity = ?, unit = ?, updated_at = ? WHERE material_id = ?",
                 (quantity, unit, _utc_now_iso(), material_id),
             )
+            if delta:
+                conn.execute(
+                    """
+                    INSERT INTO inventory_movements (material_id, delta, unit, reason, note)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (material_id, delta, unit, reason, note),
+                )
 
 
 def normalize_tags(tags: str) -> str:
@@ -668,25 +729,60 @@ def _record_recipe_revision(conn: sqlite3.Connection, recipe_id: int) -> bool:
     changes nothing (pressing Save twice) adds no row, so the history stays a
     list of real edits instead of a list of button presses.
     """
-    snapshot = _recipe_snapshot_json(conn, recipe_id)
+    snapshot_json = _recipe_snapshot_json(conn, recipe_id)
     latest = conn.execute(
-        "SELECT snapshot FROM recipe_revisions WHERE recipe_id = ? ORDER BY id DESC LIMIT 1",
+        "SELECT id, snapshot FROM recipe_revisions WHERE recipe_id = ? ORDER BY id DESC LIMIT 1",
         (recipe_id,),
     ).fetchone()
-    if latest is not None and latest["snapshot"] == snapshot:
-        return False
+    if latest is not None:
+        previous = json.loads(latest["snapshot"])
+        if formulation_of(previous) == formulation_of(json.loads(snapshot_json)):
+            # Same formulation. If this revision predates frozen chemistry,
+            # upgrade it in place rather than appending a row that would read
+            # as an edit. An already-frozen revision is left alone: its whole
+            # point is that later library changes must not touch it.
+            if not has_frozen_chemistry(previous):
+                conn.execute(
+                    "UPDATE recipe_revisions SET snapshot = ? WHERE id = ?",
+                    (snapshot_json, latest["id"]),
+                )
+            return False
     conn.execute(
         "INSERT INTO recipe_revisions (recipe_id, snapshot) VALUES (?, ?)",
-        (recipe_id, snapshot),
+        (recipe_id, snapshot_json),
     )
     return True
 
 
 def _recipe_snapshot_json(conn: sqlite3.Connection, recipe_id: int) -> str:
+    """Serialize a recipe together with the analyses its chemistry used.
+
+    The analyses are read here, at save time, precisely so the revision keeps
+    the inputs it was predicted from (see core.revisions). A material that no
+    longer exists simply contributes no entry -- the item and its saved name
+    still appear, which is the honest record of what was mixed.
+    """
     recipe = get_recipe(conn, recipe_id)
     if recipe is None:
         raise ValueError(f"Recipe {recipe_id} does not exist")
-    return json.dumps(snapshot_from_recipe(recipe), sort_keys=True, separators=(",", ":"))
+    material_ids = sorted({item.material_id for item in recipe.items})
+    analyses: dict[int, dict[str, object]] = {}
+    if material_ids:
+        placeholders = ",".join("?" for _ in material_ids)
+        rows = conn.execute(
+            f"SELECT id, name, oxide_analysis, loi FROM materials WHERE id IN ({placeholders})",
+            material_ids,
+        ).fetchall()
+        analyses = {
+            row["id"]: {
+                "name": row["name"],
+                "oxide_analysis": json.loads(row["oxide_analysis"]),
+                "loi": row["loi"],
+            }
+            for row in rows
+        }
+    snapshot = snapshot_from_recipe(recipe, analyses=analyses)
+    return json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
 
 
 def get_recipe(conn: sqlite3.Connection, recipe_id: int) -> Optional[Recipe]:
@@ -753,8 +849,9 @@ def add_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> int:
         """
         INSERT INTO firing_tests
             (recipe_id, date_fired, cone_fired, atmosphere, surface_result, defects, notes, photo_paths,
-             clay_body_id, application, coats, specific_gravity)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             clay_body_id, application, coats, specific_gravity, recipe_revision_id,
+             shrinkage_percent, water_absorption_percent, schedule_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             ft.recipe_id,
@@ -769,6 +866,10 @@ def add_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> int:
             ft.application,
             ft.coats,
             ft.specific_gravity,
+            ft.recipe_revision_id,
+            ft.shrinkage_percent,
+            ft.water_absorption_percent,
+            json.dumps(ft.schedule),
         ),
     )
     conn.commit()
@@ -791,6 +892,37 @@ def list_firing_tests(conn: sqlite3.Connection, recipe_id: int) -> list[FiringTe
     return [FiringTest.from_row(r) for r in rows]
 
 
+def list_all_firing_tests(conn: sqlite3.Connection) -> list[KilnLogEntry]:
+    """Every firing test in the library, newest fired first, with its
+    recipe attached -- the kiln log's source. Undated tests sort last."""
+    rows = conn.execute(
+        """
+        SELECT ft.*, r.name AS recipe_name, r.target_cone AS recipe_cone
+        FROM firing_tests ft
+        JOIN recipes r ON r.id = ft.recipe_id
+        ORDER BY ft.date_fired DESC, ft.created_at DESC
+        """
+    ).fetchall()
+    return [
+        KilnLogEntry(
+            firing_test=FiringTest.from_row(row),
+            recipe_id=row["recipe_id"],
+            recipe_name=row["recipe_name"],
+            recipe_cone=row["recipe_cone"],
+        )
+        for row in rows
+    ]
+
+
+def latest_recipe_revision_id(conn: sqlite3.Connection, recipe_id: int) -> Optional[int]:
+    """Id of the newest recorded revision, or None before the first save."""
+    row = conn.execute(
+        "SELECT id FROM recipe_revisions WHERE recipe_id = ? ORDER BY id DESC LIMIT 1",
+        (recipe_id,),
+    ).fetchone()
+    return row["id"] if row else None
+
+
 def update_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> None:
     if ft.id is None:
         raise ValueError("FiringTest.id is required for update_firing_test")
@@ -799,7 +931,9 @@ def update_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> None:
         UPDATE firing_tests SET
             date_fired = ?, cone_fired = ?, atmosphere = ?, surface_result = ?,
             defects = ?, notes = ?, photo_paths = ?,
-            clay_body_id = ?, application = ?, coats = ?, specific_gravity = ?
+            clay_body_id = ?, application = ?, coats = ?, specific_gravity = ?,
+            recipe_revision_id = ?, shrinkage_percent = ?, water_absorption_percent = ?,
+            schedule_json = ?
         WHERE id = ?
         """,
         (
@@ -814,6 +948,10 @@ def update_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> None:
             ft.application,
             ft.coats,
             ft.specific_gravity,
+            ft.recipe_revision_id,
+            ft.shrinkage_percent,
+            ft.water_absorption_percent,
+            json.dumps(ft.schedule),
             ft.id,
         ),
     )
@@ -950,3 +1088,205 @@ def list_low_stock(conn: sqlite3.Connection) -> list[InventoryItem]:
 def remove_inventory_item(conn: sqlite3.Connection, material_id: int) -> None:
     conn.execute("DELETE FROM inventory WHERE material_id = ?", (material_id,))
     conn.commit()
+
+
+# =======================================================================
+# Recipe lineage, hero photo and batch date
+#
+# Kept out of save_recipe() on purpose: a Recipe built by the editor carries
+# no lineage or photo (they are read-only on the dataclass), so writing them
+# on every save would clear them. These setters are the only writers.
+# =======================================================================
+
+def set_recipe_parent(
+    conn: sqlite3.Connection, recipe_id: int, parent_id: Optional[int]
+) -> None:
+    if parent_id is not None and parent_id == recipe_id:
+        raise ValueError("a recipe cannot be its own parent")
+    conn.execute(
+        "UPDATE recipes SET parent_recipe_id = ?, updated_at = ? WHERE id = ?",
+        (parent_id, _utc_now_iso(), recipe_id),
+    )
+    conn.commit()
+
+
+def set_recipe_hero_photo(conn: sqlite3.Connection, recipe_id: int, photo_path: str) -> None:
+    """Pick the photo that represents this recipe in lists and labels."""
+    conn.execute(
+        "UPDATE recipes SET hero_photo = ?, updated_at = ? WHERE id = ?",
+        (photo_path or "", _utc_now_iso(), recipe_id),
+    )
+    conn.commit()
+
+
+def set_recipe_mixed_on(conn: sqlite3.Connection, recipe_id: int, mixed_on: str) -> None:
+    conn.execute(
+        "UPDATE recipes SET mixed_on = ?, updated_at = ? WHERE id = ?",
+        (mixed_on or "", _utc_now_iso(), recipe_id),
+    )
+    conn.commit()
+
+
+def recipe_children(conn: sqlite3.Connection, recipe_id: int) -> list[Recipe]:
+    rows = conn.execute(
+        "SELECT * FROM recipes WHERE parent_recipe_id = ? ORDER BY name ASC", (recipe_id,)
+    ).fetchall()
+    return [Recipe.from_row(row) for row in rows]
+
+
+def recipe_root(conn: sqlite3.Connection, recipe_id: int) -> int:
+    """The ancestor with no parent of `recipe_id`'s variant family.
+
+    Guards against a cycle (only reachable by hand-editing the database) by
+    stopping after visiting every recipe once.
+    """
+    seen = {recipe_id}
+    current = recipe_id
+    while True:
+        row = conn.execute(
+            "SELECT parent_recipe_id FROM recipes WHERE id = ?", (current,)
+        ).fetchone()
+        parent = row["parent_recipe_id"] if row else None
+        if parent is None or parent in seen:
+            return current
+        seen.add(parent)
+        current = parent
+
+
+def recipe_family(conn: sqlite3.Connection, recipe_id: int) -> list[Recipe]:
+    """The root of this recipe's family plus every descendant, breadth-first.
+
+    Used by the variants screen: a line blend's generated steps are all
+    children of the saved root, and a step that is later edited into a keeper
+    can itself gain children.
+    """
+    root_id = recipe_root(conn, recipe_id)
+    root = get_recipe(conn, root_id)
+    if root is None:
+        return []
+    family: list[Recipe] = [root]
+    queue = [root_id]
+    seen = {root_id}
+    while queue:
+        current = queue.pop(0)
+        for child in recipe_children(conn, current):
+            if child.id in seen:
+                continue
+            seen.add(child.id)
+            family.append(child)
+            queue.append(child.id)
+    return family
+
+
+# =======================================================================
+# Tags -- the recipes.tags column is free text, so these are the bulk
+# operations that keep it manageable (rename one tag everywhere, add a tag
+# to a selection, drop one).
+# =======================================================================
+
+def all_tags(conn: sqlite3.Connection) -> list[str]:
+    """Every distinct tag in use, with how many recipes carry it."""
+    counts: dict[str, int] = {}
+    for row in conn.execute("SELECT tags FROM recipes"):
+        for tag in split_tags(row["tags"]):
+            counts[tag] = counts.get(tag, 0) + 1
+    return sorted(counts, key=lambda tag: (-counts[tag], tag))
+
+
+def tag_counts(conn: sqlite3.Connection) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for row in conn.execute("SELECT tags FROM recipes"):
+        for tag in split_tags(row["tags"]):
+            counts[tag] = counts.get(tag, 0) + 1
+    return dict(sorted(counts.items(), key=lambda pair: (-pair[1], pair[0])))
+
+
+def _write_tags(conn: sqlite3.Connection, recipe_id: int, tags: list[str]) -> None:
+    conn.execute(
+        "UPDATE recipes SET tags = ?, updated_at = ? WHERE id = ?",
+        (normalize_tags(",".join(tags)), _utc_now_iso(), recipe_id),
+    )
+
+
+def rename_tag(conn: sqlite3.Connection, old: str, new: str) -> int:
+    """Rename `old` to `new` on every recipe that has it; returns the count.
+
+    If a recipe already carries `new`, the two collapse into one tag instead of
+    being stored twice. Refuses an empty name or a pure no-op.
+    """
+    old_tag = normalize_tags(old)
+    new_tag = normalize_tags(new)
+    if not old_tag or not new_tag:
+        raise ValueError("tag names must not be empty")
+    if "," in new_tag:
+        raise ValueError("a tag name cannot contain a comma")
+    changed = 0
+    with _transaction(conn):
+        for row in conn.execute("SELECT id, tags FROM recipes").fetchall():
+            tags = split_tags(row["tags"])
+            if old_tag not in tags:
+                continue
+            tags = [tag for tag in tags if tag != old_tag]
+            if new_tag not in tags:
+                tags.append(new_tag)
+            _write_tags(conn, row["id"], tags)
+            changed += 1
+    return changed
+
+
+def apply_tag(conn: sqlite3.Connection, recipe_ids: list[int], tag: str) -> int:
+    """Add `tag` to each recipe that doesn't already have it; returns the count
+    of recipes actually changed."""
+    clean = normalize_tags(tag)
+    if not clean or "," in clean:
+        raise ValueError("enter a single tag name")
+    changed = 0
+    with _transaction(conn):
+        for recipe_id in recipe_ids:
+            row = conn.execute("SELECT tags FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
+            if row is None:
+                continue
+            tags = split_tags(row["tags"])
+            if clean in tags:
+                continue
+            tags.append(clean)
+            _write_tags(conn, recipe_id, tags)
+            changed += 1
+    return changed
+
+
+def remove_tag_from_recipes(
+    conn: sqlite3.Connection, recipe_ids: list[int], tag: str
+) -> int:
+    """Drop `tag` from just the given recipes; returns how many changed."""
+    clean = normalize_tags(tag)
+    if not clean:
+        raise ValueError("tag name must not be empty")
+    changed = 0
+    with _transaction(conn):
+        for recipe_id in recipe_ids:
+            row = conn.execute("SELECT tags FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
+            if row is None:
+                continue
+            tags = split_tags(row["tags"])
+            if clean not in tags:
+                continue
+            _write_tags(conn, recipe_id, [t for t in tags if t != clean])
+            changed += 1
+    return changed
+
+
+def remove_tag(conn: sqlite3.Connection, tag: str) -> int:
+    """Drop `tag` from every recipe; returns how many recipes changed."""
+    clean = normalize_tags(tag)
+    if not clean:
+        raise ValueError("tag name must not be empty")
+    changed = 0
+    with _transaction(conn):
+        for row in conn.execute("SELECT id, tags FROM recipes").fetchall():
+            tags = split_tags(row["tags"])
+            if clean not in tags:
+                continue
+            _write_tags(conn, row["id"], [t for t in tags if t != clean])
+            changed += 1
+    return changed
