@@ -1212,6 +1212,209 @@ The parser is pure (`core/recipe_import.py`), so it is covered headlessly by
 `tests/verify_recipe_import.py` (53 checks). The dialog itself was exercised
 offscreen (paste → preview → editor rows), not visually inspected.
 
+### Post-Phase-5: the eighteen-item follow-up pass
+
+Eighteen gaps from the ranked next-steps list, built in three groups: the
+firing loop, the materials data, and the studio workflow.
+
+**The firing loop.** A firing test can now record **which saved revision was
+actually fired** (`recipe_revision_id`, pointing at `recipe_revisions`), so
+the Firing History tab can show *what changed since this firing* -- a diff of
+that revision against the newest one, by material name. An unlinked firing
+offers a "link to current version" action instead of pretending. Firing tests
+also carry a **kiln schedule** (ramp/hold steps in a small editor), **linear
+shrinkage %** and **water absorption %** (blank = not measured, 0 = measured
+zero; never conflated), and the photo gallery can mark one photo as the
+recipe's **hero** (`recipes.hero_photo`), shown as a thumbnail in the sidebar.
+A new **Kiln Log** tab lists every firing across every recipe, newest first,
+with text and cone filters and the same notes/schedule detail -- the answer to
+"what was in that load?" without opening recipes one at a time.
+
+**The materials data, which everything else trusts.** `core/materials_audit.py`
+reports materials used in saved recipes whose analysis is missing, marked
+unverified, or whose oxides + LOI miss 100 by more than a tolerance; the new
+**Materials Audit** tab lists them with the recipes that depend on them and
+jumps straight into the editor. The add-material form gained **raw-material
+entry**: pick a compound (whiting, dolomite, borax, boric acid, zircon, talc,
+wollastonite and ten more), enter a percentage, and `core/chemistry/
+compound_oxides.py` converts it to oxides + LOI from molar masses -- the most
+common way a hand-entered analysis goes wrong. Materials can also be **imported
+from CSV or XLSX** with a column-mapping preview (`core/material_import.py`
+reads both with the standard library, including the bundled
+`Ceramic_materials.xlsx`), and **merged** when the same material was entered
+twice: recipe rows re-point, aliases combine, inventory is summed only when
+the units match, all in one transaction (`core/material_merge.py`).
+
+**Editing without fear.** The recipe editor now has **undo/redo** over its
+whole state -- header fields, both tables, unit and batch weight -- as
+debounced snapshots (`ui/editor_history.py`), exposed on an Edit menu that
+reflects availability. It also **autosaves a draft** on a short debounce and
+offers it back at the next start if the app closed without saving; drafts are
+written atomically and deleted on load/save. This sits on top of the existing
+unsaved-changes guard, which still covers navigation.
+
+**Lineage and testing.** Line and triaxial blends now record their source as
+`recipes.parent_recipe_id`, and a new **Variants** tab shows a recipe's whole
+family with the same chemistry snapshot the Compare Recipes screen uses, plus
+each member's latest firing. Setting a parent refuses a choice that would
+create a cycle. Sidebar entries also mark recipes that have **never been
+fired**.
+
+**Studio workflow.** **Bench mode** (Tools) is a large-type weigh-out view:
+one row per material, tap/Space to tick, running "3 of 7 weighed · 412 / 830 g"
+progress. **Substitute a material…** previews a 1:1 swap's chemistry through
+the real engine (COE, cone, Si:Al, Stull region, durability risk) before it
+touches the recipe. The Inventory tab can **scale the batch to use up stock**
+("I have 620 g of frit left") and names the *limiting* material for the
+current batch. A **tag manager** renames, merges, deletes and bulk-applies
+tags. **Ctrl+K** searches recipes, materials, firing notes, tags and clay
+bodies. Bench sheets can be written as **PDF** as well as HTML/CSV, the
+shopping list exports as a printable page or text, and a **4x3 in bucket
+label** prints the recipe name, cone, batch, date mixed and target SG. A
+**cone/temperature** utility uses a documented Orton reference table (cones are
+heat work, and the dialog says so).
+
+**Underneath.** The database now carries a real `PRAGMA user_version` (2) and
+the migrations are applied in numbered, idempotent steps; a database created
+by any earlier version is upgraded in place with its rows unchanged. **Backups
+now include the firing-test photos** -- a `.files` folder beside each `.db`,
+pruned together, restored together, and copied by "copy latest backup to…" --
+and the status bar names photo files that are referenced but missing. The app
+also takes an automatic backup on exit when the newest one is missing or stale.
+
+New suites (18): `verify_main_window_wiring` (the tabs/menus/signals above),
+`verify_kiln_log`, `verify_firing_extras`, `verify_variants`,
+`verify_editor_history`, `verify_bench_mode`, `verify_substitution`,
+`verify_scale_to_stock`, `verify_materials_audit`, `verify_compound_oxides`,
+`verify_material_import`, `verify_material_merge`, `verify_tag_manager`,
+`verify_global_search`, `verify_print_export`, `verify_photo_backup`,
+`verify_cone_temps` and `verify_schema_version`. **All 2188 automated checks
+pass across 56 suites** (`python run_all_tests.py`). The dialogs were driven
+offscreen in their suites; they were not visually inspected, and the
+standalone build was not rebuilt in this pass (it is now, by the follow-up
+work below).
+
+### The follow-up pass: prediction, provenance and release discipline
+
+Thirteen items from the ranked follow-up list, in three groups: making the
+record trustworthy, making bulk work reversible, and making the studio tools
+part of the data.
+
+**The record can no longer change under you.** A revision now freezes the
+material analyses it used and the chemistry they produced (`snapshot["chemistry"]`:
+COE, Si:Al, Stull region/surface, durability zone), computed by
+`core.chemistry.summary`. Correcting a supplier analysis no longer rewrites
+what an old firing was predicted to do, and the save path upgrades a
+pre-freeze revision in place instead of inventing an edit. Revisions from
+before the change still read correctly and are labelled as recomputed from
+the current library.
+
+**A kiln load is now a thing.** `firings` holds one load with a shared
+date/cone/atmosphere/kiln/schedule, and any number of firing tests point at
+it (`firing_tests.firing_id`). Tests made before this stay standalone rather
+than being guessed into groups -- two loads on the same day at the same cone
+are real. The Kiln Log and Firing History show a Load column and filter, the
+firing dialog can attach a test to a load or create one, and **Repeat last
+firing** prefills a new test from the last one (load, cone, atmosphere, body,
+application, coats, SG, schedule -- not the old revision link).
+
+**Backups are verified, not hoped for.** Every copy now carries a manifest
+(format version, schema version, database size and SHA-256, per-photo
+SHA-256), exports include it, pruning deletes it, and restore refuses a copy
+whose hashes do not match unless forced. *File → Verify backups…* runs
+`PRAGMA integrity_check` plus the manifest, reports missing/unlisted photos,
+and
+can **restore into a scratch folder** you can open before committing;
+old manifest-less backups still verify, labelled "unverified". Copies made
+within the same second now keep their creation order (by modification time,
+with a zero-padded counter in the name), so pruning cannot keep an older copy
+and delete the newer one's manifest.
+
+**Predictions are checked against outcomes.** `core/fit_record.py` joins each
+firing's fired revision (frozen COE) and clay body (COE) with the defects the
+firing recorded: `predicted_risk`, `outcome_matches`, per-recipe agreement
+counts with an explicit small-sample caveat, and `body_warnings` /
+`firing_warnings` for "this recipe on this body has crazed before". *Tools →
+Prediction vs outcome…* shows the per-recipe history. A revision with no
+frozen chemistry is recomputed only with an explicit "computed from current
+analyses" label. The same check now runs inside the firing dialog, before the
+row is written: saving a recipe on a body it has crazed or shivered on before
+asks "Save this firing anyway?" with the earlier dates named and Cancel as the
+default, while editing that firing does not warn about itself.
+
+**Bulk work can be undone.** `undo_journal` takes a full copy of the user's
+tables before an operation; *Edit → Undo bulk change…* lists the last five
+and restores one. Restoring upserts by id rather than clearing the library, so
+surviving recipes keep their revision history, and it drops the points newer
+than the one restored (replaying those would undo work silently). Material
+import and merge run inside `run_bulk_operation`, which records the point and
+rolls back automatically if the operation raises; a cancelled dialog discards
+its point. The tag manager's add, remove, rename and delete use the same
+wrapper, so a bulk tag mistake is undone from the same list instead of being
+restored from a backup; a write that changes nothing (re-applying a tag that
+is already there) discards its point rather than offering a no-op undo.
+
+**Stock has a history.** `inventory_movements` is append-only (opening,
+purchase, mixed, adjustment, correction) and `inventory.quantity` stays the
+balance. The Inventory tab gains *Add stock…* (recording the price actually
+paid, which becomes the cost the batch estimate uses) and *Stock history…*
+(running balance per movement), and batch deductions record themselves as
+`mixed` with the recipe name. Edits from the Inventory screen and Receive
+stock are logged too. A balance its history cannot explain raises a visible
+warning with a details view instead of being trusted; a pre-ledger database
+gets one `opening` movement per existing balance.
+
+**Finding recipes by chemistry.** `core/recipe_filter.py` filters on inclusive
+cone window, COE range, required/excluded materials and durability zone,
+reusing the same chemistry summary as the frozen revisions and stating why a
+recipe was excluded or could not be evaluated. *Tools → Filter recipes by
+chemistry…* (also reachable from Ctrl+K) opens the results and jumps to a
+recipe.
+
+**Preferences and the last session.** `AppSettings` (QSettings) owns window
+geometry/state, last recipe and tab, default amount unit, backup retention and
+staleness, and the draft autosave interval, with clamping on read and write.
+The window restores geometry, tab and (optionally) the last recipe, and writes
+the backup settings through to the backup and auto-backup calls.
+
+**Photo and archive housekeeping.** *Tools → Photo cleanup…* finds
+unreferenced files and byte-identical duplicates, reports sizes, and deletes
+only orphans under `recipe_files/` (refusing anything outside it or a
+symlink). *Tools → Library archive…* exports the whole library as one zip --
+versioned JSON for every user table plus the referenced photos -- and imports
+it with id de-duplication (materials by name, firings by date/cone/atmosphere/
+kiln, recipes skipped if present, ids remapped inside frozen snapshots).
+
+**A defect playbook.** `core/defect_guide.py` holds one entry per recorded
+defect (Crazing, Crawling, Pinholing, Running): what it looks like, causes
+ordered by how often they are the answer, one concrete check, the controls
+that matter, and named sources. It is explicitly a checklist, not a
+diagnosis; *Tools → Defect guide…* shows it and routes to the schedule,
+chemistry or firing dialog.
+
+**The packaged app is now testable.** `python main.py --smoke-test` starts
+offscreen against a temp database, asserts schema version and the new tables,
+builds the real window, and prints `SMOKE OK schema=3 tabs=13`.
+`build.ps1 -Smoke` builds and runs the frozen exe against that check, and
+`tools/release_check.ps1` runs the whole suite first, refuses to build if any
+suite is red, then builds and smoke-tests. The packaged build was run this
+way (the previous `dist/` predated both feature passes).
+
+**Accessibility pass.** The screens added in the last two passes got
+accessible names/descriptions on custom widgets and tables, mnemonics, tab
+order and default/escape behaviour, without layout or behaviour changes. This
+was checked offscreen (names present, a focused widget after `show()`), not
+with a real screen reader; the two dialogs created after that pass
+(Preferences, Stock history) were not included.
+
+New suites (14): `verify_revision_chemistry`, `verify_undo_journal`,
+`verify_undo_ui`, `verify_inventory_ledger`, `verify_inventory_ui`,
+`verify_firings`, `verify_backup_verify`, `verify_photo_store`,
+`verify_library_archive`, `verify_fit_record`, `verify_recipe_filter`,
+`verify_defect_guide`, `verify_settings`, `verify_smoke_entry`.
+**All 2188 automated checks pass across 56 suites**, and the packaged app
+passes its own smoke test.
+
 ## Not built yet / known limitations
 
 The web-search material-analysis prefill is the one stretch goal still
@@ -1224,15 +1427,20 @@ deleting an existing material's chemistry data has an edit flow
 but there's currently no edit for a firing test's individual photo
 captions/ordering beyond add/remove.
 
-The post-Phase-5 export/revision/tag/backup work above removed most of
-the older "can't do that yet" list. What is still deliberately missing:
-the exported bench sheet is HTML (print-ready, opens in any browser)
-rather than a PDF; tags are free text with no tag manager or way to
-rename one across recipes; revisions show a one-line-per-change diff
-rather than a side-by-side comparison; and the bundled
-`Ceramic_materials.xlsx` at the project root is still not imported --
-its column layout needs mapping decisions, and the seeded material list
-(`core/seed_data.py`) already covers what the chemistry engine needs, so
-the file is kept as reference rather than deleted. Recipe import reads
-pasted text only -- pulling a spreadsheet file (including that .xlsx) in
-still needs column-mapping decisions.
+The eighteen-item pass above removed most of the remaining list. What is
+still deliberately missing: a firing test's individual photos cannot be
+captioned or reordered (only added/removed); revisions show a one-line-per-
+change diff rather than a side-by-side comparison; the XLSX reader covers the
+first worksheet only (no `.xls`, merged cells or date cells); and **recipe**
+import still reads pasted text only -- the spreadsheet importer is for
+*materials*, so pulling a recipe table out of a file still needs its own
+column-mapping decision. The seeded material list (`core/seed_data.py`) remains
+the chemistry engine's baseline; the bundled `Ceramic_materials.xlsx` is now
+importable but is still kept as reference rather than imported automatically.
+
+The firing-time fit warning covers the body recorded on the test; a
+firing saved without a body cannot be checked against the pairing's history.
+The unified archive deliberately leaves out
+`inventory_movements` and `undo_journal` (both are local working history) and
+orphan photos. And the accessibility pass covered the previous pass's dialogs,
+not Preferences or Stock history.
