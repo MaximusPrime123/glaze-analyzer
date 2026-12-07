@@ -36,6 +36,7 @@ from PySide6.QtGui import QCloseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QMenu,
     QMessageBox as RealQMessageBox,
     QPushButton,
@@ -56,10 +57,13 @@ from core.models import (
     add_material,
     add_recipe,
     delete_recipe,
+    duplicate_recipe,
     get_material_by_name,
     get_recipe,
     save_recipe,
+    set_recipe_hero_photo,
 )
+from core.recipe_import import PERCENT
 from core.seed import seed_materials
 from core.undo_journal import list_undo_points, record_undo_point, restore_point
 from ui.editor_history import clear_draft, draft_payload, read_draft, write_draft
@@ -1506,6 +1510,327 @@ def main() -> int:
             if orphan_win is not None:
                 orphan_win.editor.mark_clean()
                 orphan_win.close()
+
+        print("== the remaining entry points do their own work ==")
+        # Same complaint as the tools above, for the library and the file
+        # dialogs: the recorder table saw the menu fire and stopped there.
+        # Inventory, line and triaxial blends are sidebar buttons, not menu
+        # entries, so they are clicked as the buttons they are.
+        sidebar_button = {
+            button.text(): button for button in window.findChildren(QPushButton)
+        }
+        menu_entries = (
+            "Import recipe from text…",
+            "Import materials from a file…",
+            "Cone and temperature…",
+            "Photo cleanup…",
+            "Library archive…",
+        )
+        button_entries = ("Inventory…", "Line Blend…", "Triaxial Blend…")
+        check(
+            "every library and file entry point is in the window",
+            all(text in sidebar_button for text in button_entries)
+            and all(menu_action(window, entry) is not None for entry in menu_entries),
+            str(
+                [text for text in button_entries if text not in sidebar_button]
+                + [entry for entry in menu_entries if menu_action(window, entry) is None]
+            ),
+        )
+
+        # -- Inventory: built once, then reloaded ------------------------------
+        class _InventoryRecorder(QDialog):
+            """Stands in for the whole inventory window (`InventoryScreen` is a
+            QDialog shown modelessly, so this one is too)."""
+
+            created: list = []
+
+            def __init__(self, conn, cache, parent=None):
+                super().__init__(parent)
+                self.conn = conn
+                self.cache = cache
+                self.inventoryChanged = _FakeSignal()
+                self.reloads = 0
+                _InventoryRecorder.created.append(self)
+
+            def reload(self) -> None:
+                self.reloads += 1
+
+        on_inventory_changed = MagicMock(name="inventory_panel.on_inventory_changed")
+        original_screen = main_window_module.InventoryScreen
+        original_panel_handler = window.inventory_panel.on_inventory_changed
+        main_window_module.InventoryScreen = _InventoryRecorder
+        window.inventory_panel.on_inventory_changed = on_inventory_changed
+        try:
+            if "Inventory…" in sidebar_button:
+                sidebar_button["Inventory…"].click()
+            screen = _InventoryRecorder.created[-1] if _InventoryRecorder.created else None
+            if screen is not None:
+                screen.inventoryChanged.emit()
+            if "Inventory…" in sidebar_button:
+                sidebar_button["Inventory…"].click()
+        finally:
+            main_window_module.InventoryScreen = original_screen
+            window.inventory_panel.on_inventory_changed = original_panel_handler
+            window.inventory_screen = None
+        check(
+            "opening inventory builds the screen on the window's data",
+            screen is not None
+            and screen.conn is window.conn
+            and screen.cache is window.cache,
+            "no screen" if screen is None else "built",
+        )
+        check(
+            "the inventory screen's changes reach the shopping panel",
+            on_inventory_changed.call_count == 1,
+            f"{on_inventory_changed.call_count} call(s)",
+        )
+        check(
+            "reopening inventory reloads instead of rebuilding it",
+            len(_InventoryRecorder.created) == 1
+            and _InventoryRecorder.created[0].reloads == 1,
+            f"{len(_InventoryRecorder.created)} screen(s), "
+            f"{_InventoryRecorder.created[0].reloads if _InventoryRecorder.created else 0} reload(s)",
+        )
+
+        # -- Line blend: the recipes it saved reach the sidebar -----------------
+        class _LineBlendRecorder:
+            def __init__(self, conn, _cache, parent=None):
+                self.conn = conn
+                self.blendsSaved = _FakeSignal()
+
+            def exec(self) -> int:
+                duplicate_recipe(self.conn, firing_recipe, "Line blend A")
+                self.blendsSaved.emit()
+                return 1
+
+        original_line_blend = main_window_module.LineBlendDialog
+        main_window_module.LineBlendDialog = _LineBlendRecorder
+        try:
+            if "Line Blend…" in sidebar_button:
+                sidebar_button["Line Blend…"].click()
+        finally:
+            main_window_module.LineBlendDialog = original_line_blend
+        sidebar_names = [
+            window.recipe_list.item(i).text() for i in range(window.recipe_list.count())
+        ]
+        check(
+            "a saved line blend shows up in the sidebar",
+            any(name.startswith("Line blend A") for name in sidebar_names),
+            str(sidebar_names),
+        )
+
+        # -- Triaxial blend: the same, and it says so ---------------------------
+        class _TriaxialRecorder:
+            def __init__(self, conn, _cache, parent=None):
+                self.conn = conn
+                self.blendsSaved = _FakeSignal()
+
+            def exec(self) -> int:
+                duplicate_recipe(self.conn, firing_recipe, "Triaxial A")
+                self.blendsSaved.emit()
+                return 1
+
+        original_triaxial = main_window_module.TriaxialDialog
+        main_window_module.TriaxialDialog = _TriaxialRecorder
+        try:
+            if "Triaxial Blend…" in sidebar_button:
+                sidebar_button["Triaxial Blend…"].click()
+        finally:
+            main_window_module.TriaxialDialog = original_triaxial
+        sidebar_names = [
+            window.recipe_list.item(i).text() for i in range(window.recipe_list.count())
+        ]
+        check(
+            "a saved triaxial blend shows up in the sidebar",
+            any(name.startswith("Triaxial A") for name in sidebar_names),
+            str(sidebar_names),
+        )
+        check(
+            "a saved triaxial blend says it saved",
+            "Triaxial blend recipes saved." in window.statusBar().currentMessage(),
+            window.statusBar().currentMessage(),
+        )
+
+        # -- Cone and temperature: seeded with the open recipe's cone -----------
+        class _ConeRecorder:
+            seeded: list = []
+
+            def __init__(self, cone_text, parent=None):
+                _ConeRecorder.seeded.append(cone_text)
+
+            def exec(self) -> int:
+                return 0
+
+        cone_in_editor = window.editor.target_cone_edit.text()
+        original_cone = main_window_module.ConeConverterDialog
+        main_window_module.ConeConverterDialog = _ConeRecorder
+        try:
+            cone_entry = menu_action(window, "Cone and temperature…")
+            if cone_entry is not None:
+                cone_entry.trigger()
+        finally:
+            main_window_module.ConeConverterDialog = original_cone
+        # The editor holds a recipe with a real cone, so this is not the
+        # tautology it looks like: a handler passing "" or a constant fails.
+        check(
+            "the cone converter opens on the editor's cone",
+            cone_in_editor == "cone 6" and _ConeRecorder.seeded == [cone_in_editor],
+            f"editor={cone_in_editor!r} seeded={_ConeRecorder.seeded!r}",
+        )
+
+        # -- Photo cleanup: the notes it leaves behind refresh ------------------
+        class _PhotoRecorder:
+            def __init__(self, conn, parent=None):
+                self.conn = conn
+
+            def exec(self) -> int:
+                return 0
+
+        set_recipe_hero_photo(window.conn, firing_recipe, "gone-from-the-photo-suite.png")
+        # The note has to be written by this handler, not left over from
+        # whatever happened to be in the status bar before it.
+        window.statusBar().clearMessage()
+        original_photo = main_window_module.PhotoCleanupDialog
+        main_window_module.PhotoCleanupDialog = _PhotoRecorder
+        try:
+            photo_entry = menu_action(window, "Photo cleanup…")
+            if photo_entry is not None:
+                photo_entry.trigger()
+        finally:
+            main_window_module.PhotoCleanupDialog = original_photo
+            set_recipe_hero_photo(window.conn, firing_recipe, "")
+        check(
+            "closing photo cleanup refreshes the missing-photo notes",
+            "photo file(s) referenced but missing" in window.statusBar().currentMessage(),
+            window.statusBar().currentMessage(),
+        )
+
+        # -- Library archive: an import reaches the cache and the notes ---------
+        class _ArchiveRecorder:
+            def __init__(self, conn, _db_path, parent=None):
+                self.conn = conn
+                self.imported = _FakeSignal()
+
+            def exec(self) -> int:
+                duplicate_recipe(self.conn, firing_recipe, "Archived import")
+                self.imported.emit()
+                return 1
+
+        notes_refresh = MagicMock(name="_refresh_notes")
+        original_archive = main_window_module.ArchiveDialog
+        original_notes = window._refresh_notes
+        main_window_module.ArchiveDialog = _ArchiveRecorder
+        window._refresh_notes = notes_refresh
+        try:
+            archive_entry = menu_action(window, "Library archive…")
+            if archive_entry is not None:
+                archive_entry.trigger()
+        finally:
+            main_window_module.ArchiveDialog = original_archive
+            window._refresh_notes = original_notes
+        sidebar_names = [
+            window.recipe_list.item(i).text() for i in range(window.recipe_list.count())
+        ]
+        check(
+            "an archive import rebuilds the library views",
+            any(name.startswith("Archived import") for name in sidebar_names),
+            str(sidebar_names),
+        )
+        check(
+            "an archive import refreshes the notes",
+            notes_refresh.call_count == 1,
+            f"{notes_refresh.call_count} call(s)",
+        )
+
+        # -- Import materials: journalled, and its summary reported -------------
+        class _MaterialImportRecorder:
+            created: list = []
+
+            def __init__(self, cache, parent=None):
+                self.cache = cache
+                self.result_summary = ""
+                _MaterialImportRecorder.created.append(self)
+
+            def exec(self) -> int:
+                self.result_summary = "Imported 3 materials."
+                return 1
+
+        undo_before = len(list_undo_points(window.conn))
+        original_material_import = main_window_module.MaterialImportDialog
+        main_window_module.MaterialImportDialog = _MaterialImportRecorder
+        try:
+            import_materials_entry = menu_action(window, "Import materials from a file…")
+            if import_materials_entry is not None:
+                import_materials_entry.trigger()
+        finally:
+            main_window_module.MaterialImportDialog = original_material_import
+        undo_points = list_undo_points(window.conn)
+        built = _MaterialImportRecorder.created[0] if _MaterialImportRecorder.created else None
+        check(
+            "an import runs on the window's cache and reports the summary",
+            window.statusBar().currentMessage() == "Imported 3 materials."
+            and built is not None
+            and built.cache is window.cache,
+            f"status={window.statusBar().currentMessage()!r} "
+            f"dialog={'built' if built else 'missing'} "
+            f"cache={'window' if built and built.cache is window.cache else 'other'}",
+        )
+        check(
+            "an import is left in the undo journal",
+            len(undo_points) == undo_before + 1
+            and any(point.label == "Import materials" for point in undo_points),
+            str([point.label for point in undo_points]),
+        )
+
+        # -- Import recipe from text: into a new, unsaved recipe ----------------
+        class _ImportRecipeRecorder:
+            def __init__(self, cache, parent=None):
+                self.cache = cache
+                # Empty until exec(), like the real dialog: a window that read
+                # these before showing it would import nothing.
+                self.rows = []
+                self.unit_mode = PERCENT
+                self.suggested_name = ""
+                self.suggested_cone = ""
+
+            def exec(self) -> int:
+                self.rows = [(self.cache.as_dict()[kaolin_id], 25.0, False)]
+                self.unit_mode = PERCENT
+                self.suggested_name = "Pasted glaze"
+                self.suggested_cone = "cone 6"
+                return 1
+
+        window.editor.mark_clean()  # the guard is not what this check is about
+        original_recipe_import = main_window_module.ImportRecipeDialog
+        main_window_module.ImportRecipeDialog = _ImportRecipeRecorder
+        try:
+            import_recipe_entry = menu_action(window, "Import recipe from text…")
+            if import_recipe_entry is not None:
+                import_recipe_entry.trigger()
+        finally:
+            main_window_module.ImportRecipeDialog = original_recipe_import
+        imported_rows = [
+            (state.material_id, state.amount) for state in window.editor.row_states()
+        ]
+        check(
+            "an imported recipe's rows land in the editor",
+            imported_rows == [(kaolin_id, 25.0)],
+            str(imported_rows),
+        )
+        check(
+            "an imported recipe uses the dialog's suggested name and cone",
+            window.editor.name_edit.text() == "Pasted glaze"
+            and window.editor.target_cone_edit.text() == "cone 6",
+            f"name={window.editor.name_edit.text()!r} "
+            f"cone={window.editor.target_cone_edit.text()!r}",
+        )
+        check(
+            "an imported recipe is left unsaved for review",
+            window.current_recipe_id is None
+            and "review, then Save" in window.statusBar().currentMessage(),
+            f"id={window.current_recipe_id} status={window.statusBar().currentMessage()}",
+        )
+        window.editor.mark_clean()
     finally:
         window.close()
         shutil.rmtree(workdir, ignore_errors=True)
