@@ -1301,7 +1301,10 @@ class MainWindow(QMainWindow):
 
     def _on_undo_bulk_change(self) -> None:
         dialog = UndoJournalDialog(self.conn, self)
-        dialog.points_changed.connect(self._on_bulk_undone)
+        # `undone` carries the label; `points_changed` is a bare refresh signal
+        # that also fires when nothing was restored, so listening to it both
+        # dropped the label and would reload the editor for a no-op.
+        dialog.undone.connect(self._on_bulk_undone)
         dialog.exec()
 
     def _on_bulk_undone(self, label: str = "") -> None:

@@ -12,8 +12,11 @@ restore) through the window's own handlers, because the shared reload is only
 worth anything if it really runs, the quit path's unsaved-edits guard, because
 that is the one that decides whether work survives the process, every menu
 action against a recorder, because a menu that opens nothing looks exactly like
-a menu that works, and the editor's draft round trip from the timer that writes
-it to the startup prompt that offers it back.
+a menu that works, the editor's draft round trip from the timer that writes it
+to the startup prompt that offers it back, and the results the tools report
+back -- a verified restore, a journal rollback and a search hit -- because a
+dialog that emits into a window that is not listening behaves like one that
+never opened.
 """
 
 from __future__ import annotations
@@ -49,6 +52,7 @@ from core.models import (
     add_firing_test,
     add_material,
     add_recipe,
+    delete_recipe,
     get_material_by_name,
     get_recipe,
     save_recipe,
@@ -717,6 +721,204 @@ def main() -> int:
         finally:
             button_window.editor.mark_clean()
             button_window.close()
+
+        print("== a dialog's result reaches the window ==")
+        # Each dialog below has its own suite proving it emits. What no suite
+        # proved is that the window connects to it -- so these fakes emit what
+        # the real dialogs emit, after doing what the real dialogs do.
+
+        class _FakeSignal:
+            """A Qt signal stand-in: records slots, then calls them on emit."""
+
+            def __init__(self) -> None:
+                self.slots: list = []
+
+            def connect(self, slot) -> None:
+                self.slots.append(slot)
+
+            def emit(self, *args) -> None:
+                for slot in self.slots:
+                    slot(*args)
+
+        # -- Verify backups: restored(safety_path) -----------------------------
+        verify_recipe = save_recipe(
+            window.conn,
+            Recipe(
+                id=None,
+                name="Verify restore victim",
+                target_cone="cone 6",
+                amount_unit="percent",
+            ),
+            [(kaolin_id, 100.0, "percent", False)],
+        )
+        window._refresh_library_views()
+        window.open_recipe_by_id(verify_recipe)
+        check(
+            "the recipe is open before the verified restore",
+            window.current_recipe_id == verify_recipe,
+            str(window.current_recipe_id),
+        )
+
+        class _RestoringVerifyDialog:
+            """Replaces the database, then emits the safety copy it kept."""
+
+            def __init__(self, conn, _db_path, _parent=None):
+                self.conn = conn
+                self.restored = _FakeSignal()
+
+            def exec(self) -> int:
+                delete_recipe(self.conn, verify_recipe)
+                self.restored.emit(str(workdir / "backup-before-restore.db"))
+                return 1
+
+        original_verify = main_window_module.BackupVerifyDialog
+        main_window_module.BackupVerifyDialog = _RestoringVerifyDialog
+        try:
+            window._on_verify_backups()
+        finally:
+            main_window_module.BackupVerifyDialog = original_verify
+
+        check(
+            "a verified restore reaches the window",
+            window.current_recipe_id is None,
+            str(window.current_recipe_id),
+        )
+        check(
+            "a verified restore clears the editor",
+            window.editor.name_edit.text() == "",
+            repr(window.editor.name_edit.text()),
+        )
+        check(
+            "a verified restore says what happened",
+            "Restored from a verified backup" in window.statusBar().currentMessage(),
+            window.statusBar().currentMessage(),
+        )
+        sidebar_names = [
+            window.recipe_list.item(i).text() for i in range(window.recipe_list.count())
+        ]
+        check(
+            "a verified restore drops the replaced recipe from the sidebar",
+            not any("Verify restore victim" in name for name in sidebar_names),
+            str(sidebar_names),
+        )
+
+        # -- Undo bulk change: points_changed(label) ----------------------------
+        journal_recipe = save_recipe(
+            window.conn,
+            Recipe(id=None, name="Journal check", target_cone="cone 6", amount_unit="percent"),
+            [(kaolin_id, 100.0, "percent", False)],
+        )
+        window._refresh_library_views()
+        window.open_recipe_by_id(journal_recipe)
+        # Rename behind the editor and journal that state, then rename again, so
+        # the rollback has a name the editor has never seen.
+        window.conn.execute(
+            "UPDATE recipes SET name = ? WHERE id = ?", ("Journal check v2", journal_recipe)
+        )
+        window.conn.commit()
+        journal_point = record_undo_point(window.conn, "Journal rollback")
+        window.conn.execute(
+            "UPDATE recipes SET name = ? WHERE id = ?", ("Journal check v3", journal_recipe)
+        )
+        window.conn.commit()
+
+        class _RollingBackJournal:
+            """Rolls the point back the way the real dialog does, then emits."""
+
+            def __init__(self, conn, _parent=None):
+                self.conn = conn
+                self.undone = _FakeSignal()
+                # Declared as well: if the window regresses to the wrong
+                # signal, the check fails instead of raising at connect time.
+                self.points_changed = _FakeSignal()
+
+            def exec(self) -> int:
+                restore_point(self.conn, journal_point)
+                self.undone.emit("Journal rollback")
+                return 1
+
+        original_journal = main_window_module.UndoJournalDialog
+        main_window_module.UndoJournalDialog = _RollingBackJournal
+        try:
+            window._on_undo_bulk_change()
+        finally:
+            main_window_module.UndoJournalDialog = original_journal
+
+        check(
+            "the journal's rollback reaches the reload",
+            window.editor.name_edit.text() == "Journal check v2",
+            window.editor.name_edit.text(),
+        )
+        check(
+            "the journal's rollback says what it undid",
+            "Rolled back: Journal rollback" in window.statusBar().currentMessage(),
+            window.statusBar().currentMessage(),
+        )
+
+        # -- Global search: recipeOpenRequested(recipe_id) ----------------------
+        found_recipe = save_recipe(
+            window.conn,
+            Recipe(id=None, name="Search target", target_cone="cone 6", amount_unit="percent"),
+            [(kaolin_id, 50.0, "percent", False)],
+        )
+        window._refresh_library_views()
+
+        class _OpeningSearchDialog:
+            """Emits the recipe the user accepted, as the real dialog does."""
+
+            created: list = []
+
+            def __init__(self, _conn, _parent=None):
+                self.recipeOpenRequested = _FakeSignal()
+                self.firingSelected = _FakeSignal()
+                self.materialSelected = _FakeSignal()
+                _OpeningSearchDialog.created.append(self)
+
+            def exec(self) -> int:
+                self.recipeOpenRequested.emit(found_recipe)
+                return 1
+
+        original_search = main_window_module.GlobalSearchDialog
+        main_window_module.GlobalSearchDialog = _OpeningSearchDialog
+        try:
+            window.editor.mark_clean()  # so a real guard prompt can never block this
+            window._on_global_search()
+        finally:
+            main_window_module.GlobalSearchDialog = original_search
+
+        check(
+            "a search result opens its recipe",
+            window.current_recipe_id == found_recipe,
+            str(window.current_recipe_id),
+        )
+        check(
+            "a search result opens the recipe in the editor",
+            window.editor.name_edit.text() == "Search target",
+            window.editor.name_edit.text(),
+        )
+
+        # The other two signals the dialog offers, on the same handler.
+        search_dialog = _OpeningSearchDialog.created[-1]
+        search_dialog.materialSelected.emit(kaolin_id)
+        check(
+            "a search material switches to the materials tab",
+            window.side_tabs.currentWidget() is window.materials_browser,
+            str(window.side_tabs.currentIndex()),
+        )
+
+        firing_recipe = save_recipe(
+            window.conn,
+            Recipe(id=None, name="Search firing target", target_cone="cone 6", amount_unit="percent"),
+            [(kaolin_id, 40.0, "percent", False)],
+        )
+        window._refresh_library_views()
+        # (firing_test_id, recipe_id), the order the dialog emits them in.
+        search_dialog.firingSelected.emit(1, firing_recipe)
+        check(
+            "a search firing opens its recipe",
+            window.current_recipe_id == firing_recipe,
+            str(window.current_recipe_id),
+        )
 
         print("== the draft autosave round trip ==")
         if draft.exists():
