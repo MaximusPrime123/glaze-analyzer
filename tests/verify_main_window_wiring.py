@@ -6,10 +6,10 @@ The individual features have their own suites; this one is about the seams --
 that the window can be built at all against a real (throwaway) database, that
 every new tab is present, that a firing change refreshes the kiln log, that the
 scale-to-stock signal reaches the editor, and that a save does not throw while
-rebuilding every library view. It also drives the two paths that rewrite the
-library behind the editor (a material merge and a bulk undo) through the
-window's own handlers, because the shared reload is only worth anything if it
-really runs.
+rebuilding every library view. It also drives the three paths that rewrite the
+library behind the editor (a material merge, a bulk undo and a revision
+restore) through the window's own handlers, because the shared reload is only
+worth anything if it really runs.
 """
 
 from __future__ import annotations
