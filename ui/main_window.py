@@ -969,11 +969,8 @@ class MainWindow(QMainWindow):
         dialog.exec()
         if not dialog.restored:
             return
-        recipe = get_recipe(self.conn, self.current_recipe_id)
-        if recipe is not None:
-            self.editor.load_recipe(recipe)
-            self.inventory_panel.adopt_batch_weight(recipe.batch_weight, recipe.batch_weight_unit)
-            self._on_recipe_changed()
+        self._reload_open_recipe()
+        self._on_recipe_changed()
         self._refresh_library_views()
         self._select_recipe_silently(self.current_recipe_id)
         self.statusBar().showMessage("Restored an earlier version of this recipe.", 6000)
@@ -1160,23 +1157,33 @@ class MainWindow(QMainWindow):
         if not dialog.merged:
             discard_undo_point(self.conn, point_id)
             return
-        # The open recipe may have referenced the material that was removed;
-        # re-reading it from the database is the only honest way to show it.
-        if self.current_recipe_id is not None:
-            recipe = get_recipe(self.conn, self.current_recipe_id)
-            if recipe is not None:
-                self.editor.load_recipe(recipe)
-                self.inventory_panel.adopt_batch_weight(
-                    recipe.batch_weight, recipe.batch_weight_unit
-                )
-        self._on_materials_changed()
-        self._refresh_library_views(self.current_recipe_id)
+        # The open recipe may have referenced the material that was removed.
+        self._reload_open_recipe()
+        self._on_materials_changed()  # refreshes the cache and the library views
         self.statusBar().showMessage("Materials merged.", 6000)
 
     def _run_merge_materials_dialog(self):
         dialog = MaterialMergeDialog(self.cache, self)
         dialog.exec()
         return dialog
+
+    def _reload_open_recipe(self) -> None:
+        """Re-read the open recipe after something rewrote the library.
+
+        A merge, an undo or a revision restore can change or remove rows the
+        editor is holding, so patching those rows in place would show a recipe
+        that never existed. Reading it back is the only honest way.
+        """
+        if self.current_recipe_id is None:
+            return
+        recipe = get_recipe(self.conn, self.current_recipe_id)
+        if recipe is None:
+            return
+        self.editor.load_recipe(recipe)
+        self.inventory_panel.adopt_batch_weight(
+            recipe.batch_weight, recipe.batch_weight_unit
+        )
+        self.inventory_panel.set_recipe_context(recipe.name)
 
     def _on_materials_changed(self) -> None:
         """A material was added, edited or merged: everything that reads it."""
@@ -1185,11 +1192,9 @@ class MainWindow(QMainWindow):
         self._refresh_library_views(self.current_recipe_id)
 
     def _on_open_tag_manager(self) -> None:
-        dialog = TagManagerDialog(self.conn, self)
-        dialog.tagsChanged.connect(
-            lambda: self._refresh_library_views(self.current_recipe_id)
-        )
-        dialog.exec()
+        # Modal, so one rebuild after it closes is enough; the dialog refreshes
+        # its own tag table after each write.
+        TagManagerDialog(self.conn, self).exec()
         self._refresh_library_views(self.current_recipe_id)
 
     def _on_global_search(self) -> None:
@@ -1298,17 +1303,8 @@ class MainWindow(QMainWindow):
     def _on_bulk_undone(self, label: str = "") -> None:
         # The journal can put rows back that the editor is holding stale
         # copies of, so re-read the open recipe rather than patching rows.
-        self.cache.refresh()
-        if self.current_recipe_id is not None:
-            recipe = get_recipe(self.conn, self.current_recipe_id)
-            if recipe is not None:
-                self.editor.load_recipe(recipe)
-                self.inventory_panel.adopt_batch_weight(
-                    recipe.batch_weight, recipe.batch_weight_unit
-                )
-                self.inventory_panel.set_recipe_context(recipe.name)
-        self._refresh_library_views(self.current_recipe_id)
-        self._on_recipe_changed()
+        self._reload_open_recipe()
+        self._on_materials_changed()  # an undo can restore stock and materials
         self._refresh_notes()
         if label:
             self.statusBar().showMessage(f"Rolled back: {label}", 8000)
