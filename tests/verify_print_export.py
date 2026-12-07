@@ -1,0 +1,215 @@
+"""
+Printable-output validation suite: bucket labels, shopping lists and PDF.
+
+Covers the HTML/text built in core/export.py for the two new documents, and
+the Qt PDF writer in ui/pdf_export.py. The PDF check is a real one -- it
+writes a file and looks for the `%PDF` header -- because "the call returned
+without raising" has never been evidence that a document was produced.
+
+Run: python tests/verify_print_export.py
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from core.export import (
+    BenchSheetRow,
+    bench_sheet_html,
+    bench_sheet_rows,
+    bucket_label_html,
+    shopping_list_html,
+    shopping_list_text,
+)
+from core.models import Material, Recipe, RecipeItem
+
+PASS: list[str] = []
+FAIL: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = ""):
+    if condition:
+        PASS.append(name)
+    else:
+        FAIL.append(f"{name}" + (f" -- {detail}" if detail else ""))
+
+
+def material(id_: int, name: str) -> Material:
+    return Material(id=id_, name=name)
+
+
+def recipe_with(items: list[RecipeItem], name: str = "Cone 6 Clear", cone: str = "cone 6") -> Recipe:
+    return Recipe(
+        id=1,
+        name=name,
+        target_cone=cone,
+        amount_unit="percent",
+        batch_weight=2000.0,
+        batch_weight_unit="g",
+        items=items,
+    )
+
+
+def item(material_id: int, amount: float, addition: bool = False, name: str = "") -> RecipeItem:
+    return RecipeItem(
+        id=None,
+        recipe_id=1,
+        material_id=material_id,
+        amount=amount,
+        amount_unit="percent",
+        is_addition=addition,
+        material_name=name or None,
+    )
+
+
+def make_rows() -> list[BenchSheetRow]:
+    return [
+        BenchSheetRow("Custer Feldspar", 40.0, "percent", 800.0, False),
+        BenchSheetRow("Silica", 30.0, "percent", 600.0, False),
+        BenchSheetRow("Whiting", 30.0, "percent", 600.0, False),
+        BenchSheetRow("Cobalt Oxide", 2.0, "percent", 40.0, True),
+    ]
+
+
+def sample_entries():
+    return [
+        SimpleNamespace(
+            material_name="Custer Feldspar", needed_g=800.0, on_hand_g=500.0, short_g=300.0
+        ),
+        SimpleNamespace(material_name="Silica", needed_g=600.0, on_hand_g=None, short_g=600.0),
+    ]
+
+
+def run_html_checks() -> None:
+    print("== bucket label ==")
+    recipe = recipe_with(
+        [item(1, 40), item(2, 30), item(3, 30), item(4, 2, addition=True)],
+        name="Cone 6 Clear",
+    )
+    rows = make_rows()
+    label = bucket_label_html(recipe, rows, mixed_on="2026-12-06", target_sg=1.45)
+    check("label carries the recipe name", "Cone 6 Clear" in label)
+    check("label carries the cone", "cone 6" in label)
+    check("label carries the batch as entered", "2000 g" in label)
+    check("label carries the mix date", "2026-12-06" in label)
+    check("label carries the target SG", "1.45" in label)
+    check("label names the additions", "Cobalt Oxide 2%" in label)
+    check("label is sized for a 4x3 sheet", "size: 4in 3in" in label)
+    check("label shows base and total grams", "2,000 g" in label and "2,040 g" in label)
+    check("label is self-contained HTML", label.startswith("<!DOCTYPE html>") and "<style>" in label)
+
+    print("== bucket label escaping ==")
+    nasty = recipe_with([item(1, 100)], name='<script>alert("x")</script>', cone="<b>6</b>")
+    nasty_label = bucket_label_html(nasty, [BenchSheetRow("<img src=x>", 100.0, "percent", 100.0, False)])
+    check("label escapes the recipe name", "<script>" not in nasty_label)
+    check("label escapes the cone", "<b>6</b>" not in nasty_label)
+    check("label escapes material names", "<img src=x>" not in nasty_label)
+
+    print("== bucket label without additions or a mix date ==")
+    plain = bucket_label_html(recipe_with([item(1, 100)]), [BenchSheetRow("Silica", 100.0, "percent", 1000.0, False)])
+    check("no additions reads 'none'", "Additions: none" in plain)
+    check("missing mix date shows a dash", "\u2014" in plain)
+    check("missing SG shows a dash", "Target SG</td><td><b>\u2014" in plain)
+
+    print("== shopping list HTML ==")
+    entries = sample_entries()
+    listing = shopping_list_html(entries, title="Shopping for Cone 6 Clear", note="Batch 2000 g")
+    check("shopping list carries the title", "Shopping for Cone 6 Clear" in listing)
+    check("shopping list carries the note", "Batch 2000 g" in listing)
+    check("shopping list shows each material", "Custer Feldspar" in listing and "Silica" in listing)
+    check("shopping list shows the needed amount", "800 g" in listing)
+    check("shopping list shows the on-hand amount", "500 g" in listing)
+    check("shopping list shows the shortfall", "300 g" in listing)
+    check("unknown on-hand is named, not guessed", "unknown" in listing)
+    check("shopping list totals the shortfall", "2 material(s)" in listing and "900 g to buy" in listing)
+    bad_name = shopping_list_html(
+        [SimpleNamespace(material_name="<bad>", needed_g=1.0, on_hand_g=0.0, short_g=1.0)]
+    )
+    check("shopping list escapes markup", "&lt;bad&gt;" in bad_name and "<bad>" not in bad_name)
+    empty = shopping_list_html([])
+    check("an empty shopping list says so", "Nothing to buy." in empty)
+
+    print("== shopping list text ==")
+    text = shopping_list_text(entries)
+    check("text has a heading", text.startswith("Shopping list"))
+    check("text names the first material", "Custer Feldspar" in text)
+    check("text reads as a sentence", "800 g needed, 500 g on hand, 300 g to buy" in text)
+    check("text marks unknown on-hand", "on hand unknown" in text)
+    check("text totals", "2 material(s), 900 g to buy" in text)
+    check("empty text is explicit", "nothing to buy" in shopping_list_text([]).lower())
+
+
+def run_pdf_checks() -> None:
+    print("== PDF output ==")
+    try:
+        from PySide6.QtWidgets import QApplication
+
+        from ui.pdf_export import html_to_pdf_available, write_pdf
+    except Exception as exc:  # pragma: no cover - Qt missing in a bare environment
+        check("Qt PDF writer imports", False, str(exc))
+        return
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841 - keeps Qt alive
+    check("Qt reports a PDF writer", html_to_pdf_available())
+
+    recipe = recipe_with([item(1, 40), item(2, 30), item(3, 30)])
+    rows = bench_sheet_rows(recipe, {}, 2000.0)
+    html_text = bench_sheet_html(recipe, rows)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        target = Path(tmp) / "bench sheet.pdf"
+        try:
+            write_pdf(html_text, target)
+        except RuntimeError as exc:
+            check("bench sheet writes a PDF", False, str(exc))
+            return
+        check("bench sheet PDF exists", target.is_file())
+        payload = target.read_bytes()
+        check("bench sheet PDF has a %PDF header", payload.startswith(b"%PDF"))
+        check("bench sheet PDF is not empty", len(payload) > 1000, f"{len(payload)} bytes")
+
+        label_target = Path(tmp) / "label.pdf"
+        write_pdf(
+            bucket_label_html(recipe, rows, mixed_on="2026-12-06", target_sg=1.4),
+            label_target,
+            page_size_mm=(101.6, 76.2),  # 4 x 3 inches
+            margin_mm=4.0,
+        )
+        check("bucket label writes a PDF", label_target.is_file())
+        check("bucket label PDF has a %PDF header", label_target.read_bytes().startswith(b"%PDF"))
+
+        print("== PDF failure reporting ==")
+        # A directory where the PDF should go: Qt cannot open it for writing,
+        # so the writer must notice the empty result instead of reporting
+        # success.
+        blocked = Path(tmp) / "not-a-file"
+        blocked.mkdir()
+        try:
+            write_pdf("<p>hello</p>", blocked)
+        except RuntimeError as exc:
+            check("a failed PDF says why", bool(str(exc).strip()))
+        except Exception as exc:
+            check("PDF failures are RuntimeError", False, type(exc).__name__)
+        else:
+            check("PDF failure was reported", False, "no error raised for an unwritable path")
+
+
+def main() -> int:
+    run_html_checks()
+    run_pdf_checks()
+    print()
+    for failure in FAIL:
+        print(f"[FAIL] {failure}")
+    print(f"{len(PASS)} passed, {len(FAIL)} failed")
+    return 0 if not FAIL else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

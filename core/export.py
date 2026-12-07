@@ -240,3 +240,169 @@ def recipe_csv(rows: list[BenchSheetRow]) -> str:
     writer.writerow([])
     writer.writerow(["total_g", f"{total_grams(rows):g}"])
     return buffer.getvalue()
+
+
+# ---------------------------------------------------------------------
+# Bucket labels and shopping lists.
+#
+# Same rules as the bench sheet: pure text in, pure text out, every
+# user-supplied string escaped, and self-contained HTML that prints without
+# external resources. The PDF writer (ui/pdf_export.py) renders these.
+# ---------------------------------------------------------------------
+
+
+def _grams(value: float | None) -> str:
+    return "\u2014" if value is None else f"{value:,.0f} g"
+
+
+def bucket_label_html(
+    recipe,
+    rows: list[BenchSheetRow],
+    mixed_on: str = "",
+    target_sg: float | None = None,
+) -> str:
+    """A small label for the bucket a glaze is stored in.
+
+    Studios label buckets by hand; this is the same information a potter
+    writes on masking tape -- what it is, what cone, how much, when it was
+    mixed, and the specific gravity to top it up to -- laid out to print at
+    about 4 x 3 inches and taped on.
+    """
+    name = html.escape(str(getattr(recipe, "name", "") or "Untitled glaze"))
+    cone = html.escape(str(getattr(recipe, "target_cone", "") or "cone not set"))
+    batch = getattr(recipe, "batch_weight", None)
+    batch_unit = html.escape(str(getattr(recipe, "batch_weight_unit", "g") or "g"))
+    batch_text = f"{float(batch):g} {batch_unit}" if batch else "batch not set"
+    mixed = html.escape(str(mixed_on or "")) or "\u2014"
+    sg = f"{float(target_sg):.2f}" if target_sg else "\u2014"
+    additions = [row for row in rows if row.is_addition]
+    additions_text = (
+        ", ".join(f"{html.escape(row.material_name)} {row.amount:g}%" for row in additions)
+        if additions
+        else "none"
+    )
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{name} \u2014 bucket label</title>
+<style>
+  @page {{ size: 4in 3in; margin: 0.18in; }}
+  body {{ font-family: "Segoe UI", Arial, sans-serif; color: #111; margin: 0; }}
+  .name {{ font-size: 21pt; font-weight: 700; line-height: 1.05; margin: 0 0 .08in; word-wrap: break-word; }}
+  .cone {{ font-size: 12.5pt; font-weight: 700; margin: 0 0 .06in; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 9pt; }}
+  td {{ padding: .02in 0; vertical-align: top; }}
+  td.k {{ color: #555; width: 34%; }}
+  .adds {{ font-size: 8pt; color: #333; margin-top: .06in; }}
+  .foot {{ font-size: 7pt; color: #666; margin-top: .05in; }}
+</style>
+</head>
+<body>
+  <div class="name">{name}</div>
+  <div class="cone">{cone}</div>
+  <table>
+    <tr><td class="k">Batch</td><td><b>{batch_text}</b></td></tr>
+    <tr><td class="k">Mixed</td><td>{mixed}</td></tr>
+    <tr><td class="k">Target SG</td><td><b>{sg}</b></td></tr>
+    <tr><td class="k">Base / total</td><td>{base_grams(rows):,.0f} g / {total_grams(rows):,.0f} g</td></tr>
+  </table>
+  <div class="adds">Additions: {additions_text}</div>
+  <div class="foot">Glaze Analyzer \u2014 label; confirm cones with a fired test.</div>
+</body>
+</html>
+"""
+
+
+def _shopping_cells(entry) -> tuple[str, str, str, str]:
+    """(escaped name, needed, on hand, to buy) for one shopping-list row."""
+    on_hand = getattr(entry, "on_hand_g", None)
+    short = getattr(entry, "short_g", None)
+    return (
+        html.escape(str(getattr(entry, "material_name", "") or "Material")),
+        _grams(getattr(entry, "needed_g", None)),
+        "unknown" if on_hand is None else _grams(on_hand),
+        _grams(short),
+    )
+
+
+def shopping_list_html(
+    entries,
+    title: str = "Shopping list",
+    note: str = "",
+) -> str:
+    """A printable shopping list from shortfall entries.
+
+    Entries are duck-typed (material_name, needed_g, on_hand_g, short_g), so
+    the panel's MaterialNeed rows can be passed straight through; `on_hand_g`
+    of None prints "unknown" rather than a made-up zero.
+    """
+    rows = list(entries)
+    body = []
+    for entry in rows:
+        name, needed, on_hand, short = _shopping_cells(entry)
+        body.append(
+            "<tr>"
+            f"<td>{name}</td><td class='num'>{needed}</td>"
+            f"<td class='num'>{on_hand}</td><td class='num'>{short}</td>"
+            "</tr>"
+        )
+    if not body:
+        body.append("<tr><td colspan='4' class='empty'>Nothing to buy.</td></tr>")
+    total = sum(
+        float(getattr(entry, "short_g", 0) or 0) for entry in rows
+    )
+    total_line = f"{len(rows)} material(s) \u00b7 {total:,.0f} g to buy" if rows else ""
+    note_html = f"<p class='note'>{html.escape(note)}</p>" if note else ""
+
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{html.escape(title)}</title>
+<style>
+  body {{ font-family: "Segoe UI", Arial, sans-serif; color: #222; margin: 1.5rem auto; max-width: 42rem; }}
+  h1 {{ font-size: 1.4rem; margin: 0 0 .2rem; }}
+  .note {{ color: #555; font-size: .9rem; margin: .2rem 0 1rem; }}
+  table {{ width: 100%; border-collapse: collapse; }}
+  th, td {{ text-align: left; padding: .32rem .4rem; border-bottom: 1px solid #ddd; font-size: .95rem; }}
+  th {{ border-bottom: 2px solid #888; text-transform: uppercase; font-size: .78rem; letter-spacing: .05em; }}
+  td.num {{ text-align: right; white-space: nowrap; }}
+  .total {{ margin-top: .8rem; font-weight: 700; }}
+  .empty {{ color: #777; font-style: italic; }}
+  @media print {{ body {{ margin: 0; }} }}
+</style>
+</head>
+<body>
+<h1>{html.escape(title)}</h1>
+{note_html}
+<table>
+  <thead><tr><th>Material</th><th>Needed</th><th>On hand</th><th>To buy</th></tr></thead>
+  <tbody>{''.join(body)}</tbody>
+</table>
+<div class="total">{total_line}</div>
+</body>
+</html>
+"""
+
+
+def shopping_list_text(entries) -> str:
+    """The same list as plain text, for pasting into a message or a note."""
+    rows = list(entries)
+    if not rows:
+        return "Shopping list: nothing to buy.\n"
+    lines = ["Shopping list"]
+    total = 0.0
+    for entry in rows:
+        name = str(getattr(entry, "material_name", "") or "Material")
+        needed = getattr(entry, "needed_g", None)
+        on_hand = getattr(entry, "on_hand_g", None)
+        short = getattr(entry, "short_g", None)
+        total += float(short or 0)
+        needed_text = "needed amount unknown" if needed is None else f"{needed:,.0f} g needed"
+        on_hand_text = "on hand unknown" if on_hand is None else f"{on_hand:,.0f} g on hand"
+        short_text = "buy amount unknown" if short is None else f"{short:,.0f} g to buy"
+        lines.append(f"- {name}: {needed_text}, {on_hand_text}, {short_text}")
+    lines.append(f"{len(rows)} material(s), {total:,.0f} g to buy")
+    return "\n".join(lines) + "\n"
