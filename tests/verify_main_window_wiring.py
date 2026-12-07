@@ -31,7 +31,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMenu, QMessageBox as RealQMessageBox
+from PySide6.QtWidgets import (
+    QApplication,
+    QMenu,
+    QMessageBox as RealQMessageBox,
+    QPushButton,
+)
 
 import ui.main_window as main_window_module
 import ui.recipe_editor as recipe_editor
@@ -662,6 +667,56 @@ def main() -> int:
         finally:
             menu_window.editor.mark_clean()  # the undo probe left it modified
             menu_window.close()
+
+        print("== the Save and sidebar buttons reach their handlers ==")
+        # The menu table above stops at the menu bar. These buttons are wired
+        # with their own clicked.connect lines, and save_btn is a local in
+        # __init__ with no attribute to reach -- findChildren is the only way
+        # to address it, which is exactly why its connection went unchecked.
+        button_slots = {
+            "New recipe": "_on_new_recipe",
+            "Duplicate": "_on_duplicate_recipe",
+            "Delete": "_on_delete_recipe",
+            "Save recipe": "_on_save_recipe",
+            "Inventory…": "_on_open_inventory",
+            "Line Blend…": "_on_open_line_blend",
+            "Triaxial Blend…": "_on_open_triaxial",
+        }
+        button_recorders = {name: MagicMock(name=name) for name in button_slots.values()}
+        button_originals = {name: getattr(MainWindow, name) for name in button_recorders}
+        for name, recorder in button_recorders.items():
+            setattr(MainWindow, name, recorder)
+        try:
+            if draft.exists():
+                draft.unlink()  # a stray draft would make construction prompt
+            button_window = MainWindow(
+                db_path,
+                settings=AppSettings(
+                    QSettings(str(workdir / "button-settings.ini"), QSettings.Format.IniFormat)
+                ),
+            )
+        finally:
+            for name, original in button_originals.items():
+                setattr(MainWindow, name, original)
+
+        try:
+            buttons: dict[str, QPushButton] = {}
+            for button in button_window.findChildren(QPushButton):
+                buttons.setdefault(button.text().replace("&", ""), button)
+            for text, handler in button_slots.items():
+                button = buttons.get(text)
+                if button is None:
+                    check(f"the button reaches its handler: {text}", False, "no such button")
+                    continue
+                button.click()
+                check(
+                    f"the button reaches its handler: {text}",
+                    button_recorders[handler].call_count == 1,
+                    f"{handler} ran {button_recorders[handler].call_count} time(s)",
+                )
+        finally:
+            button_window.editor.mark_clean()
+            button_window.close()
 
         print("== the draft autosave round trip ==")
         if draft.exists():
