@@ -624,7 +624,9 @@ def run() -> bool:
             f"row_count={inventory.table.rowCount()} signals={len(changed)}",
         )
 
-        patch(inventory_screen, "upsert_inventory", raising(lambda: sqlite3.OperationalError("database is locked")))
+        # The Inventory screen now writes through the ledger helper, so that
+        # is the call that has to fail for this path to be exercised.
+        patch(inventory_screen, "record_stock_edit", raising(lambda: sqlite3.OperationalError("database is locked")))
         changed.clear()
         check_write_failure(
             "a failed inventory row save",
@@ -655,7 +657,7 @@ def run() -> bool:
         # A material with no inventory row yet, so the add path reaches the write.
         inventory.new_material_field.current_material_id = lambda: silica
         inventory.new_material_field.line_edit.setText("Silica")
-        patch(inventory_screen, "upsert_inventory", raising(lambda: sqlite3.OperationalError("disk I/O error")))
+        patch(inventory_screen, "record_stock_edit", raising(lambda: sqlite3.OperationalError("disk I/O error")))
         check_write_failure(
             "a failed inventory add",
             inventory._on_add_clicked,
@@ -1130,12 +1132,18 @@ def run() -> bool:
         backup_win.editor.mark_clean()  # startup loaded the newest recipe
 
         FakeMessageBox.reset()
+        # Count the change, not the total: closing the guard window earlier in
+        # this suite now takes the automatic copy a stale backup gets on exit,
+        # so a fixed "exactly one file exists" would be asserting the wrong
+        # thing. What this check is about is that the action itself writes one
+        # copy and asks nothing.
+        before = len(list_backups(db_path))
         backup_win._on_backup_now()
         made = list_backups(db_path)
         check(
             "the backup action writes a copy with no dialog",
-            len(made) == 1 and FakeMessageBox.boxes == [],
-            f"{len(made)} copies, boxes={FakeMessageBox.boxes}",
+            len(made) == before + 1 and FakeMessageBox.boxes == [],
+            f"{len(made)} copies (before={before}), boxes={FakeMessageBox.boxes}",
         )
         check(
             "the copy it wrote is a usable database",
