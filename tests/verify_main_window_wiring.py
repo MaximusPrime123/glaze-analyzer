@@ -9,8 +9,10 @@ scale-to-stock signal reaches the editor, and that a save does not throw while
 rebuilding every library view. It also drives the three paths that rewrite the
 library behind the editor (a material merge, a bulk undo and a revision
 restore) through the window's own handlers, because the shared reload is only
-worth anything if it really runs, and the quit path's unsaved-edits guard,
-because that is the one that decides whether work survives the process.
+worth anything if it really runs, the quit path's unsaved-edits guard, because
+that is the one that decides whether work survives the process, and every menu
+action against a recorder, because a menu that opens nothing looks exactly like
+a menu that works.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import MagicMock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -502,6 +505,103 @@ def main() -> int:
             )
             quit_win.close()
             main_window_module.ask_unsaved_changes = original_ask
+        print("== every menu action reaches its handler ==")
+        # A scratch window whose slot methods are replaced by recorders before
+        # it is built: the menu binds whatever the attribute holds at
+        # construction, so triggering an action names the exact method it is
+        # wired to. Nothing else about the window is stubbed.
+        wired = {
+            "Back up database now": "_on_backup_now",
+            "Restore from backup…": "_on_restore_from_backup",
+            "Copy latest backup to…": "_on_copy_backup",
+            "Verify backups…": "_on_verify_backups",
+            "Export recipe sheet…": "_on_export_recipe",
+            "Print bucket label…": "_on_print_bucket_label",
+            "Export shopping list…": "_on_export_shopping_list",
+            "Recipe history…": "_on_open_recipe_history",
+            "Import recipe from text…": "_on_import_recipe_text",
+            "Undo bulk change…": "_on_undo_bulk_change",
+            "Preferences…": "_on_preferences",
+            "Search everything…": "_on_global_search",
+            "Bench mode…": "_on_open_bench_mode",
+            "Substitute a material…": "_on_open_substitution",
+            "Import materials from a file…": "_on_import_materials",
+            "Merge duplicate materials…": "_on_merge_materials",
+            "Tag manager…": "_on_open_tag_manager",
+            "Cone and temperature…": "_on_cone_converter",
+            "New kiln load…": "_on_new_kiln_load",
+            "Filter recipes by chemistry…": "_on_chemistry_filter",
+            "Prediction vs outcome…": "_on_fit_history",
+            "Defect guide…": "_on_defect_guide",
+            "Photo cleanup…": "_on_photo_cleanup",
+            "Library archive…": "_on_library_archive",
+        }
+        recorders = {name: MagicMock(name=name) for name in wired.values()}
+        originals = {name: getattr(MainWindow, name) for name in recorders}
+        for name, recorder in recorders.items():
+            setattr(MainWindow, name, recorder)
+        try:
+            if draft.exists():
+                draft.unlink()  # a stray draft would make construction prompt
+            menu_window = MainWindow(
+                db_path,
+                settings=AppSettings(
+                    QSettings(str(workdir / "menu-settings.ini"), QSettings.Format.IniFormat)
+                ),
+            )
+        finally:
+            for name, original in originals.items():
+                setattr(MainWindow, name, original)
+
+        try:
+            actions = {
+                action.text().replace("&", ""): action
+                for menu in menu_window.findChildren(QMenu)
+                for action in menu.actions()
+                if action.text()
+            }
+            for text, handler in wired.items():
+                action = actions.get(text)
+                if action is None:
+                    check(f"the menu action reaches its handler: {text}", False, "no such action")
+                    continue
+                action.trigger()
+                check(
+                    f"the menu action reaches its handler: {text}",
+                    recorders[handler].call_count == 1,
+                    f"{handler} ran {recorders[handler].call_count} time(s)",
+                )
+
+            # Offscreen never grants focus, so watch the call the action's
+            # lambda makes rather than asking where focus ended up.
+            focus_recorder = MagicMock(name="setFocus")
+            menu_window.recipe_search.setFocus = focus_recorder
+            actions["Search recipes…"].trigger()
+            check(
+                "the menu action reaches its handler: Search recipes…",
+                focus_recorder.call_count == 1,
+                f"setFocus ran {focus_recorder.call_count} time(s)",
+            )
+
+            # Undo and Redo are wired to the editor's own history rather than a
+            # window slot, so they are checked by effect.
+            menu_window.editor.name_edit.setText("menu undo probe")
+            menu_window.editor.flush_history()  # edits are coalesced until then
+            menu_window.undo_action.trigger()
+            check(
+                "the menu action reaches its handler: Undo",
+                menu_window.editor.name_edit.text() != "menu undo probe",
+                menu_window.editor.name_edit.text(),
+            )
+            menu_window.redo_action.trigger()
+            check(
+                "the menu action reaches its handler: Redo",
+                menu_window.editor.name_edit.text() == "menu undo probe",
+                menu_window.editor.name_edit.text(),
+            )
+        finally:
+            menu_window.editor.mark_clean()  # the undo probe left it modified
+            menu_window.close()
     finally:
         window.close()
         shutil.rmtree(workdir, ignore_errors=True)
