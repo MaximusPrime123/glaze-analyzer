@@ -50,6 +50,7 @@ from core.models import (
     add_material,
     add_recipe,
     get_firing_test,
+    get_material,
     get_material_by_name,
     get_recipe,
     list_clay_bodies,
@@ -1340,12 +1341,12 @@ def run() -> bool:
         fold_id = add_material(
             conn, Material(id=None, name="Preview fold", oxide_analysis={"SiO2": 100.0})
         )
-        save_recipe(
+        moved_recipe = save_recipe(
             conn,
             Recipe(id=None, name="Uses the folded row", target_cone="cone 6"),
             [(fold_id, 50.0, "percent", False)],
         )
-        save_recipe(
+        both_recipe = save_recipe(
             conn,
             Recipe(id=None, name="Uses both rows", target_cone="cone 6"),
             [(keep_id, 60.0, "percent", False), (fold_id, 40.0, "percent", False)],
@@ -1397,6 +1398,77 @@ def run() -> bool:
             and "Choose two different materials" in merge_dialog.preview.toPlainText(),
             merge_dialog.preview.toPlainText()[:80],
         )
+        # Put the pair back, then drive the real merge path: the boxes are
+        # recorded rather than shown, and the answer is chosen per call.
+        class MergeConfirmBox(FakeMessageBox):
+            answer = RealQMessageBox.StandardButton.Yes
+
+            @classmethod
+            def question(cls, _parent, title, text, *_a, **_k):
+                cls.boxes.append(("question", title, text))
+                return cls.answer
+
+        merge_dialog.target_combo.setCurrentIndex(merge_dialog.target_combo.findData(keep_id))
+        merge_dialog.source_combo.setCurrentIndex(merge_dialog.source_combo.findData(fold_id))
+        merge_box_original = material_merge_dialog.QMessageBox
+        material_merge_dialog.QMessageBox = MergeConfirmBox
+        try:
+            MergeConfirmBox.reset()
+            MergeConfirmBox.answer = RealQMessageBox.StandardButton.No
+            merge_dialog._on_merge()
+            # last()/the empty fallback keep a missing box a named failure
+            # rather than an IndexError that takes the whole suite down.
+            kind, title, text = FakeMessageBox.boxes[0] if FakeMessageBox.boxes else ("", "", "")
+            check(
+                "the confirmation names both sides and warns about the delete",
+                len(FakeMessageBox.boxes) == 1
+                and kind == "question"
+                and title == "Merge materials"
+                and 'Merge "Preview fold" into "Preview keep"?' in text
+                and "will be deleted" in text,
+                f"{kind} {title} {text}",
+            )
+            check(
+                "declining the confirmation merges nothing",
+                not merge_dialog.merged and get_material(conn, fold_id) is not None,
+                str(get_material(conn, fold_id)),
+            )
+
+            MergeConfirmBox.reset()
+            MergeConfirmBox.answer = RealQMessageBox.StandardButton.Yes
+            merge_dialog._on_merge()
+            check(
+                "confirming deletes the folded row",
+                merge_dialog.merged and get_material(conn, fold_id) is None,
+            )
+            check(
+                "confirming moves the recipes onto the kept row",
+                [item.material_id for item in get_recipe(conn, moved_recipe).items] == [keep_id]
+                and keep_id in [item.material_id for item in get_recipe(conn, both_recipe).items],
+            )
+            check(
+                "the dialog's cache is refreshed after the merge",
+                merge_dialog._cache.by_id(fold_id) is None
+                and merge_dialog._cache.by_id(keep_id) is not None,
+            )
+            check(
+                "the dialog keeps the report it merged",
+                merge_dialog.last_report is not None
+                and merge_dialog.last_report.source_name == "Preview fold",
+            )
+            info_kind, info_title, info_text = FakeMessageBox.last()
+            check(
+                "the summary box says what moved",
+                info_kind == "information" and "now use Preview keep" in info_text,
+                f"{info_kind} {info_title} {info_text}",
+            )
+            check(
+                "the dialog accepts itself so its caller knows it merged",
+                merge_dialog.result() == QDialog.Accepted,
+                str(merge_dialog.result()),
+            )
+        finally:
+            material_merge_dialog.QMessageBox = merge_box_original
         merge_dialog.close()
 
         print("== receiving stock ==")
