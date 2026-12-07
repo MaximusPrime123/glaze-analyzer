@@ -46,9 +46,11 @@ import ui.recipe_editor as recipe_editor
 from core.database import init_db
 from core.material_merge import merge_materials
 from core.models import (
+    ClayBody,
     FiringTest,
     Material,
     Recipe,
+    add_clay_body,
     add_firing_test,
     add_material,
     add_recipe,
@@ -918,6 +920,84 @@ def main() -> int:
             "a search firing opens its recipe",
             window.current_recipe_id == firing_recipe,
             str(window.current_recipe_id),
+        )
+
+        print("== the panels report back to the window ==")
+        # Real widgets and their real signals: every one of these connects was
+        # made in __init__ and no suite had ever fired it.
+
+        # -- firing_history_panel.heroPhotoChanged(int) ------------------------
+        # Open it first: a hero photo belongs to the recipe the panel is
+        # showing, which is the open one, so the emit names a real association.
+        window.open_recipe_by_id(found_recipe)
+        window.conn.execute(
+            "UPDATE recipes SET name = ? WHERE id = ?", ("Photo renamed", found_recipe)
+        )
+        window.conn.commit()
+        window.firing_history_panel.heroPhotoChanged.emit(found_recipe)
+        sidebar_names = [
+            window.recipe_list.item(i).text() for i in range(window.recipe_list.count())
+        ]
+        check(
+            "a hero photo change rebuilds the sidebar",
+            any(name.startswith("Photo renamed") for name in sidebar_names),
+            str(sidebar_names),
+        )
+        check(
+            "a hero photo change says so",
+            "Recipe photo updated" in window.statusBar().currentMessage(),
+            window.statusBar().currentMessage(),
+        )
+
+        # -- clay_bodies_screen.changed() --------------------------------------
+        add_clay_body(window.conn, ClayBody(id=None, name="Panel clay"))
+        window.clay_bodies_screen.changed.emit()
+        combo_texts = [
+            window.chem_panel.clay_body_combo.itemText(i)
+            for i in range(window.chem_panel.clay_body_combo.count())
+        ]
+        check(
+            "a clay-body change reaches the chemistry panel",
+            any(text.startswith("Panel clay") for text in combo_texts),
+            str(combo_texts),
+        )
+
+        # -- recipe_log_screen.recipeOpenRequested(int) ------------------------
+        # A different recipe than the one the hero check left open, so the
+        # switch is observable rather than already satisfied.
+        window.recipe_log_screen.recipeOpenRequested.emit(firing_recipe)
+        check(
+            "the recipe log's open request opens that recipe",
+            window.current_recipe_id == firing_recipe,
+            str(window.current_recipe_id),
+        )
+
+        # -- PreferencesDialog.saved() -----------------------------------------
+        class _SavingPreferences:
+            """Writes the setting then emits, as the real dialog's OK does."""
+
+            def __init__(self, settings, _parent=None):
+                self._settings = settings
+                self.saved = _FakeSignal()
+
+            def exec(self) -> int:
+                self._settings.set_draft_autosave_seconds(4)
+                self.saved.emit()
+                return 1
+
+        original_prefs = main_window_module.PreferencesDialog
+        main_window_module.PreferencesDialog = _SavingPreferences
+        try:
+            window._on_preferences()
+        finally:
+            main_window_module.PreferencesDialog = original_prefs
+        check(
+            "saving preferences applies the draft interval",
+            window.editor._draft_timer.interval()
+            == window.settings.draft_autosave_ms()
+            == 4000,
+            f"timer={window.editor._draft_timer.interval()} "
+            f"settings={window.settings.draft_autosave_ms()}",
         )
 
         print("== the draft autosave round trip ==")
