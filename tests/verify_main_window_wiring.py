@@ -6,7 +6,10 @@ The individual features have their own suites; this one is about the seams --
 that the window can be built at all against a real (throwaway) database, that
 every new tab is present, that a firing change refreshes the kiln log, that the
 scale-to-stock signal reaches the editor, and that a save does not throw while
-rebuilding every library view.
+rebuilding every library view. It also drives the two paths that rewrite the
+library behind the editor (a material merge and a bulk undo) through the
+window's own handlers, because the shared reload is only worth anything if it
+really runs.
 """
 
 from __future__ import annotations
@@ -23,9 +26,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication, QMenu
 
+import ui.main_window as main_window_module
 from core.database import init_db
-from core.models import FiringTest, Recipe, add_firing_test, add_recipe
+from core.material_merge import merge_materials
+from core.models import (
+    FiringTest,
+    Material,
+    Recipe,
+    add_firing_test,
+    add_material,
+    add_recipe,
+    get_material_by_name,
+    save_recipe,
+)
 from core.seed import seed_materials
+from core.undo_journal import list_undo_points, record_undo_point, restore_point
 from ui.main_window import MainWindow
 from ui.settings import AppSettings
 
@@ -118,6 +133,217 @@ def main() -> int:
         check("undo is applied through the editor", window.editor.undo() is True)
         window.editor.flush_history()
         check("undoing enables Redo", window.redo_action.isEnabled())
+
+        print("== a library rewrite reloads the open recipe ==")
+
+        def open_recipe(recipe_id: int) -> None:
+            """Reload the list, then open: refresh(select_id) selects silently."""
+            window._refresh_library_views()
+            window.open_recipe_by_id(recipe_id)
+
+        # Two throwaway materials, so the merge removes a row the open recipe
+        # really uses without disturbing the seeded library.
+        target_id = add_material(
+            window.conn,
+            Material(id=None, name="Reload target", oxide_analysis={"SiO2": 100.0}),
+        )
+        source_id = add_material(
+            window.conn,
+            Material(id=None, name="Reload source", oxide_analysis={"SiO2": 100.0}),
+        )
+        # The window's material cache predates these rows, and the editor
+        # resolves a recipe row through it -- without this the row loads blank.
+        window.cache.refresh()
+        merge_recipe = save_recipe(
+            window.conn,
+            Recipe(id=None, name="Merge check", target_cone="cone 6", amount_unit="percent"),
+            [(source_id, 100.0, "percent", False)],
+        )
+        open_recipe(merge_recipe)
+        row_ids = [state.material_id for state in window.editor.row_states()]
+        check(
+            "the open recipe starts on the material that will be merged away",
+            source_id in row_ids and target_id not in row_ids,
+            str(row_ids),
+        )
+
+        class _MergingDialog:
+            """Performs the merge for real; only the preview UI is skipped."""
+
+            def __init__(self, *_args):
+                self.merged = False
+
+            def exec(self) -> int:
+                merge_materials(window.conn, target_id, source_id)
+                self.merged = True
+                return 1
+
+        original_dialog = main_window_module.MaterialMergeDialog
+        main_window_module.MaterialMergeDialog = _MergingDialog
+        try:
+            window._on_merge_materials()
+        finally:
+            main_window_module.MaterialMergeDialog = original_dialog
+
+        stored = [
+            row["material_id"]
+            for row in window.conn.execute(
+                "SELECT material_id FROM recipe_items WHERE recipe_id = ?", (merge_recipe,)
+            )
+        ]
+        check("the merge re-pointed the stored row", stored == [target_id], str(stored))
+        row_ids = [state.material_id for state in window.editor.row_states()]
+        check(
+            "the merge re-read the open recipe instead of keeping its copy",
+            target_id in row_ids and source_id not in row_ids,
+            str(row_ids),
+        )
+        labels = [point.label for point in list_undo_points(window.conn)]
+        check(
+            "the merge left one undo point labelled for it",
+            labels == ["Merge materials"],
+            str(labels),
+        )
+        check(
+            "the merge reports what it did",
+            window.statusBar().currentMessage() == "Materials merged.",
+            window.statusBar().currentMessage(),
+        )
+
+        class _CancelledMergeDialog:
+            merged = False
+
+            def __init__(self, *_args):
+                pass
+
+            def exec(self) -> int:
+                return 0
+
+        main_window_module.MaterialMergeDialog = _CancelledMergeDialog
+        try:
+            window._on_merge_materials()
+        finally:
+            main_window_module.MaterialMergeDialog = original_dialog
+        after = [point.label for point in list_undo_points(window.conn)]
+        check(
+            "a merge the user cancelled leaves no undo point",
+            after == labels,
+            str(after),
+        )
+
+        print("== a bulk undo reloads the open recipe ==")
+        undo_recipe = save_recipe(
+            window.conn,
+            Recipe(id=None, name="Undo check", target_cone="cone 6", amount_unit="percent"),
+            [(target_id, 100.0, "percent", False)],
+        )
+        open_recipe(undo_recipe)
+        # Behind the editor: rename, journal that state, rename again -- so the
+        # undo has a name to put back that the editor has never seen.
+        window.conn.execute(
+            "UPDATE recipes SET name = ? WHERE id = ?", ("Undo check v2", undo_recipe)
+        )
+        window.conn.commit()
+        point_id = record_undo_point(window.conn, "Bulk tag change")
+        window.conn.execute(
+            "UPDATE recipes SET name = ? WHERE id = ?", ("Undo check v3", undo_recipe)
+        )
+        window.conn.commit()
+        restore_point(window.conn, point_id)
+        check(
+            "the editor still shows the name it loaded",
+            window.editor.name_edit.text() == "Undo check",
+            window.editor.name_edit.text(),
+        )
+        window._on_bulk_undone("Bulk tag change")
+        check(
+            "the undo re-read the recipe from the database",
+            window.editor.name_edit.text() == "Undo check v2",
+            window.editor.name_edit.text(),
+        )
+        check(
+            "the batch-note recipe name follows the re-read",
+            window.inventory_panel._recipe_name == "Undo check v2",
+            window.inventory_panel._recipe_name,
+        )
+        check(
+            "the undo says what it rolled back",
+            "Rolled back: Bulk tag change" in window.statusBar().currentMessage(),
+            window.statusBar().currentMessage(),
+        )
+
+        # The journal can outlive the recipe it names (deleted, then undone).
+        window.current_recipe_id = 999_999
+        detail = ""
+        try:
+            window._on_bulk_undone("gone")
+        except Exception as exc:  # noqa: BLE001 - any raise is the failure
+            detail = repr(exc)
+        check("an undo whose recipe no longer exists is ignored", not detail, detail)
+
+        print("== restoring a revision reloads the open recipe ==")
+        kaolin_id = get_material_by_name(window.conn, "EPK Kaolin").id
+        history_recipe = save_recipe(
+            window.conn,
+            Recipe(id=None, name="History check", target_cone="cone 6", amount_unit="percent"),
+            [(target_id, 100.0, "percent", False)],
+        )
+        open_recipe(history_recipe)
+        row_ids = [state.material_id for state in window.editor.row_states()]
+        check(
+            "the recipe opens on the material it was saved with",
+            target_id in row_ids,
+            str(row_ids),
+        )
+
+        class _RestoringHistoryDialog:
+            """Restores an older formulation for real; the history UI is skipped."""
+
+            def __init__(self, _conn, recipe_id, _material_names, _parent):
+                self._recipe_id = recipe_id
+                self.restored = False
+
+            def exec(self) -> int:
+                window.conn.execute(
+                    "UPDATE recipes SET name = ?, batch_weight = ? WHERE id = ?",
+                    ("History check restored", 750.0, self._recipe_id),
+                )
+                window.conn.execute(
+                    "UPDATE recipe_items SET material_id = ? WHERE recipe_id = ?",
+                    (kaolin_id, self._recipe_id),
+                )
+                window.conn.commit()
+                self.restored = True
+                return 1
+
+        original_history = main_window_module.RevisionHistoryDialog
+        main_window_module.RevisionHistoryDialog = _RestoringHistoryDialog
+        try:
+            window._on_open_recipe_history()
+        finally:
+            main_window_module.RevisionHistoryDialog = original_history
+
+        check(
+            "the restore re-read the recipe's name",
+            window.editor.name_edit.text() == "History check restored",
+            window.editor.name_edit.text(),
+        )
+        row_ids = [state.material_id for state in window.editor.row_states()]
+        check(
+            "the restore re-read the recipe's rows",
+            kaolin_id in row_ids and target_id not in row_ids,
+            str(row_ids),
+        )
+        check(
+            "the restore re-read the saved batch size",
+            abs(window.editor.batch_weight_spin.value() - 750.0) < 0.01,
+            str(window.editor.batch_weight_spin.value()),
+        )
+        check(
+            "the restore reports what it did",
+            "Restored an earlier version" in window.statusBar().currentMessage(),
+            window.statusBar().currentMessage(),
+        )
 
         print("== variants follows the open recipe ==")
         window.open_recipe_by_id(recipe_id)
