@@ -9,7 +9,8 @@ scale-to-stock signal reaches the editor, and that a save does not throw while
 rebuilding every library view. It also drives the three paths that rewrite the
 library behind the editor (a material merge, a bulk undo and a revision
 restore) through the window's own handlers, because the shared reload is only
-worth anything if it really runs.
+worth anything if it really runs, and the quit path's unsaved-edits guard,
+because that is the one that decides whether work survives the process.
 """
 
 from __future__ import annotations
@@ -23,7 +24,8 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import QApplication, QMenu
 
 import ui.main_window as main_window_module
@@ -37,6 +39,7 @@ from core.models import (
     add_material,
     add_recipe,
     get_material_by_name,
+    get_recipe,
     save_recipe,
 )
 from core.seed import seed_materials
@@ -69,7 +72,12 @@ def main() -> int:
     conn.close()
 
     app = QApplication.instance() or QApplication([])
-    window = MainWindow(db_path)
+    # Injected settings, so closing this window at the end of the run writes
+    # its geometry and last recipe to a temp ini rather than the real one.
+    main_settings = AppSettings(
+        QSettings(str(workdir / "main-settings.ini"), QSettings.Format.IniFormat)
+    )
+    window = MainWindow(db_path, settings=main_settings)
     try:
         print("== tabs ==")
         labels = [window.side_tabs.tabText(i) for i in range(window.side_tabs.count())]
@@ -400,6 +408,100 @@ def main() -> int:
             )
         finally:
             window2.close()
+
+        print("== the quit path consults the unsaved-edits guard ==")
+        # A dedicated window with its own temp settings: closing persists
+        # geometry and the last recipe, and a suite must not write the
+        # machine's real QSettings.
+        draft = workdir / "drafts" / "recipe_draft.json"
+        if draft.exists():
+            draft.unlink()  # a stray draft would make construction prompt
+        quit_settings = AppSettings(
+            QSettings(str(workdir / "quit-settings.ini"), QSettings.Format.IniFormat)
+        )
+        quit_win = MainWindow(db_path, settings=quit_settings)
+        original_ask = main_window_module.ask_unsaved_changes
+        try:
+            quit_win._refresh_library_views()
+            quit_win.open_recipe_by_id(merge_recipe)
+            stored_name = get_recipe(quit_win.conn, merge_recipe).name
+            quit_win.editor.name_edit.setText("Quit check edited")
+
+            main_window_module.ask_unsaved_changes = (
+                lambda _parent, _name: main_window_module.UNSAVED_CANCEL
+            )
+            event = QCloseEvent()
+            quit_win.closeEvent(event)
+            check("Cancel keeps the window open", not event.isAccepted())
+            check(
+                "Cancel leaves the edits in the editor",
+                quit_win.editor.name_edit.text() == "Quit check edited"
+                and quit_win.editor.is_modified(),
+            )
+            check(
+                "Cancel writes nothing to the database",
+                get_recipe(quit_win.conn, merge_recipe).name == stored_name,
+                get_recipe(quit_win.conn, merge_recipe).name,
+            )
+
+            # Clicking another recipe while modified must put the row back, or
+            # the sidebar would point at a recipe the editor is not showing.
+            other_id = add_recipe(
+                quit_win.conn, Recipe(id=None, name="Quit bystander", target_cone="cone 6")
+            )
+            quit_win._refresh_library_views()
+            quit_win._select_recipe_silently(merge_recipe)
+            quit_win.open_recipe_by_id(other_id)
+            shown = quit_win.recipe_list.currentItem()
+            check(
+                "a cancelled switch puts the list selection back",
+                shown is not None and shown.data(Qt.ItemDataRole.UserRole) == merge_recipe,
+                str(shown.data(Qt.ItemDataRole.UserRole)) if shown else "no row",
+            )
+            check(
+                "a cancelled switch keeps the open recipe",
+                quit_win.current_recipe_id == merge_recipe,
+                str(quit_win.current_recipe_id),
+            )
+            check(
+                "a cancelled switch leaves the editor's edits alone",
+                quit_win.editor.name_edit.text() == "Quit check edited",
+                quit_win.editor.name_edit.text(),
+            )
+
+            main_window_module.ask_unsaved_changes = (
+                lambda _parent, _name: main_window_module.UNSAVED_SAVE
+            )
+            event = QCloseEvent()
+            quit_win.closeEvent(event)
+            check("Save closes the window", event.isAccepted())
+            check(
+                "Save wrote the edits before closing",
+                get_recipe(quit_win.conn, merge_recipe).name == "Quit check edited",
+                get_recipe(quit_win.conn, merge_recipe).name,
+            )
+            check("Save leaves the editor clean", not quit_win.editor.is_modified())
+
+            quit_win.editor.name_edit.setText("Quit check discarded")
+            main_window_module.ask_unsaved_changes = (
+                lambda _parent, _name: main_window_module.UNSAVED_DISCARD
+            )
+            event = QCloseEvent()
+            quit_win.closeEvent(event)
+            check("Discard closes the window", event.isAccepted())
+            check(
+                "Discard does not write the abandoned edits",
+                get_recipe(quit_win.conn, merge_recipe).name == "Quit check edited",
+                get_recipe(quit_win.conn, merge_recipe).name,
+            )
+        finally:
+            # The editor is still modified after Discard; answer the prompt on
+            # the way out rather than letting a real dialog block the suite.
+            main_window_module.ask_unsaved_changes = (
+                lambda _parent, _name: main_window_module.UNSAVED_DISCARD
+            )
+            quit_win.close()
+            main_window_module.ask_unsaved_changes = original_ask
     finally:
         window.close()
         shutil.rmtree(workdir, ignore_errors=True)
