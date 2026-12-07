@@ -10,11 +10,27 @@ A snapshot is denormalized on purpose: it carries material ids *and* the
 names at save time, so a revision still reads correctly after a material is
 renamed or a row is deleted. Old revisions are the record of what was
 actually mixed and fired -- they must not change when the library does.
+
+That promise only held for the formulation, not for the predicted result: the
+chemistry was recomputed from the CURRENT material analyses every time a
+revision was displayed, so correcting one analysis silently rewrote the
+meaning of every firing ever logged. Snapshots now carry `materials` (the
+analyses as they stood) and `chemistry` (the summary they produced), and
+readers use those when present. Snapshots saved before this have neither;
+`has_frozen_chemistry` is how a reader tells the difference, and the next
+ordinary save backfills the newest one in place without inventing a new
+revision.
 """
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any, Optional
+
+# The keys that are NOT part of the formulation itself. Comparing snapshots
+# for "did this save change anything" must ignore them, or correcting a
+# material analysis would look like an edit to every recipe that uses it.
+FROZEN_KEYS: tuple[str, ...] = ("materials", "chemistry")
 
 # Scalar header fields a diff reports, in display order. The batch size is not
 # one of them: its weight and unit belong together on a single line, so
@@ -51,12 +67,21 @@ def _batch_line(old: dict[str, Any], new: dict[str, Any]) -> Optional[str]:
     return f"batch weight: {before[0]:g} {before[1]} -> {after[0]:g} {after[1]}"
 
 
-def snapshot_from_recipe(recipe) -> dict[str, Any]:
+def snapshot_from_recipe(
+    recipe,
+    analyses: Optional[dict[int, dict[str, Any]]] = None,
+) -> dict[str, Any]:
     """The dict stored for one saved state of `recipe`.
 
     Items are sorted by (section, material id) so two snapshots taken from the
     same formulation always serialize identically -- otherwise SQLite's row
     order would make every save look like a change.
+
+    `analyses` maps material id -> {"name", "oxide_analysis", "loi"}. When
+    given, the snapshot freezes those inputs and the chemistry summary they
+    produce; when omitted (a caller that has no database at hand, or an old
+    snapshot being read back) it stores the formulation alone, exactly as
+    before.
     """
     items = [
         {
@@ -69,7 +94,7 @@ def snapshot_from_recipe(recipe) -> dict[str, Any]:
         for item in recipe.items
     ]
     items.sort(key=lambda it: (it["is_addition"], it["material_id"]))
-    return {
+    snapshot: dict[str, Any] = {
         "name": recipe.name,
         "target_cone": recipe.target_cone or "",
         "notes": recipe.notes or "",
@@ -78,6 +103,72 @@ def snapshot_from_recipe(recipe) -> dict[str, Any]:
         "batch_weight_unit": recipe.batch_weight_unit,
         "tags": recipe.tags or "",
         "items": items,
+    }
+    if analyses:
+        frozen: dict[str, Any] = {}
+        chemistry_items: list[tuple[Any, float]] = []
+        for item in recipe.items:
+            data = analyses.get(item.material_id)
+            if data is None:
+                continue
+            oxide_analysis = data.get("oxide_analysis") or {}
+            frozen[str(item.material_id)] = {
+                "name": data.get("name") or item.material_name or f"Material {item.material_id}",
+                "oxide_analysis": oxide_analysis,
+                "loi": data.get("loi"),
+            }
+            chemistry_items.append((
+                SimpleNamespace(
+                    name=frozen[str(item.material_id)]["name"],
+                    oxide_analysis=oxide_analysis,
+                    loi=data.get("loi"),
+                ),
+                item.amount,
+            ))
+        if frozen:
+            snapshot["materials"] = frozen
+            # Imported here, not at module level: core.models imports this
+            # module at load, and importing the core.chemistry package runs
+            # its __init__, which imports core.models -- a module-level import
+            # would close that loop while models is still half-built.
+            from core.chemistry.summary import summarize_chemistry
+
+            summary = summarize_chemistry(chemistry_items, recipe.target_cone or None)
+            if summary:
+                snapshot["chemistry"] = summary
+    return snapshot
+
+
+def formulation_of(snapshot: dict[str, Any]) -> dict[str, Any]:
+    """A snapshot minus the frozen analyses and chemistry.
+
+    Two snapshots with equal formulations are the same recipe revision even
+    if they froze different analyses (because a material was corrected in
+    between) -- that is what keeps an analysis fix from looking like an edit
+    to every recipe using it.
+    """
+    return {key: value for key, value in snapshot.items() if key not in FROZEN_KEYS}
+
+
+def has_frozen_chemistry(snapshot: dict[str, Any]) -> bool:
+    """True when this snapshot carries the analyses/chemistry it was saved with."""
+    return bool(snapshot.get("chemistry")) and bool(snapshot.get("materials"))
+
+
+def frozen_materials(snapshot: dict[str, Any]) -> dict[int, SimpleNamespace]:
+    """The snapshot's frozen materials, keyed by id, for recomputation.
+
+    Empty for a snapshot saved before chemistry was frozen -- callers must
+    say "computed from current analyses" in that case rather than presenting
+    a recomputation as if it were the historical result.
+    """
+    return {
+        int(material_id): SimpleNamespace(
+            name=data.get("name", f"Material {material_id}"),
+            oxide_analysis=data.get("oxide_analysis") or {},
+            loi=data.get("loi"),
+        )
+        for material_id, data in (snapshot.get("materials") or {}).items()
     }
 
 
