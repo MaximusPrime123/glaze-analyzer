@@ -35,8 +35,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from support import seeded_conn
 
-from core.models import get_material_by_name, list_materials
+from core.models import Material, RecipeItem, get_material_by_name, list_materials
 from core.chemistry import (
+    UMFResult,
+    umf_from_recipe,
     compute_umf,
     estimate_coe,
     recommend_cone,
@@ -45,6 +47,7 @@ from core.chemistry import (
     solve_formulation,
     suggest_substitutes,
 )
+from core.chemistry import reference_data as ref
 
 PASS = []
 FAIL = []
@@ -280,6 +283,128 @@ def run():
 
     no_such_material_subs = suggest_substitutes(frit_3124, [])
     check("Substitute suggester handles an empty pool without crashing", no_such_material_subs == [])
+
+    # ===================================================================
+    # 5. UMF guards and the recipe wrapper
+    # ===================================================================
+    print("== UMF guards ==")
+
+    empty = compute_umf([])
+    check(
+        "an empty recipe is refused with a zero-weight warning",
+        len(empty.warnings) == 1
+        and "zero or negative total weight" in empty.warnings[0]
+        and not empty.flux
+        and not empty.fired_oxide_wt_pct,
+        str(empty.warnings),
+    )
+
+    non_positive = [compute_umf([(whiting, 0.0)]), compute_umf([(whiting, -5.0)])]
+    check(
+        "a zero or negative total weight is refused, not divided by",
+        all(
+            len(result.warnings) == 1
+            and "zero or negative total weight" in result.warnings[0]
+            and not result.flux
+            and not result.fired_oxide_wt_pct
+            for result in non_positive
+        ),
+        str([result.warnings for result in non_positive]),
+    )
+
+    mystery = Material(id=None, name="Mystery", oxide_analysis={"KNaO": 100.0})
+    unknown = compute_umf([(mystery, 100.0)])
+    check(
+        "an unrecognized oxide is named and dropped",
+        any("Unrecognized" in warning and "KNaO" in warning for warning in unknown.warnings),
+        str(unknown.warnings),
+    )
+    check(
+        "a recipe left with no recognized oxides says so instead of normalizing",
+        any("no recognized oxide content" in warning for warning in unknown.warnings)
+        and not unknown.fired_oxide_wt_pct
+        and not unknown.flux,
+        str(unknown.warnings),
+    )
+
+    # Every classified oxide currently has a molecular weight, so exercise the
+    # skip branch by removing one; the rest of the recipe must stay usable.
+    saved_silica_mw = ref.MOLECULAR_WEIGHTS.pop("SiO2")
+    try:
+        no_mw = compute_umf([(whiting, 50.0), (silica, 50.0)])
+    finally:
+        ref.MOLECULAR_WEIGHTS["SiO2"] = saved_silica_mw
+    check(
+        "an oxide with no molecular weight is skipped, leaving the rest usable",
+        approx(no_mw.flux.get("CaO", 0.0), 1.0, 1e-9)
+        and "SiO2" not in no_mw.ro2
+        and "SiO2" in no_mw.fired_oxide_wt_pct,
+        f"flux={no_mw.flux} ro2={no_mw.ro2}",
+    )
+
+    buckets = UMFResult(
+        flux={"CaO": 0.6},
+        r2o3={"Al2O3": 0.2},
+        ro2={"SiO2": 3.0},
+        minor={"Fe2O3": 0.1},
+    )
+    check(
+        "umf() reads every bucket and returns zero for an unknown oxide",
+        buckets.umf("CaO") == 0.6
+        and buckets.umf("Al2O3") == 0.2
+        and buckets.umf("SiO2") == 3.0
+        and buckets.umf("Fe2O3") == 0.1
+        and buckets.umf("KNaO") == 0.0,
+        f"CaO={buckets.umf('CaO')} unknown={buckets.umf('KNaO')}",
+    )
+
+    percent_items = [
+        RecipeItem(id=None, recipe_id=1, material_id=whiting.id, amount=50.0),
+        RecipeItem(id=None, recipe_id=1, material_id=silica.id, amount=50.0),
+    ]
+    mixed_items = [
+        percent_items[0],
+        RecipeItem(
+            id=None,
+            recipe_id=1,
+            material_id=silica.id,
+            amount=50.0,
+            amount_unit="grams",
+        ),
+    ]
+    mixed_error = None
+    try:
+        umf_from_recipe(mixed_items, {whiting.id: whiting, silica.id: silica})
+    except ValueError as exc:
+        mixed_error = str(exc)
+    check(
+        "umf_from_recipe refuses a recipe that mixes percent and grams",
+        mixed_error is not None and "mixes amount units" in mixed_error,
+        str(mixed_error),
+    )
+
+    missing_error = None
+    missing_item = RecipeItem(
+        id=None, recipe_id=1, material_id=999999, amount=10.0
+    )
+    try:
+        umf_from_recipe([missing_item], {})
+    except KeyError as exc:
+        missing_error = str(exc)
+    check(
+        "umf_from_recipe names a material id missing from its map",
+        missing_error is not None and "999999" in missing_error,
+        str(missing_error),
+    )
+
+    wrapped = umf_from_recipe(percent_items, {whiting.id: whiting, silica.id: silica})
+    direct = compute_umf([(whiting, 50.0), (silica, 50.0)])
+    check(
+        "umf_from_recipe matches compute_umf for a consistent recipe",
+        approx(wrapped.flux.get("CaO", 0.0), direct.flux.get("CaO", 0.0), 1e-12)
+        and approx(wrapped.ro2.get("SiO2", 0.0), direct.ro2.get("SiO2", 0.0), 1e-12),
+        f"wrapped={wrapped.ro2.get('SiO2')} direct={direct.ro2.get('SiO2')}",
+    )
 
     # ===================================================================
     # Report
