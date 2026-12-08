@@ -99,6 +99,37 @@ class RecordedDialogMixin:
         return super().exec()
 
 
+def table_state(table) -> dict:
+    """Geometry and tooltip coverage of a preview table, for layout checks.
+
+    The blend dialogs draw single-line rows that elide, so a layout check has
+    to know that every row is one line tall, how many fit, and that each cell
+    can still be read from its tooltip.
+    """
+    row_heights = [table.rowHeight(row) for row in range(table.rowCount())]
+    cells = [
+        table.item(row, column)
+        for row in range(table.rowCount())
+        for column in range(table.columnCount())
+    ]
+    return {
+        "points": table.rowCount(),
+        "row_heights": sorted(set(row_heights)),
+        "rows_fit": sum(row_heights) <= table.viewport().height(),
+        "visible_rows": table.viewport().height() // max(min(row_heights, default=1), 1),
+        "cells": len(cells),
+        # Single-line rows can elide, so a cell whose tooltip isn't its text
+        # would be hiding a value the user can't hover to read.
+        "tooltips": all(
+            cell is not None and cell.toolTip() == cell.text() for cell in cells
+        ),
+        "widths": [
+            table.columnWidth(column) for column in range(table.columnCount())
+        ],
+        "scroll_max": table.verticalScrollBar().maximum(),
+    }
+
+
 def find_sidebar_button(window, text: str):
     return next(
         (

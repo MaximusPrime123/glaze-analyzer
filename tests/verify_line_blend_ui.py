@@ -58,6 +58,7 @@ from ui_dialog_support import (
     find_generate_button,
     find_sidebar_button,
     run_dialog,
+    table_state,
 )
 
 reporter = Reporter()
@@ -323,28 +324,7 @@ def main() -> int:
         def compact_rows(dialog):
             select_pair(dialog, recipe_a, recipe_b)
             QApplication.processEvents()
-            table = dialog.table
-            row_heights = {table.rowHeight(row) for row in range(table.rowCount())}
-            cells = [
-                table.item(row, column)
-                for row in range(table.rowCount())
-                for column in range(table.columnCount())
-            ]
-            dialog.row_fit = {
-                "row_heights": sorted(row_heights),
-                "visible_rows": table.viewport().height() // max(min(row_heights), 1),
-                "cells": len(cells),
-                # Single-line rows can elide, so a cell whose tooltip isn't its
-                # text would be hiding a value the user can't hover to read.
-                "tooltips": all(
-                    cell is not None and cell.toolTip() == cell.text()
-                    for cell in cells
-                ),
-                "widths": [
-                    table.columnWidth(column)
-                    for column in range(table.columnCount())
-                ],
-            }
+            dialog.row_fit = table_state(dialog.table)
 
         dialog = run(compact_rows)
         check(
@@ -377,13 +357,9 @@ def main() -> int:
                     < dialog.height()
                 )
 
-            row_heights = [table.rowHeight(row) for row in range(table.rowCount())]
             at_default = {
                 "dialog": (dialog.width(), dialog.height()),
-                "points": table.rowCount(),
-                "row_heights": sorted(set(row_heights)),
-                "rows_fit": sum(row_heights) <= table.viewport().height(),
-                "scroll_max": scrollbar.maximum(),
+                **table_state(table),
                 "buttons_inside": buttons_inside(),
             }
 

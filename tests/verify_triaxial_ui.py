@@ -60,6 +60,7 @@ from ui_dialog_support import (
     find_generate_button,
     find_sidebar_button,
     run_dialog,
+    table_state,
 )
 
 reporter = Reporter()
@@ -329,26 +330,9 @@ def main() -> int:
         def default_grid_fits(dialog):
             select_triple(dialog, recipe_1, recipe_2, recipe_3)
             QApplication.processEvents()
-            table = dialog.table
-            row_heights = {table.rowHeight(row) for row in range(table.rowCount())}
-            cells = [
-                table.item(row, column)
-                for row in range(table.rowCount())
-                for column in range(table.columnCount())
-            ]
-            widths = [table.columnWidth(column) for column in range(table.columnCount())]
             dialog.grid_fit = {
                 "dialog": (dialog.width(), dialog.height()),
-                "row_heights": sorted(row_heights),
-                "visible_rows": table.viewport().height() // max(min(row_heights), 1),
-                "cells": len(cells),
-                # Single-line rows can elide, so a cell whose tooltip isn't its
-                # text would be hiding a value the user can't hover to read.
-                "tooltips": all(
-                    cell is not None and cell.toolTip() == cell.text()
-                    for cell in cells
-                ),
-                "widths": widths,
+                **table_state(dialog.table),
             }
 
         dialog = run(default_grid_fits)
@@ -422,16 +406,12 @@ def main() -> int:
                 dialog, generate.rect().bottomRight()
             ).y()
             close_bottom = close.mapTo(dialog, close.rect().bottomRight()).y()
+            state = table_state(dialog.table)
             dialog.layout_state = {
-                "rows": dialog.table.rowCount(),
-                "scroll_max": dialog.table.verticalScrollBar().maximum(),
+                "rows": state["points"],
+                "scroll_max": state["scroll_max"],
                 "table_height": dialog.table.height(),
-                "row_heights": sorted(
-                    {
-                        dialog.table.rowHeight(row)
-                        for row in range(dialog.table.rowCount())
-                    }
-                ),
+                "row_heights": state["row_heights"],
                 "generate_visible": generate.isVisible(),
                 "close_visible": close.isVisible(),
                 "buttons_inside": generate_bottom < dialog.height()
