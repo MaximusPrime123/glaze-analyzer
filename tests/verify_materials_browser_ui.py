@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -350,6 +351,37 @@ def main() -> int:
             and row_for("EPK Kaolin") < 0
             and browser.table.rowCount() == len(window.cache.materials),
             f"rows={browser.table.rowCount()} cache={len(window.cache.materials)}",
+        )
+
+        print("== a delete that fails ==")
+        BoxRecorder.reset(answers=[RealQMessageBox.StandardButton.Yes])
+        whiting_row = row_for("Whiting")
+        whiting_delete = (
+            browser.table.cellWidget(whiting_row, COL_DELETE)
+            if whiting_row >= 0
+            else None
+        )
+        original_delete = materials_browser_module.delete_material
+
+        def fail_delete(*_args, **_kwargs):
+            raise sqlite3.OperationalError("database is locked")
+
+        materials_browser_module.delete_material = fail_delete
+        try:
+            if whiting_delete is not None:
+                whiting_delete.click()
+        finally:
+            materials_browser_module.delete_material = original_delete
+        check(
+            "a failed delete is reported and keeps the material",
+            len(BoxRecorder.questions) == 1
+            and len(BoxRecorder.warnings) == 1
+            and BoxRecorder.warnings[0][0] == "Could not delete"
+            and 'Could not delete "Whiting": database is locked'
+            in BoxRecorder.warnings[0][1]
+            and get_material_by_name(window.conn, "Whiting") is not None
+            and row_for("Whiting") >= 0,
+            str(BoxRecorder.warnings),
         )
 
         print("== declining a delete ==")
