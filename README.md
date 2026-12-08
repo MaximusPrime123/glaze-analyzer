@@ -1288,8 +1288,8 @@ New suites (18): `verify_main_window_wiring` (the tabs/menus/signals above),
 `verify_scale_to_stock`, `verify_materials_audit`, `verify_compound_oxides`,
 `verify_material_import`, `verify_material_merge`, `verify_tag_manager`,
 `verify_global_search`, `verify_print_export`, `verify_photo_backup`,
-`verify_cone_temps` and `verify_schema_version`. **All 2441 automated checks
-pass across 61 suites** (`python run_all_tests.py`). The dialogs were driven
+`verify_cone_temps` and `verify_schema_version`. **All 2454 automated checks
+pass across 62 suites** (`python run_all_tests.py`). The dialogs were driven
 offscreen in their suites; they were not visually inspected, and the
 standalone build was not rebuilt in this pass (it is now, by the follow-up
 work below).
@@ -1415,7 +1415,7 @@ New suites (14): `verify_revision_chemistry`, `verify_undo_journal`,
 `verify_firings`, `verify_backup_verify`, `verify_photo_store`,
 `verify_library_archive`, `verify_fit_record`, `verify_recipe_filter`,
 `verify_defect_guide`, `verify_settings`, `verify_smoke_entry`.
-**All 2441 automated checks pass across 61 suites**, and the packaged app
+**All 2454 automated checks pass across 62 suites**, and the packaged app
 passes its own smoke test.
 
 ### The safety pass: failure paths, durable notes and two measuring tools
@@ -1469,6 +1469,13 @@ checks the new recipe in the editor in percent, grams and mixed-unit pastes.
 a file, corrects a guessed mapping before importing, exercises add and update
 modes (including declining an update), reloads a second file, and covers
 unreadable files, unreadable rows and a failed write that leaves no undo point.
+
+`verify_materials_browser_ui` opens the Materials Database tab and works it the
+way the tab is used: its Add button opens a blank material dialog, a row's Edit
+button opens that material, and the row's delete button covers both outcomes --
+a material used by a saved recipe is refused with the recipe named, while one
+tracked in inventory asks first and takes its inventory row with it. A declined
+delete leaves the material and its row in place.
 
 ## Not built yet / known limitations
 
