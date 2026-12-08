@@ -21,8 +21,11 @@ from pathlib import Path
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PySide6.QtWidgets import QApplication
+
+from ui_dialog_support import table_state
 
 from core.database import get_connection
 from core.materials_audit import (
@@ -169,6 +172,19 @@ def run():
         screen = MaterialsAuditScreen(conn, cache)
         check("the table shows every finding", screen.table.rowCount() == len(findings), f"{screen.table.rowCount()} vs {len(findings)}")
         check("the summary line is populated", bool(screen.summary_label.text().strip()))
+
+        screen.resize(900, 520)
+        screen.show()
+        app.processEvents()
+        audit_layout = table_state(screen.table)
+        screen.close()
+        check(
+            "the audit table keeps one-line rows with every cell readable",
+            len(audit_layout["row_heights"]) == 1
+            and audit_layout["cells"] == screen.table.rowCount() * 4
+            and audit_layout["tooltips_present"],
+            str(audit_layout),
+        )
 
         screen.filter_edit.setText("Bad Total")
         check("filtering narrows the table", screen.table.rowCount() == len(by_material["Bad Total"]), str(screen.table.rowCount()))

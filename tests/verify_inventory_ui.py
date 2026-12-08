@@ -217,6 +217,20 @@ try:
     )
     check("a clean ledger shows no warning", panel.reconcile_label.isHidden(), "")
 
+    panel.resize(760, 560)
+    panel.show()
+    app.processEvents()
+    needs_layout = table_state(panel.needs_table)
+    panel.close()
+    check(
+        "the needs table keeps one-line rows with every cell readable",
+        len(needs_layout["row_heights"]) == 1
+        and needs_layout["visible_rows"] >= 3
+        and needs_layout["cells"] == 12
+        and needs_layout["tooltips_present"],
+        str(needs_layout),
+    )
+
     before = get_inventory_item(conn, custer.id).quantity
     with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
         panel._on_deduct_clicked()

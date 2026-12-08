@@ -99,6 +99,11 @@ class MaterialsAuditScreen(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        # One line per row: wrapping stretched a row to fit a long problem
+        # description, so a few verbose findings hid the rest of the list.
+        # Single-line cells may elide, so every cell tooltips its full text.
+        self.table.setWordWrap(False)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
         self.table.itemDoubleClicked.connect(lambda _item: self._on_edit_clicked())
 
@@ -151,6 +156,11 @@ class MaterialsAuditScreen(QWidget):
             self.table.setItem(row, COL_USED_IN, QTableWidgetItem(finding.used_in))
         self.table.blockSignals(False)
         self.table.resizeRowsToContents()
+        for row in range(self.table.rowCount()):
+            for column in range(self.table.columnCount()):
+                cell = self.table.item(row, column)
+                if cell is not None:
+                    cell.setToolTip(cell.text())
         self._on_selection_changed()
 
     # -- actions --------------------------------------------------------------

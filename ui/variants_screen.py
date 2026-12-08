@@ -172,6 +172,12 @@ class VariantsScreen(QWidget):
             self.table.setColumnWidth(column, width)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        # One line per row: wrapping stretched a row to fit a long recipe name,
+        # so a full family pushed its last members out of view. Single-line
+        # cells may elide, so every cell without a richer caption tooltips its
+        # own text (the Stull and defects cells keep their longer caption).
+        self.table.setWordWrap(False)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
 
@@ -300,6 +306,11 @@ class VariantsScreen(QWidget):
             self.table.setCellWidget(row, COL_OPEN, open_btn)
 
         self.table.resizeRowsToContents()
+        for row in range(self.table.rowCount()):
+            for column in range(self.table.columnCount()):
+                cell = self.table.item(row, column)
+                if cell is not None and not cell.toolTip():
+                    cell.setToolTip(cell.text())
 
     # -- lineage editing ---------------------------------------------------------
 

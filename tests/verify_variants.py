@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from PySide6.QtWidgets import QApplication
 
 from support import seeded_conn
+from ui_dialog_support import table_state
 
 from core.models import (
     FiringTest,
@@ -162,6 +163,20 @@ def run() -> None:
         screen.table.item(0, COL_STULL).toolTip() == format_stull_summary(expected.stull),
     )
     check("different chemistry produces a different COE cell", screen.table.item(0, COL_COE).text() != screen.table.item(row_for(screen, "B Step 50"), COL_COE).text())
+
+    screen.resize(1200, 400)
+    screen.show()
+    app.processEvents()
+    variants_layout = table_state(screen.table)
+    screen.close()
+    check(
+        "the variants table keeps one-line rows with every cell readable",
+        len(variants_layout["row_heights"]) == 1
+        # 12 columns, but COL_OPEN holds a button and no item.
+        and variants_layout["cells"] == screen.table.rowCount() * 11
+        and variants_layout["tooltips_present"],
+        str(variants_layout),
+    )
 
     print("== screen: firing summary ==")
     check("a recipe with no firings shows 0", screen.table.item(row_for(screen, "A Step 25"), COL_FIRINGS).text() == "0")

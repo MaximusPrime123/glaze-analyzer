@@ -21,7 +21,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QWidget,
@@ -121,7 +121,15 @@ class InventoryPanel(QWidget):
         # -- needs table -------------------------------------------------------
         self.needs_table = QTableWidget(0, 4, self)
         self.needs_table.setHorizontalHeaderLabels(["Material", "Needed", "On hand", "Status"])
-        self.needs_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        needs_header = self.needs_table.horizontalHeader()
+        # The material name takes the room; the quantities and status need only
+        # their own width. One line per row: wrapping stretched a row to fit a
+        # long name, so a few verbose rows hid the rest of the list.
+        needs_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for column in (1, 2, 3):
+            needs_header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+        self.needs_table.setWordWrap(False)
+        self.needs_table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.needs_table.verticalHeader().setVisible(False)
         self.needs_table.itemSelectionChanged.connect(self._update_stock_actions)
         self.needs_table.itemDoubleClicked.connect(lambda *_args: self._on_history_clicked())
@@ -135,6 +143,8 @@ class InventoryPanel(QWidget):
         self.shopping_table = QTableWidget(0, 2, self)
         self.shopping_table.setHorizontalHeaderLabels(["Material", "Need to buy"])
         self.shopping_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.shopping_table.setWordWrap(False)
+        self.shopping_table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.shopping_table.verticalHeader().setVisible(False)
         self.shopping_empty_label = QLabel("Nothing needed -- inventory covers this batch.", self)
         self.shopping_empty_label.setStyleSheet("color: #2e7d32;")
@@ -369,6 +379,15 @@ class InventoryPanel(QWidget):
         self.review_label.setVisible(False)
         self.cost_label.setText("—")
 
+    @staticmethod
+    def _tooltip_cells(table: QTableWidget) -> None:
+        """Give every text cell its full text as a tooltip (rows are one line)."""
+        for row in range(table.rowCount()):
+            for column in range(table.columnCount()):
+                cell = table.item(row, column)
+                if cell is not None and not cell.toolTip():
+                    cell.setToolTip(cell.text())
+
     def _populate_needs_table(self, needs: list[MaterialNeed]) -> None:
         self.needs_table.setRowCount(len(needs))
         for row, need in enumerate(needs):
@@ -386,6 +405,7 @@ class InventoryPanel(QWidget):
             status_item.setForeground(QColor(color))
             self.needs_table.setItem(row, 3, status_item)
         self.needs_table.resizeRowsToContents()
+        self._tooltip_cells(self.needs_table)
 
     def _populate_shopping_list(self, needs: list[MaterialNeed]) -> None:
         shortfalls = shopping_list_items(needs)
@@ -394,6 +414,7 @@ class InventoryPanel(QWidget):
             self.shopping_table.setItem(row, 0, QTableWidgetItem(need.material_name))
             self.shopping_table.setItem(row, 1, QTableWidgetItem(f"{need.shortfall_g:,.1f} g"))
         self.shopping_table.resizeRowsToContents()
+        self._tooltip_cells(self.shopping_table)
         self.shopping_table.setVisible(bool(shortfalls))
         self.shopping_empty_label.setVisible(not shortfalls)
 

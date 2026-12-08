@@ -107,10 +107,16 @@ def table_state(table) -> dict:
     can still be read from its tooltip.
     """
     row_heights = [table.rowHeight(row) for row in range(table.rowCount())]
+    # A column that holds a button instead of text has no item; count and
+    # check only the cells that carry text.
     cells = [
-        table.item(row, column)
-        for row in range(table.rowCount())
-        for column in range(table.columnCount())
+        cell
+        for cell in (
+            table.item(row, column)
+            for row in range(table.rowCount())
+            for column in range(table.columnCount())
+        )
+        if cell is not None
     ]
     return {
         "points": table.rowCount(),
@@ -119,10 +125,11 @@ def table_state(table) -> dict:
         "visible_rows": table.viewport().height() // max(min(row_heights, default=1), 1),
         "cells": len(cells),
         # Single-line rows can elide, so a cell whose tooltip isn't its text
-        # would be hiding a value the user can't hover to read.
-        "tooltips": all(
-            cell is not None and cell.toolTip() == cell.text() for cell in cells
-        ),
+        # would be hiding a value the user can't hover to read. Screens that
+        # already carry a richer tooltip (a full caption) pass
+        # "tooltips_present" instead.
+        "tooltips": all(cell.toolTip() == cell.text() for cell in cells),
+        "tooltips_present": all(cell.toolTip() for cell in cells),
         "widths": [
             table.columnWidth(column) for column in range(table.columnCount())
         ],
