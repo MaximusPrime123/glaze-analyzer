@@ -28,7 +28,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QDialog,
     QVBoxLayout,
@@ -60,6 +60,7 @@ from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.recipe_comparison_logic import compute_snapshot
 from ui.chemistry_formatting import format_si_al_ratio, format_coe_summary, format_cone_summary
+from ui.table_cells import compact_table, tooltip_cells
 from core.blends import BlendItem
 from core.triaxial import (
     MIN_ROWS,
@@ -161,23 +162,13 @@ class TriaxialDialog(QDialog):
         self.table.setHorizontalHeaderLabels(
             ["Ratio (1/2/3)", "Row", "Si:Al ratio", "COE (estimate)", "Cone (estimate)", "Dry (g)", "Water (g)"]
         )
-        header = self.table.horizontalHeader()
         # The short columns take only the width their values need; the two
-        # estimate columns share the rest. Without this the counts sat in
-        # 100 px cells while Stretch squeezed "Cone" into the leftovers.
-        for column in (0, 1, 2, 5, 6):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
-        for column in (3, 4):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+        # estimate columns share the rest.
+        compact_table(
+            self.table, fit_columns=(0, 1, 2, 5, 6), stretch_columns=(3, 4)
+        )
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
-        # One line per row: with wrapping on (QTableView's default), a narrow
-        # "Si:Al 1.23" stacked into three lines and every row grew to 50-145
-        # px, so only two of the ten default grid points fit. Single-line
-        # cells that elide still need their full text, hence the tooltips
-        # _update_preview() puts on every cell.
-        self.table.setWordWrap(False)
-        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
 
         self.summary_label = QLabel(self)
         self.summary_label.setStyleSheet("font-weight: bold;")
@@ -338,13 +329,8 @@ class TriaxialDialog(QDialog):
                 self.table.setItem(row, 5, QTableWidgetItem("—"))
                 self.table.setItem(row, 6, QTableWidgetItem("—"))
         self.table.resizeRowsToContents()
-        # Rows are single-line and may elide a long COE/Cone estimate, so every
-        # cell carries its full text as a tooltip rather than hiding it.
-        for row in range(self.table.rowCount()):
-            for column in range(self.table.columnCount()):
-                item = self.table.item(row, column)
-                if item is not None:
-                    item.setToolTip(item.text())
+        # Rows are single-line and may elide a long COE/Cone estimate.
+        tooltip_cells(self.table)
 
         if batch_notes:
             self.summary_label.setText(batch_notes[0])

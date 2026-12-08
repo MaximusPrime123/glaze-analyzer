@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 from core.materials_audit import AuditFinding, audit_materials, summarise
 from ui.add_material_dialog import AddMaterialDialog
 from ui.materials_cache import MaterialsCache
+from ui.table_cells import compact_table, tooltip_cells
 
 COL_SEVERITY = 0
 COL_MATERIAL = 1
@@ -92,18 +93,16 @@ class MaterialsAuditScreen(QWidget):
 
         self.table = QTableWidget(0, 4, self)
         self.table.setHorizontalHeaderLabels(["Severity", "Material", "Problem", "Used in"])
-        self.table.horizontalHeader().setSectionResizeMode(COL_SEVERITY, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(COL_MATERIAL, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(COL_PROBLEM, QHeaderView.ResizeMode.Stretch)
-        self.table.horizontalHeader().setSectionResizeMode(COL_USED_IN, QHeaderView.ResizeMode.Stretch)
+        # Severity and material name take only their own width; the problem and
+        # the recipes it affects share the rest.
+        compact_table(
+            self.table,
+            fit_columns=(COL_SEVERITY, COL_MATERIAL),
+            stretch_columns=(COL_PROBLEM, COL_USED_IN),
+        )
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        # One line per row: wrapping stretched a row to fit a long problem
-        # description, so a few verbose findings hid the rest of the list.
-        # Single-line cells may elide, so every cell tooltips its full text.
-        self.table.setWordWrap(False)
-        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
         self.table.itemDoubleClicked.connect(lambda _item: self._on_edit_clicked())
 
@@ -156,11 +155,7 @@ class MaterialsAuditScreen(QWidget):
             self.table.setItem(row, COL_USED_IN, QTableWidgetItem(finding.used_in))
         self.table.blockSignals(False)
         self.table.resizeRowsToContents()
-        for row in range(self.table.rowCount()):
-            for column in range(self.table.columnCount()):
-                cell = self.table.item(row, column)
-                if cell is not None:
-                    cell.setToolTip(cell.text())
+        tooltip_cells(self.table)
         self._on_selection_changed()
 
     # -- actions --------------------------------------------------------------

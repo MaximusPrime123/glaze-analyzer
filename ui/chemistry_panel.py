@@ -55,6 +55,7 @@ from core.chemistry import (
     boron_chart_position,
     check_glaze_body_compatibility,
 )
+from ui.table_cells import compact_table, tooltip_cells
 from ui.chemistry_formatting import (
     NO_MATERIALS_MESSAGE,
     UMF_UNDEFINED_MESSAGE,
@@ -176,7 +177,8 @@ class ChemistryPanel(QWidget):
         # -- UMF table -- the main content, now with the room the tabs above used to take
         self.umf_table = QTableWidget(0, 3, self)
         self.umf_table.setHorizontalHeaderLabels(["Group", "Oxide", "UMF"])
-        self.umf_table.horizontalHeader().setStretchLastSection(True)
+        # Group and oxide names share the width; the UMF number needs little.
+        compact_table(self.umf_table, stretch_columns=(0, 1))
         self.umf_table.verticalHeader().setVisible(False)
 
         layout = QVBoxLayout(self)
@@ -297,6 +299,7 @@ class ChemistryPanel(QWidget):
             self.umf_table.setItem(i, 1, QTableWidgetItem(oxide))
             self.umf_table.setItem(i, 2, QTableWidgetItem(value))
         self.umf_table.resizeRowsToContents()
+        tooltip_cells(self.umf_table)
 
         coe = estimate_coe(umf)
         cone = recommend_cone(umf)

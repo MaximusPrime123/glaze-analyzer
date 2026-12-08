@@ -53,6 +53,7 @@ from ui.chemistry_formatting import (
     format_si_al_ratio,
     format_stull_summary,
 )
+from ui.table_cells import compact_table, tooltip_cells
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.recipe_comparison_logic import compute_snapshot, RecipeChemSnapshot
@@ -155,7 +156,6 @@ class VariantsScreen(QWidget):
                 "",
             ]
         )
-        self.table.horizontalHeader().setSectionResizeMode(COL_NAME, QHeaderView.ResizeMode.Stretch)
         for column, width in (
             (COL_RELATION, 70),
             (COL_PARENT, 130),
@@ -170,14 +170,11 @@ class VariantsScreen(QWidget):
             (COL_OPEN, 55),
         ):
             self.table.setColumnWidth(column, width)
+        # The name shares the leftover width; the other columns keep their set
+        # widths.
+        compact_table(self.table, stretch_columns=(COL_NAME,))
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        # One line per row: wrapping stretched a row to fit a long recipe name,
-        # so a full family pushed its last members out of view. Single-line
-        # cells may elide, so every cell without a richer caption tooltips its
-        # own text (the Stull and defects cells keep their longer caption).
-        self.table.setWordWrap(False)
-        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
 
@@ -306,11 +303,7 @@ class VariantsScreen(QWidget):
             self.table.setCellWidget(row, COL_OPEN, open_btn)
 
         self.table.resizeRowsToContents()
-        for row in range(self.table.rowCount()):
-            for column in range(self.table.columnCount()):
-                cell = self.table.item(row, column)
-                if cell is not None and not cell.toolTip():
-                    cell.setToolTip(cell.text())
+        tooltip_cells(self.table)
 
     # -- lineage editing ---------------------------------------------------------
 

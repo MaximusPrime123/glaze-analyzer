@@ -15,7 +15,6 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -30,6 +29,7 @@ from PySide6.QtWidgets import (
 from core.inventory_ledger import inventory_history, ledger_balance
 from core.models import get_inventory_item
 from ui.inventory_logic import history_rows
+from ui.table_cells import compact_table, tooltip_cells
 
 
 class InventoryHistoryDialog(QDialog):
@@ -52,21 +52,11 @@ class InventoryHistoryDialog(QDialog):
 
         self.table = QTableWidget(0, 5, self)
         self.table.setHorizontalHeaderLabels(["When", "Change", "Balance after", "Reason", "Note"])
-        header = self.table.horizontalHeader()
         # The three facts on the left take only the width their values need;
-        # the reason and note share the rest (same split as the blend previews).
-        for column in (0, 1, 2):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
-        for column in (3, 4):
-            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+        # the reason and note share the rest.
+        compact_table(self.table, fit_columns=(0, 1, 2), stretch_columns=(3, 4))
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        # One line per row: wrapping let resizeRowsToContents() stretch a row to
-        # fit a long note, so a few verbose entries pushed the rest of the
-        # history out of the window. Single-line cells may elide, so every cell
-        # carries its full text as a tooltip (set in refresh()).
-        self.table.setWordWrap(False)
-        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
 
         self.summary_label = QLabel(self)
         self.summary_label.setWordWrap(True)
@@ -120,13 +110,8 @@ class InventoryHistoryDialog(QDialog):
             self.table.setItem(row, 3, QTableWidgetItem(display.reason_label))
             self.table.setItem(row, 4, QTableWidgetItem(movement.note or "—"))
         self.table.resizeRowsToContents()
-        # Rows are single-line and may elide a long reason or note, so every
-        # cell carries its full text as a tooltip rather than hiding it.
-        for row in range(self.table.rowCount()):
-            for column in range(self.table.columnCount()):
-                cell = self.table.item(row, column)
-                if cell is not None:
-                    cell.setToolTip(cell.text())
+        # Rows are single-line and may elide a long reason or note.
+        tooltip_cells(self.table)
 
         unit = item.unit if item is not None else ""
         if not movements:
