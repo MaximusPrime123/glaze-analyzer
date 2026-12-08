@@ -320,6 +320,42 @@ def main() -> int:
             f"rows={dialog.table.rowCount()}",
         )
 
+        def compact_rows(dialog):
+            select_pair(dialog, recipe_a, recipe_b)
+            QApplication.processEvents()
+            table = dialog.table
+            row_heights = {table.rowHeight(row) for row in range(table.rowCount())}
+            cells = [
+                table.item(row, column)
+                for row in range(table.rowCount())
+                for column in range(table.columnCount())
+            ]
+            dialog.row_fit = {
+                "row_heights": sorted(row_heights),
+                "visible_rows": table.viewport().height() // max(min(row_heights), 1),
+                "cells": len(cells),
+                # Single-line rows can elide, so a cell whose tooltip isn't its
+                # text would be hiding a value the user can't hover to read.
+                "tooltips": all(
+                    cell is not None and cell.toolTip() == cell.text()
+                    for cell in cells
+                ),
+                "widths": [
+                    table.columnWidth(column)
+                    for column in range(table.columnCount())
+                ],
+            }
+
+        dialog = run(compact_rows)
+        check(
+            "the five-step preview uses compact single-line tooltipped rows",
+            len(dialog.row_fit["row_heights"]) == 1
+            and dialog.row_fit["visible_rows"] >= 5
+            and dialog.row_fit["cells"] == 20
+            and dialog.row_fit["tooltips"],
+            str(dialog.row_fit),
+        )
+
         def missing_cache(dialog):
             select_pair(dialog, recipe_a, recipe_b)
             original_as_dict = dialog._cache.as_dict

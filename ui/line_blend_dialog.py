@@ -24,7 +24,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDialog,
     QVBoxLayout,
@@ -98,9 +98,21 @@ class LineBlendDialog(QDialog):
 
         self.table = QTableWidget(0, 4, self)
         self.table.setHorizontalHeaderLabels(["Ratio (A/B)", "Si:Al ratio", "COE (estimate)", "Cone (estimate)"])
-        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        header = self.table.horizontalHeader()
+        # The ratio column takes only the width its values need; the three
+        # chemistry estimates share the rest (same split as the triaxial
+        # dialog's preview).
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        for column in (1, 2, 3):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
+        # One line per row: QTableView wraps by default, which stacked a
+        # narrow "Si:Al 1.23" over three lines and made every row 50-145 px.
+        # Single-line cells may elide, so each one carries its full text as a
+        # tooltip (set in _update_preview) instead of hiding it.
+        self.table.setWordWrap(False)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
 
         self.error_label = QLabel(self)
         self.error_label.setStyleSheet("color: #c62828;")
@@ -207,6 +219,13 @@ class LineBlendDialog(QDialog):
                 self.table.setItem(row, 2, QTableWidgetItem(format_coe_summary(snap.coe)))
                 self.table.setItem(row, 3, QTableWidgetItem(format_cone_summary(snap.cone)))
         self.table.resizeRowsToContents()
+        # Rows are single-line and may elide a long estimate, so every cell
+        # carries its full text as a tooltip rather than hiding it.
+        for row in range(self.table.rowCount()):
+            for column in range(self.table.columnCount()):
+                item = self.table.item(row, column)
+                if item is not None:
+                    item.setToolTip(item.text())
 
     # -- save -----------------------------------------------------------------
 
