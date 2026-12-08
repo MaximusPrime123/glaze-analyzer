@@ -80,6 +80,10 @@ class GlobalSearchDialog(QDialog):
 
         self.search_edit = QLineEdit(self)
         self.search_edit.setPlaceholderText("Search recipes, materials, firings, clay bodies\u2026")
+        self.search_edit.setAccessibleName("Search the library")
+        self.search_edit.setAccessibleDescription(
+            "Recipes, materials, firing notes, tags and clay bodies."
+        )
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(self._on_text_changed)
 
@@ -88,6 +92,10 @@ class GlobalSearchDialog(QDialog):
         self.hint_label.setWordWrap(True)
 
         self.results_list = QListWidget(self)
+        self.results_list.setAccessibleName("Search results")
+        self.results_list.setAccessibleDescription(
+            "Matches for the search above, grouped by what they are."
+        )
         self.results_list.setAlternatingRowColors(True)
         self.results_list.setUniformItemSizes(False)
         self.results_list.itemActivated.connect(self._on_item_activated)

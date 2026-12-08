@@ -1288,8 +1288,8 @@ New suites (18): `verify_main_window_wiring` (the tabs/menus/signals above),
 `verify_scale_to_stock`, `verify_materials_audit`, `verify_compound_oxides`,
 `verify_material_import`, `verify_material_merge`, `verify_tag_manager`,
 `verify_global_search`, `verify_print_export`, `verify_photo_backup`,
-`verify_cone_temps` and `verify_schema_version`. **All 2350 automated checks
-pass across 56 suites** (`python run_all_tests.py`). The dialogs were driven
+`verify_cone_temps` and `verify_schema_version`. **All 2441 automated checks
+pass across 61 suites** (`python run_all_tests.py`). The dialogs were driven
 offscreen in their suites; they were not visually inspected, and the
 standalone build was not rebuilt in this pass (it is now, by the follow-up
 work below).
@@ -1405,15 +1405,70 @@ accessible names/descriptions on custom widgets and tables, mnemonics, tab
 order and default/escape behaviour, without layout or behaviour changes. This
 was checked offscreen (names present, a focused widget after `show()`), not
 with a real screen reader; the two dialogs created after that pass
-(Preferences, Stock history) were not included.
+(Preferences, Stock history) were not included, and the main window's original
+panels (editor, inventory, chemistry, recipe log, materials browser) were never
+named at all -- `verify_accessible_names` asserts the screens that were, and
+would fail on a control added to them without a name.
 
 New suites (14): `verify_revision_chemistry`, `verify_undo_journal`,
 `verify_undo_ui`, `verify_inventory_ledger`, `verify_inventory_ui`,
 `verify_firings`, `verify_backup_verify`, `verify_photo_store`,
 `verify_library_archive`, `verify_fit_record`, `verify_recipe_filter`,
 `verify_defect_guide`, `verify_settings`, `verify_smoke_entry`.
-**All 2350 automated checks pass across 56 suites**, and the packaged app
+**All 2441 automated checks pass across 61 suites**, and the packaged app
 passes its own smoke test.
+
+### The safety pass: failure paths, durable notes and two measuring tools
+
+Two new suites go after the paths an ordinary run never touches.
+`verify_window_recovery` opens the window on a deliberately damaged database
+(one page header overwritten, so `PRAGMA integrity_check` reports it) and proves
+the warning names the problem and the restore path, then that the window still
+reads its recipes; closes a window with no backup and gets exactly one usable
+copy, closes again and gets none, and makes the copy fail to prove closing is
+never blocked by it; and writes through the window's own connection after a
+restore, with a second connection confirming the write reached the file.
+`verify_accessible_names` walks the screens the accessibility pass covered and
+asks Qt for the name each control announces, so a control added later cannot
+arrive unnamed.
+
+The status bar's standing notes -- backup age, missing photos, low stock -- now
+live in the bar's permanent corner instead of the shared message line. A restore
+names the safety copy in the message while the notes stay visible beside it, and
+any later operation message ("Materials merged.") leaves them alone; before this,
+whichever handler spoke last won. The label is capped at 700 px and can shrink,
+so a long list of warnings cannot crowd the message off the bar; the tooltip
+holds the full text. `_refresh_notes` lost its `extra` argument with them,
+because the message is no longer where they go.
+
+`run_all_tests.py` gained `--quick` (the seven suites that between them catch most
+mistakes, in seconds rather than a couple of minutes), `--jobs N`, per-suite
+timings, and a check that README.md's "All N automated checks across M suites"
+sentence still describes the run it just finished -- that sentence is edited by
+hand, which makes it the easiest claim in the project to leave stale.
+`tools/coverage.py` measures line coverage of `ui/` and `core/` with the standard
+library's `trace` module (no new dependency), listing every module -- including
+ones no selected suite imported, at 0.0% -- and `tools/wiring_audit.py` lists
+every `connect()` in `ui/` that no test names, so the next feature's wiring sweep
+starts from a list instead of from memory.
+
+The first `--all` coverage run found the specific gravity calculator at 10.3%:
+the editor had its button, but no suite pressed it, so only the class body ran.
+`verify_specific_gravity_ui` opens it from `window.editor`'s "SG Calculator..."
+button and drives both tabs -- weight/volume readings, the batch-weight prefill
+in percent, grams and pounds, target-SG and dry-material-SG changes, and the
+zero-dry-weight "not achievable" case -- while `verify_specific_gravity` keeps
+the formulas.
+
+The same coverage pass drove the two import dialogs from their own menu
+actions. `verify_import_recipe_ui` pastes recipes through File -> Import recipe
+from text, matches an unmatched row by hand and through "Add new material",
+skips, duplicates and zeroes rows, answers the leave-rows-out question, and
+checks the new recipe in the editor in percent, grams and mixed-unit pastes.
+`verify_material_import_ui` browses CSVs through Tools -> Import materials from
+a file, corrects a guessed mapping before importing, exercises add and update
+modes (including declining an update), reloads a second file, and covers
+unreadable files, unreadable rows and a failed write that leaves no undo point.
 
 ## Not built yet / known limitations
 

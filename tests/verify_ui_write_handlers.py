@@ -1206,9 +1206,9 @@ def run() -> bool:
             len(restored_copies) >= 2
             and safety_name in restore_status
             and "restored" in restore_status.lower()
-            and "photo file(s) referenced but missing" in restore_status,
+            and "photo file(s) referenced but missing" in backup_win.notes_label.text(),
             f"{len(restored_copies)} copies, newest={safety_name!r}, "
-            f"status={restore_status!r}",
+            f"status={restore_status!r} notes={backup_win.notes_label.text()!r}",
         )
         clay_table = backup_win.clay_bodies_screen.table
         check(

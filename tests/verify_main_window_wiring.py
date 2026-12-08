@@ -1689,8 +1689,8 @@ def main() -> int:
 
         set_recipe_hero_photo(window.conn, firing_recipe, "gone-from-the-photo-suite.png")
         # The note has to be written by this handler, not left over from
-        # whatever happened to be in the status bar before it.
-        window.statusBar().clearMessage()
+        # whatever the notes label showed before it.
+        notes_before = window.notes_label.text()
         original_photo = main_window_module.PhotoCleanupDialog
         main_window_module.PhotoCleanupDialog = _PhotoRecorder
         try:
@@ -1700,10 +1700,13 @@ def main() -> int:
         finally:
             main_window_module.PhotoCleanupDialog = original_photo
             set_recipe_hero_photo(window.conn, firing_recipe, "")
+        notes_after = window.notes_label.text()
         check(
             "closing photo cleanup refreshes the missing-photo notes",
-            "photo file(s) referenced but missing" in window.statusBar().currentMessage(),
-            window.statusBar().currentMessage(),
+            "photo file(s) referenced but missing" in notes_after
+            and notes_after != notes_before
+            and not window.notes_label.isHidden(),
+            f"before={notes_before!r} after={notes_after!r}",
         )
 
         # -- Library archive: an import reaches the cache and the notes ---------
@@ -2146,8 +2149,8 @@ def main() -> int:
             open_screen is not None and open_screen.reloads == 1,
             "no screen opened" if open_screen is None else f"{open_screen.reloads} reload(s)",
         )
-        # One captured line, two facts: together they say the restore, the
-        # safety copy and the refreshed notes share a single message.
+        # The message names the restore; the notes have their own permanent
+        # surface, so a message that arrives later cannot erase them.
         restore_message = window.statusBar().currentMessage()
         check(
             "a restored database says where the replaced state went",
@@ -2155,10 +2158,12 @@ def main() -> int:
             and "backup-before-verify.db" in restore_message,
             restore_message,
         )
+        restore_notes = window.notes_label.text()
         check(
-            "a restored database keeps its notes in that same status line",
-            "photo file(s) referenced but missing" in restore_message,
-            restore_message,
+            "a restored database keeps its notes beside that message",
+            "photo file(s) referenced but missing" in restore_notes
+            and not window.notes_label.isHidden(),
+            f"notes={restore_notes!r}",
         )
         window.editor.mark_clean()
     finally:

@@ -141,6 +141,19 @@ def ask_unsaved_changes(parent, recipe_name: str) -> str:
     return UNSAVED_CANCEL
 
 
+# The standing notes share the status bar with operation messages. The cap
+# keeps a long list of warnings from crowding the message off the bar; the
+# label can also shrink below its text width, so it never widens the window.
+NOTES_MAX_WIDTH = 700
+
+
+class _StatusNotesLabel(QLabel):
+    """A status-bar label that yields width to the message beside it."""
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, super().minimumSizeHint().height())
+
+
 class MainWindow(QMainWindow):
     def __init__(self, db_path=None, settings=None):
         super().__init__()
@@ -159,6 +172,14 @@ class MainWindow(QMainWindow):
         self.cache = MaterialsCache(self.conn)
         self.current_recipe_id: Optional[int] = None
         self.inventory_screen: Optional[InventoryScreen] = None  # lazily created, reused, non-modal
+        # Standing notes (backup age, missing photos, low stock) live in the
+        # status bar's permanent corner, not in the transient message: an
+        # operation result would otherwise erase them the moment it appeared.
+        self.notes_label = _StatusNotesLabel(self)
+        self.notes_label.setMaximumWidth(NOTES_MAX_WIDTH)
+        self.notes_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.notes_label.setVisible(False)
+        self.statusBar().addPermanentWidget(self.notes_label)
 
         # -- recipe list sidebar -----------------------------------------------
         self.recipe_list = QListWidget(self)
@@ -540,7 +561,7 @@ class MainWindow(QMainWindow):
     ) -> None:
         """Bring every widget back in line with the replaced database.
 
-        `headline` opens the one status line; the refreshed notes follow it.
+        `headline` opens the status message; the refreshed notes sit beside it.
         """
         self.current_recipe_id = None
         self.editor.clear()  # also marks the editor clean
@@ -556,8 +577,10 @@ class MainWindow(QMainWindow):
         if self.inventory_screen is not None:
             self.inventory_screen.reload()
         self._on_recipe_changed()
-        self._refresh_notes(
-            extra=f"{headline}; the replaced state was saved as {safety_path.name}."
+        self._refresh_notes()
+        self.statusBar().showMessage(
+            f"{headline}; the replaced state was saved as {safety_path.name}.",
+            8000,
         )
 
     # -- recipe list -------------------------------------------------------------
@@ -891,15 +914,15 @@ class MainWindow(QMainWindow):
             self.chem_panel.current_coe,
         )
 
-    def _refresh_notes(self, extra: str = "") -> None:
-        """Backup age, missing photos and low stock, in one status-bar line.
+    def _refresh_notes(self) -> None:
+        """Backup age, missing photos and low stock, beside the status message.
 
-        Shown at startup and after stock changes; deliberately not a modal --
-        it should be easy to notice and easy to ignore.
+        Shown at startup and after stock changes, in the bar's permanent
+        corner: these describe the library rather than one action, so an
+        operation message ("Backed up to ...") must not erase them. The label
+        is capped at NOTES_MAX_WIDTH, and the full text is its tooltip.
         """
         notes = []
-        if extra:
-            notes.append(extra)
         stale = stale_backup_note(self.db_path)
         if stale:
             notes.append(stale)
@@ -912,8 +935,9 @@ class MainWindow(QMainWindow):
         low = list_low_stock(self.conn)
         if low:
             notes.append(f"{len(low)} material(s) at or below their reorder threshold.")
-        if notes:
-            self.statusBar().showMessage(" ".join(notes))
+        self.notes_label.setText(" · ".join(notes))
+        self.notes_label.setToolTip("\n".join(notes))
+        self.notes_label.setVisible(bool(notes))
 
     def _on_export_recipe(self) -> None:
         """Write a printable bench sheet (HTML) or a CSV of the loaded recipe."""

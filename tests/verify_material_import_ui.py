@@ -1,0 +1,504 @@
+"""
+The bulk material importer as a user reaches it: Tools -> Import materials from
+a file, with the real dialog, a chosen CSV, mapping corrections, add/update
+modes, and the summary it leaves behind.
+
+The reader/planner has its own suite (verify_material_import). What can go wrong
+here is the path around it: the guessed mapping not being editable, Import
+writing without the corrected mapping, the mode not being honoured, or a failed
+import leaving a false undo point. Each case below triggers the Tools action on
+a real MainWindow; only the dialog's blocking exec() is stubbed (it still calls
+Qt's own), so the driver can press its buttons.
+
+Run: python tests/verify_material_import_ui.py
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+from pathlib import Path
+
+# Must be set before PySide6 is imported, or Qt tries to reach a display.
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from PySide6.QtCore import QSettings, QTimer
+from PySide6.QtWidgets import (
+    QApplication,
+    QMenu,
+    QMessageBox as RealQMessageBox,
+    QPushButton,
+)
+
+import ui.main_window as main_window_module
+import ui.material_import_dialog as material_dialog_module
+from core.database import init_db
+from core.models import get_material_by_name
+from core.seed import seed_materials
+from core.undo_journal import list_undo_points
+from ui.main_window import MainWindow
+from ui.material_import_dialog import MaterialImportDialog
+from ui.settings import AppSettings
+
+passed: list[str] = []
+failures: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = "") -> bool:
+    if condition:
+        passed.append(name)
+        print(f"[PASS] {name}")
+        return True
+    failures.append(name)
+    print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
+    return False
+
+
+def menu_action(window, text: str):
+    for menu in window.findChildren(QMenu):
+        for action in menu.actions():
+            if action.text().replace("&", "") == text:
+                return action
+    return None
+
+
+def dialog_button(dialog, prefix: str):
+    return next(
+        (
+            button
+            for button in dialog.findChildren(QPushButton)
+            if button.text().startswith(prefix)
+        ),
+        None,
+    )
+
+
+class FakeFileDialog:
+    chosen = ("", "")
+
+    @classmethod
+    def getOpenFileName(cls, *_args, **_kwargs):
+        return cls.chosen
+
+
+class BoxRecorder:
+    """Records the questions/warnings the dialog would show modally."""
+
+    StandardButton = RealQMessageBox.StandardButton
+    questions: list[tuple[str, str]] = []
+    answers: list = []
+    warnings: list[tuple[str, str]] = []
+
+    @classmethod
+    def reset(cls, answers=None) -> None:
+        cls.questions = []
+        cls.answers = list(answers or [])
+        cls.warnings = []
+
+    @classmethod
+    def question(cls, _parent, title, text, *_args, **_kwargs):
+        cls.questions.append((title, text))
+        return cls.answers.pop(0) if cls.answers else cls.StandardButton.Yes
+
+    @classmethod
+    def warning(cls, _parent, title, text, *_args, **_kwargs):
+        cls.warnings.append((title, text))
+        return cls.StandardButton.Ok
+
+    @classmethod
+    def information(cls, _parent, title, text, *_args, **_kwargs):
+        return cls.StandardButton.Ok
+
+
+class RecordedMaterialDialog(MaterialImportDialog):
+    """The real dialog; exec() runs Qt's own after queuing the requested drive."""
+
+    instances: list["RecordedMaterialDialog"] = []
+    driver = None
+
+    def __init__(self, cache, parent=None):
+        super().__init__(cache, parent)
+        self.guessed_mapping: dict[int, str] | None = None
+        self.import_was_enabled = False
+        RecordedMaterialDialog.instances.append(self)
+
+    def exec(self) -> int:
+        def drive() -> None:
+            try:
+                RecordedMaterialDialog.driver(self)
+            finally:
+                if self.isVisible():
+                    self.reject()
+
+        QTimer.singleShot(0, drive)
+        return super().exec()
+
+
+def main() -> int:
+    workdir = Path(tempfile.mkdtemp(prefix="glaze_material_import_ui_"))
+    app = QApplication.instance() or QApplication([])
+    db_path = workdir / "glaze_analyzer.db"
+    conn = init_db(db_path)
+    seed_materials(conn)
+    conn.close()
+
+    good_csv = workdir / "good.csv"
+    good_csv.write_text(
+        "Material,SiO2,Al2O3,LOI\n"
+        "Test Frit A,50,10,3\n"
+        "Test Frit B,45,15,\n"
+        "Broken Frit,not-a-number,5,0\n",
+        encoding="utf-8",
+    )
+    update_csv = workdir / "update.csv"
+    update_csv.write_text(
+        "Material,SiO2,Al2O3,LOI\nTest Frit A,60,10,3\n", encoding="utf-8"
+    )
+    update_no_csv = workdir / "update-no.csv"
+    update_no_csv.write_text(
+        "Material,SiO2,Al2O3,LOI\nTest Frit A,70,10,3\n", encoding="utf-8"
+    )
+    new_csv = workdir / "new.csv"
+    new_csv.write_text(
+        "Material,SiO2,Al2O3,LOI\nTest Frit C,40,5,1\n", encoding="utf-8"
+    )
+    nothing_csv = workdir / "nothing.csv"
+    nothing_csv.write_text(
+        "Material,SiO2\nBroken,not-a-number\n", encoding="utf-8"
+    )
+    many_issues_csv = workdir / "many-issues.csv"
+    many_issues_csv.write_text(
+        "Material,SiO2\nTest Frit D,40\n"
+        + "".join(f"Bad {index},x\n" for index in range(1, 14)),
+        encoding="utf-8",
+    )
+
+    window = MainWindow(
+        db_path,
+        settings=AppSettings(
+            QSettings(str(workdir / "settings.ini"), QSettings.Format.IniFormat)
+        ),
+    )
+    window.editor.mark_clean()
+    original_dialog = main_window_module.MaterialImportDialog
+    original_boxes = material_dialog_module.QMessageBox
+    original_file_dialog = material_dialog_module.QFileDialog
+    original_apply = material_dialog_module.apply_plan
+    original_report = material_dialog_module.report_write_failure
+    write_failures: list[tuple[str, str]] = []
+
+    def report_failure(_parent, title, exc, **_kwargs):
+        write_failures.append((title, str(exc)))
+
+    main_window_module.MaterialImportDialog = RecordedMaterialDialog
+    material_dialog_module.QMessageBox = BoxRecorder
+    material_dialog_module.QFileDialog = FakeFileDialog
+    material_dialog_module.report_write_failure = report_failure
+
+    def load(dialog, path: Path) -> None:
+        FakeFileDialog.chosen = (str(path), "")
+        browse = dialog_button(dialog, "Choose file")
+        browse.click()
+
+    try:
+        print("== the menu action opens the importer ==")
+        action = menu_action(window, "Import materials from a file\u2026")
+        check(
+            "the Tools menu offers the material import action",
+            action is not None,
+            str([a.text() for menu in window.findChildren(QMenu) for a in menu.actions()]),
+        )
+
+        if action is not None:
+
+            def run(driver, answers=None):
+                BoxRecorder.reset(answers)
+                RecordedMaterialDialog.driver = driver
+                window.editor.mark_clean()
+                action.trigger()
+                return RecordedMaterialDialog.instances[-1]
+
+            print("== choosing a file and correcting its mapping ==")
+
+            def success(dialog):
+                load(dialog, good_csv)
+                dialog.guessed_mapping = dialog.current_mapping()
+                combo = dialog._mapping_combos[2]  # Al2O3
+                combo.setCurrentIndex(combo.findData("ignore"))
+                dialog.import_was_enabled = dialog.import_btn.isEnabled()
+                dialog.import_btn.click()
+
+            dialog = run(success)
+            check(
+                "the chosen file fills the path, preview and mapping rows",
+                dialog.path_edit.text() == str(good_csv)
+                and dialog.preview_table.rowCount() == 3
+                and dialog.preview_table.columnCount() == 4
+                and len(dialog._mapping_combos) == 4
+                and dialog.guessed_mapping
+                == {0: "name", 1: "SiO2", 2: "Al2O3", 3: "loi"},
+                f"path={dialog.path_edit.text()!r} "
+                f"rows={dialog.preview_table.rowCount()} "
+                f"guessed={dialog.guessed_mapping}",
+            )
+            check(
+                "the preview shows the file's own header text",
+                [
+                    dialog.preview_table.horizontalHeaderItem(index).text()
+                    for index in range(4)
+                ]
+                == ["Material", "SiO2", "Al2O3", "LOI"],
+                str(
+                    [
+                        dialog.preview_table.horizontalHeaderItem(index).text()
+                        for index in range(4)
+                    ]
+                ),
+            )
+            check(
+                "a chosen file enables Import",
+                dialog.import_was_enabled,
+                str(dialog.import_was_enabled),
+            )
+            summary = dialog.summary_label.text()
+            check(
+                "importing creates the readable rows and explains the bad one",
+                summary.startswith(
+                    "Created 2 material(s), updated 0, skipped 0"
+                )
+                and "Broken Frit" in summary
+                and "is not a number" in summary
+                and dialog.result_summary
+                == "Created 2 material(s), updated 0, skipped 0 that already existed.",
+                summary,
+            )
+            check(
+                "the import finishes by disabling Import and the mode",
+                not dialog.import_btn.isEnabled()
+                and not dialog.mode_combo.isEnabled(),
+                f"import={dialog.import_btn.isEnabled()} "
+                f"mode={dialog.mode_combo.isEnabled()}",
+            )
+            frit_a = get_material_by_name(window.conn, "Test Frit A")
+            check(
+                "the corrected mapping is what gets written",
+                frit_a is not None
+                and frit_a.oxide_analysis.get("SiO2") == 50.0
+                and "Al2O3" not in frit_a.oxide_analysis
+                and frit_a.loi == 3.0,
+                str(frit_a.oxide_analysis if frit_a else None),
+            )
+            check(
+                "the window reports the summary and leaves an undo point",
+                window.statusBar().currentMessage() == dialog.result_summary
+                and any(
+                    material.name == "Test Frit A"
+                    for material in window.cache.materials
+                )
+                and any(
+                    point.label == "Import materials"
+                    for point in list_undo_points(window.conn)
+                ),
+                f"status={window.statusBar().currentMessage()!r}",
+            )
+            undo_after_success = len(list_undo_points(window.conn))
+
+            print("== choosing another file ==")
+
+            def reload(dialog):
+                load(dialog, good_csv)
+                load(dialog, new_csv)
+
+            dialog = run(reload)
+            check(
+                "a second file replaces the preview and the mapping rows",
+                dialog.path_edit.text() == str(new_csv)
+                and dialog.preview_table.rowCount() == 1
+                and dialog.preview_table.columnCount() == 4
+                and len(dialog._mapping_combos) == 4
+                and dialog.current_mapping()
+                == {0: "name", 1: "SiO2", 2: "Al2O3", 3: "loi"}
+                and dialog.import_btn.isEnabled(),
+                f"path={dialog.path_edit.text()!r} "
+                f"rows={dialog.preview_table.rowCount()} "
+                f"mapping={len(dialog._mapping_combos)}",
+            )
+
+            print("== add mode with every name already present ==")
+            status_before = window.statusBar().currentMessage()
+
+            def all_existing(dialog):
+                load(dialog, good_csv)
+                dialog.import_btn.click()
+
+            dialog = run(all_existing)
+            check(
+                "add mode with nothing new says so instead of importing",
+                dialog.summary_label.text().startswith("Nothing to do:")
+                and "Update existing" in dialog.summary_label.text()
+                and dialog.result_summary == "",
+                dialog.summary_label.text(),
+            )
+            check(
+                "a no-op import is not reported or journalled",
+                window.statusBar().currentMessage() == status_before
+                and len(list_undo_points(window.conn)) == undo_after_success,
+                f"status={window.statusBar().currentMessage()!r}",
+            )
+
+            print("== update mode ==")
+
+            def update(dialog):
+                load(dialog, update_csv)
+                dialog.mode_combo.setCurrentIndex(
+                    dialog.mode_combo.findData("update")
+                )
+                dialog.import_btn.click()
+
+            dialog = run(update)
+            frit_a = get_material_by_name(window.conn, "Test Frit A")
+            check(
+                "update mode asks before replacing an analysis",
+                len(BoxRecorder.questions) == 1
+                and BoxRecorder.questions[0][0] == "Update existing materials?",
+                str(BoxRecorder.questions),
+            )
+            check(
+                "a confirmed update rewrites the material's analysis",
+                dialog.summary_label.text().startswith(
+                    "Created 0 material(s), updated 1, skipped 0"
+                )
+                and frit_a is not None
+                and frit_a.oxide_analysis.get("SiO2") == 60.0,
+                dialog.summary_label.text(),
+            )
+
+            print("== declining an update ==")
+            status_before = window.statusBar().currentMessage()
+            undo_before = len(list_undo_points(window.conn))
+
+            def update_declined(dialog):
+                load(dialog, update_no_csv)
+                dialog.mode_combo.setCurrentIndex(
+                    dialog.mode_combo.findData("update")
+                )
+                dialog.import_btn.click()
+
+            dialog = run(update_declined, answers=[RealQMessageBox.StandardButton.No])
+            frit_a = get_material_by_name(window.conn, "Test Frit A")
+            check(
+                "declining the update leaves the material and the journal alone",
+                frit_a is not None
+                and frit_a.oxide_analysis.get("SiO2") == 60.0
+                and dialog.result_summary == ""
+                and len(list_undo_points(window.conn)) == undo_before,
+                f"SiO2={frit_a.oxide_analysis.get('SiO2') if frit_a else None}",
+            )
+            check(
+                "a declined update does not reach the status bar",
+                window.statusBar().currentMessage() == status_before,
+                window.statusBar().currentMessage(),
+            )
+
+            print("== files that cannot be used ==")
+
+            def unreadable(dialog):
+                FakeFileDialog.chosen = (str(workdir / "missing.csv"), "")
+                dialog_button(dialog, "Choose file").click()
+
+            dialog = run(unreadable)
+            check(
+                "an unreadable file is reported and leaves Import disabled",
+                len(BoxRecorder.warnings) == 1
+                and BoxRecorder.warnings[0][0] == "Couldn't read that file"
+                and dialog.path_edit.text() == ""
+                and not dialog.import_btn.isEnabled(),
+                str(BoxRecorder.warnings),
+            )
+
+            def nothing_readable(dialog):
+                load(dialog, nothing_csv)
+                dialog.import_btn.click()
+
+            dialog = run(nothing_readable)
+            check(
+                "a file with no readable material says why, row by row",
+                dialog.summary_label.text().startswith(
+                    "Nothing could be read from this file."
+                )
+                and "Row 2" in dialog.summary_label.text()
+                and dialog.result_summary == ""
+                and dialog.import_btn.isEnabled(),
+                dialog.summary_label.text(),
+            )
+
+            print("== more unreadable rows than the summary shows ==")
+
+            def many_issues(dialog):
+                load(dialog, many_issues_csv)
+                dialog.import_btn.click()
+
+            dialog = run(many_issues)
+            check(
+                "the success summary counts issues and truncates the list",
+                "13 row(s) could not be read" in dialog.summary_label.text()
+                and "\u2026 and 1 more" in dialog.summary_label.text()
+                and get_material_by_name(window.conn, "Test Frit D") is not None,
+                dialog.summary_label.text(),
+            )
+
+            print("== a failing write ==")
+            undo_before = len(list_undo_points(window.conn))
+            write_failures.clear()
+
+            def boom(*_args, **_kwargs):
+                raise sqlite3.OperationalError("disk I/O error")
+
+            material_dialog_module.apply_plan = boom
+            try:
+
+                def failed_write(dialog):
+                    load(dialog, new_csv)
+                    dialog.import_btn.click()
+
+                dialog = run(failed_write)
+            finally:
+                material_dialog_module.apply_plan = original_apply
+            check(
+                "a write failure is reported with the database's message",
+                len(write_failures) == 1
+                and write_failures[0][0] == "Couldn't import the materials"
+                and "disk I/O error" in write_failures[0][1],
+                str(write_failures),
+            )
+            check(
+                "a failed import writes nothing and leaves no undo point",
+                get_material_by_name(window.conn, "Test Frit C") is None
+                and dialog.result_summary == ""
+                and len(list_undo_points(window.conn)) == undo_before,
+                f"summary={dialog.result_summary!r}",
+            )
+    finally:
+        main_window_module.MaterialImportDialog = original_dialog
+        material_dialog_module.QMessageBox = original_boxes
+        material_dialog_module.QFileDialog = original_file_dialog
+        material_dialog_module.apply_plan = original_apply
+        material_dialog_module.report_write_failure = original_report
+        window.editor.mark_clean()
+        window.close()
+        shutil.rmtree(workdir, ignore_errors=True)
+
+    print()
+    print(f"{len(passed)} passed, {len(failures)} failed")
+    for name in failures:
+        print(f"  FAILED: {name}")
+    return 0 if not failures else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
