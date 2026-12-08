@@ -356,6 +356,73 @@ def main() -> int:
             str(dialog.row_fit),
         )
 
+        def tallest_series(dialog):
+            select_pair(dialog, recipe_a, recipe_b)
+            dialog.steps_spin.setValue(11)
+            QApplication.processEvents()
+            table = dialog.table
+            scrollbar = table.verticalScrollBar()
+            generate = generate_button(dialog)
+            close = dialog.findChild(QDialogButtonBox).button(
+                QDialogButtonBox.StandardButton.Close
+            )
+
+            def buttons_inside() -> bool:
+                return (
+                    generate.isVisible()
+                    and close.isVisible()
+                    and generate.mapTo(dialog, generate.rect().bottomRight()).y()
+                    < dialog.height()
+                    and close.mapTo(dialog, close.rect().bottomRight()).y()
+                    < dialog.height()
+                )
+
+            row_heights = [table.rowHeight(row) for row in range(table.rowCount())]
+            at_default = {
+                "dialog": (dialog.width(), dialog.height()),
+                "points": table.rowCount(),
+                "row_heights": sorted(set(row_heights)),
+                "rows_fit": sum(row_heights) <= table.viewport().height(),
+                "scroll_max": scrollbar.maximum(),
+                "buttons_inside": buttons_inside(),
+            }
+
+            # Squeeze to the smallest size the layout allows, so the same
+            # series has to scroll rather than clip.
+            dialog.resize(560, dialog.minimumSizeHint().height())
+            QApplication.processEvents()
+            last = table.rowCount() - 1
+            scrollbar.setValue(scrollbar.maximum())
+            QApplication.processEvents()
+            squeezed = {
+                "dialog": (dialog.width(), dialog.height()),
+                "viewport": table.viewport().height(),
+                "scroll_visible": scrollbar.isVisible(),
+                "scroll_max": scrollbar.maximum(),
+                # After scrolling to the end, the last row has to sit inside
+                # the viewport -- a row below it would be clipped for good.
+                "last_row_bottom": table.rowViewportPosition(last)
+                + table.rowHeight(last),
+                "buttons_inside": buttons_inside(),
+            }
+            dialog.tallest_state = {"default": at_default, "squeezed": squeezed}
+
+        dialog = run(tallest_series)
+        check(
+            "the 11-step series fits at the default size and scrolls unclipped "
+            "when squeezed",
+            dialog.tallest_state["default"]["points"] == 11
+            and len(dialog.tallest_state["default"]["row_heights"]) == 1
+            and dialog.tallest_state["default"]["rows_fit"]
+            and dialog.tallest_state["default"]["buttons_inside"]
+            and dialog.tallest_state["squeezed"]["scroll_visible"]
+            and dialog.tallest_state["squeezed"]["scroll_max"] > 0
+            and dialog.tallest_state["squeezed"]["last_row_bottom"]
+            <= dialog.tallest_state["squeezed"]["viewport"]
+            and dialog.tallest_state["squeezed"]["buttons_inside"],
+            str(dialog.tallest_state),
+        )
+
         def missing_cache(dialog):
             select_pair(dialog, recipe_a, recipe_b)
             original_as_dict = dialog._cache.as_dict
