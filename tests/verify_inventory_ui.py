@@ -32,6 +32,7 @@ from ui.inventory_panel import InventoryPanel
 from ui.materials_cache import MaterialsCache
 from ui.purchase_dialog import PurchaseStockDialog
 from ui.recipe_editor_logic import PERCENT, RowState
+from ui_dialog_support import table_state
 
 app = QApplication.instance() or QApplication([])
 
@@ -101,6 +102,19 @@ try:
         "an explained balance says so",
         "explained by 2 recorded movements" in dialog.summary_label.text(),
         dialog.summary_label.text(),
+    )
+
+    dialog.show()
+    app.processEvents()
+    history_layout = table_state(dialog.table)
+    dialog.close()
+    check(
+        "the history table keeps one-line rows with every cell readable",
+        len(history_layout["row_heights"]) == 1
+        and history_layout["visible_rows"] >= 2
+        and history_layout["cells"] == 10
+        and history_layout["tooltips"],
+        str(history_layout),
     )
 
     # A hand edit (the Inventory screen still writes the number only) must be

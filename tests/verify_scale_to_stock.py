@@ -36,6 +36,7 @@ from ui.inventory_logic import (
 from ui.recipe_editor_logic import RowState, GRAMS, PERCENT
 from ui.scale_to_stock_dialog import ScaleToStockDialog
 from ui.unit_conversion import convert
+from ui_dialog_support import table_state
 
 PASS: list[str] = []
 FAIL: list[str] = []
@@ -188,6 +189,18 @@ def run() -> bool:
     check("the preview states the new batch", "500" in dialog.preview_label.text(), dialog.preview_label.text())
     check("the preview can be accepted", dialog.chosen_plan is not None and close_to(dialog.chosen_plan.batch_weight_g, 500.0))
     check("every row is previewed", dialog.table.rowCount() == 3)
+
+    dialog.show()
+    app.processEvents()
+    scale_layout = table_state(dialog.table)
+    check(
+        "the scale table keeps one-line rows with every cell readable",
+        len(scale_layout["row_heights"]) == 1
+        and scale_layout["visible_rows"] >= 3
+        and scale_layout["cells"] == 12
+        and scale_layout["tooltips"],
+        str(scale_layout),
+    )
     check(
         "the apply button is enabled when a plan exists",
         dialog.buttons.button(QDialogButtonBox.StandardButton.Ok).isEnabled(),

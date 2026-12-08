@@ -94,9 +94,20 @@ class ScaleToStockDialog(QDialog):
         self.table.setHorizontalHeaderLabels(
             ["Material", "Needed now", "At new batch", "On hand"]
         )
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        header = self.table.horizontalHeader()
+        # The material name takes the room; the three weights need only their
+        # own width (same split as the blend previews).
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for column in (1, 2, 3):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        # One line per row: wrapping let resizeRowsToContents() stretch a row to
+        # fit a long material name and push the rest of the plan out of view.
+        # Single-line cells may elide, so every cell carries its full text as a
+        # tooltip (set in _populate_table).
+        self.table.setWordWrap(False)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
 
         self.hint_label = QLabel(
             "Only percent recipes can be scaled: their quantities are proportional to batch "
@@ -247,6 +258,13 @@ class ScaleToStockDialog(QDialog):
             item.setForeground(QColor(color))
             self.table.setItem(row, 3, item)
         self.table.resizeRowsToContents()
+        # Rows are single-line and may elide a long material name, so every
+        # cell carries its full text as a tooltip rather than hiding it.
+        for row in range(self.table.rowCount()):
+            for column in range(self.table.columnCount()):
+                cell = self.table.item(row, column)
+                if cell is not None:
+                    cell.setToolTip(cell.text())
 
     # -- accept ----------------------------------------------------------------
 
