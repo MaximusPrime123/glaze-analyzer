@@ -535,8 +535,13 @@ class MainWindow(QMainWindow):
             return
         self._show_restored_database(safety_path)
 
-    def _show_restored_database(self, safety_path: Path) -> None:
-        """Bring every widget back in line with the replaced database."""
+    def _show_restored_database(
+        self, safety_path: Path, headline: str = "Database restored"
+    ) -> None:
+        """Bring every widget back in line with the replaced database.
+
+        `headline` opens the one status line; the refreshed notes follow it.
+        """
         self.current_recipe_id = None
         self.editor.clear()  # also marks the editor clean
         self.inventory_panel.adopt_batch_weight(1000.0, "g")
@@ -552,7 +557,7 @@ class MainWindow(QMainWindow):
             self.inventory_screen.reload()
         self._on_recipe_changed()
         self._refresh_notes(
-            extra=f"Database restored; the replaced state was saved as {safety_path.name}."
+            extra=f"{headline}; the replaced state was saved as {safety_path.name}."
         )
 
     # -- recipe list -------------------------------------------------------------
@@ -1240,13 +1245,10 @@ class MainWindow(QMainWindow):
         dialog.exec()
 
     def _on_backup_restored(self, safety_path: str) -> None:
-        self._show_restored_database(Path(safety_path))
-        # The helper above already named the copy the restore kept;
-        # this line used to erase that, leaving no way back to it.
-        self.statusBar().showMessage(
-            "Restored from a verified backup; the replaced state was saved as "
-            f"{Path(safety_path).name}.",
-            8000,
+        # A message of its own here would erase the notes the restore just
+        # recomputed, so the wording rides on the helper's line instead.
+        self._show_restored_database(
+            Path(safety_path), headline="Restored from a verified backup"
         )
 
     def _on_new_kiln_load(self) -> None:

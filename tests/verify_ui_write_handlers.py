@@ -58,6 +58,7 @@ from core.models import (
     list_inventory,
     list_recipes,
     save_recipe,
+    set_recipe_hero_photo,
     upsert_inventory,
 )
 from ui.materials_cache import MaterialsCache
@@ -1135,6 +1136,10 @@ def run() -> bool:
         windows.append(backup_win)
         backup_win.editor.mark_clean()  # startup loaded the newest recipe
 
+        # The restored database has to keep this note: the photo's file is
+        # not on disk, and the reference is inside the copy being restored.
+        set_recipe_hero_photo(conn, rid, "gone-from-restore-suite.png")
+
         FakeMessageBox.reset()
         # Count the change, not the total: closing the guard window earlier in
         # this suite now takes the automatic copy a stale backup gets on exit,
@@ -1193,11 +1198,17 @@ def run() -> bool:
                 for i in range(backup_win.recipe_list.count())
             ),
         )
+        restored_copies = list_backups(db_path)
+        safety_name = restored_copies[0].name if restored_copies else ""
+        restore_status = backup_win.statusBar().currentMessage()
         check(
-            "restore keeps the replaced state and says so",
-            len(list_backups(db_path)) >= 2
-            and "restored" in backup_win.statusBar().currentMessage().lower(),
-            backup_win.statusBar().currentMessage(),
+            "restore keeps the replaced state, names it and keeps the notes",
+            len(restored_copies) >= 2
+            and safety_name in restore_status
+            and "restored" in restore_status.lower()
+            and "photo file(s) referenced but missing" in restore_status,
+            f"{len(restored_copies)} copies, newest={safety_name!r}, "
+            f"status={restore_status!r}",
         )
         clay_table = backup_win.clay_bodies_screen.table
         check(

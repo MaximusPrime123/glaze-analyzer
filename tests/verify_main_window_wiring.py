@@ -2099,6 +2099,10 @@ def main() -> int:
                 self.restored.emit(str(workdir / "backup-before-verify.db"))
                 return 1
 
+        # A note the restore's own refresh has to report: this photo file does
+        # not exist, so it must survive into the status line the restore shows.
+        set_recipe_hero_photo(window.conn, restore_victim, "gone-from-restore-suite.png")
+
         # Open the inventory screen the way the user does, so the restore is
         # refreshing the screen this window built, not a stand-in handed to it.
         inventory_button = sidebar_button.get("Inventory…")
@@ -2116,6 +2120,7 @@ def main() -> int:
             else None
         )
 
+        window.statusBar().clearMessage()  # so the line read below is this restore's
         original_verify_dialog = main_window_module.BackupVerifyDialog
         main_window_module.BackupVerifyDialog = _VerifyRestoreRecorder
         try:
@@ -2141,11 +2146,19 @@ def main() -> int:
             open_screen is not None and open_screen.reloads == 1,
             "no screen opened" if open_screen is None else f"{open_screen.reloads} reload(s)",
         )
+        # One captured line, two facts: together they say the restore, the
+        # safety copy and the refreshed notes share a single message.
+        restore_message = window.statusBar().currentMessage()
         check(
             "a restored database says where the replaced state went",
-            "Restored from a verified backup" in window.statusBar().currentMessage()
-            and "backup-before-verify.db" in window.statusBar().currentMessage(),
-            window.statusBar().currentMessage(),
+            "Restored from a verified backup" in restore_message
+            and "backup-before-verify.db" in restore_message,
+            restore_message,
+        )
+        check(
+            "a restored database keeps its notes in that same status line",
+            "photo file(s) referenced but missing" in restore_message,
+            restore_message,
         )
         window.editor.mark_clean()
     finally:
