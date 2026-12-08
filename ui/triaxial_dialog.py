@@ -14,7 +14,7 @@ the two-recipe case.
 Only "percent"-unit recipes can be blended -- a % ratio triaxial blend
 isn't a coherent operation on a recipe entered in grams (a fixed batch
 weight, not a normalized formulation), so all three recipes are
-required to use Percent throughout before Generate is enabled.
+required to use Percent throughout before Generate will produce a grid.
 
 Lineage is recorded twice: a plain-text note in each generated recipe
 (e.g. 'Triaxial blend: 50% "A" + 25% "B" + 25% "C".') and the structural
@@ -28,7 +28,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDialog,
     QVBoxLayout,
@@ -53,6 +53,7 @@ from core.models import (
     add_recipes,
     get_recipe,
     list_recipes,
+    recipe_names_in_use,
     set_recipe_parent,
 )
 from ui.error_reporting import report_write_failure
@@ -160,9 +161,23 @@ class TriaxialDialog(QDialog):
         self.table.setHorizontalHeaderLabels(
             ["Ratio (1/2/3)", "Row", "Si:Al ratio", "COE (estimate)", "Cone (estimate)", "Dry (g)", "Water (g)"]
         )
-        self.table.horizontalHeader().setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        header = self.table.horizontalHeader()
+        # The short columns take only the width their values need; the two
+        # estimate columns share the rest. Without this the counts sat in
+        # 100 px cells while Stretch squeezed "Cone" into the leftovers.
+        for column in (0, 1, 2, 5, 6):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
+        for column in (3, 4):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
+        # One line per row: with wrapping on (QTableView's default), a narrow
+        # "Si:Al 1.23" stacked into three lines and every row grew to 50-145
+        # px, so only two of the ten default grid points fit. Single-line
+        # cells that elide still need their full text, hence the tooltips
+        # _update_preview() puts on every cell.
+        self.table.setWordWrap(False)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
 
         self.summary_label = QLabel(self)
         self.summary_label.setStyleSheet("font-weight: bold;")
@@ -241,6 +256,19 @@ class TriaxialDialog(QDialog):
         recipe_1 = self._selected_recipe(self.combo_1)
         recipe_2 = self._selected_recipe(self.combo_2)
         recipe_3 = self._selected_recipe(self.combo_3)
+        if any(
+            combo.currentData() is not None and recipe is None
+            for combo, recipe in (
+                (self.combo_1, recipe_1),
+                (self.combo_2, recipe_2),
+                (self.combo_3, recipe_3),
+            )
+        ):
+            self._show_error(
+                "One of the selected recipes no longer exists. "
+                "Reopen the dialog to refresh the recipe list."
+            )
+            return []
         if recipe_1 is None or recipe_2 is None or recipe_3 is None:
             return []
         ids = {recipe_1.id, recipe_2.id, recipe_3.id}
@@ -310,6 +338,13 @@ class TriaxialDialog(QDialog):
                 self.table.setItem(row, 5, QTableWidgetItem("—"))
                 self.table.setItem(row, 6, QTableWidgetItem("—"))
         self.table.resizeRowsToContents()
+        # Rows are single-line and may elide a long COE/Cone estimate, so every
+        # cell carries its full text as a tooltip rather than hiding it.
+        for row in range(self.table.rowCount()):
+            for column in range(self.table.columnCount()):
+                item = self.table.item(row, column)
+                if item is not None:
+                    item.setToolTip(item.text())
 
         if batch_notes:
             self.summary_label.setText(batch_notes[0])
@@ -345,14 +380,6 @@ class TriaxialDialog(QDialog):
         recipe_1 = self._selected_recipe(self.combo_1)
         recipe_2 = self._selected_recipe(self.combo_2)
         recipe_3 = self._selected_recipe(self.combo_3)
-        confirm = QMessageBox.question(
-            self,
-            "Generate triaxial blend",
-            f"Save {len(points)} new recipe(s) blending \"{recipe_1.name}\", \"{recipe_2.name}\", and \"{recipe_3.name}\"?",
-        )
-        if confirm != QMessageBox.StandardButton.Yes:
-            return
-
         recipes = [
             Recipe(
                 id=None,
@@ -368,6 +395,25 @@ class TriaxialDialog(QDialog):
             )
             for point in points
         ]
+        duplicate_names = recipe_names_in_use(
+            self._conn, (recipe.name for recipe in recipes)
+        )
+        if duplicate_names:
+            self._show_error(
+                f"{len(duplicate_names)} of the {len(recipes)} grid recipe(s) "
+                "already exist. Delete or rename them before generating this "
+                "grid again."
+            )
+            return
+
+        confirm = QMessageBox.question(
+            self,
+            "Generate triaxial blend",
+            f"Save {len(points)} new recipe(s) blending \"{recipe_1.name}\", \"{recipe_2.name}\", and \"{recipe_3.name}\"?",
+        )
+        if confirm != QMessageBox.StandardButton.Yes:
+            return
+
         try:
             new_ids = add_recipes(self._conn, recipes)
         except (ValueError, sqlite3.Error) as exc:

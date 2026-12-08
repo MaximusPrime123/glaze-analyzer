@@ -20,7 +20,7 @@ from core.revisions import (
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Iterable, Optional
 
 
 def _utc_now_iso() -> str:
@@ -807,6 +807,23 @@ def get_recipe(conn: sqlite3.Connection, recipe_id: int) -> Optional[Recipe]:
 def list_recipes(conn: sqlite3.Connection) -> list[Recipe]:
     rows = conn.execute("SELECT * FROM recipes ORDER BY date_created DESC").fetchall()
     return [Recipe.from_row(r) for r in rows]
+
+
+def recipe_names_in_use(conn: sqlite3.Connection, names: Iterable[str]) -> set[str]:
+    """Which of `names` already belong to a saved recipe.
+
+    Blend dialogs use this to refuse a second identical batch before asking
+    the user to confirm it -- recipe names are not unique in the schema, and
+    silently creating duplicate names makes the library ambiguous.
+    """
+    wanted = list(dict.fromkeys(names))
+    if not wanted:
+        return set()
+    placeholders = ",".join("?" for _ in wanted)
+    rows = conn.execute(
+        f"SELECT name FROM recipes WHERE name IN ({placeholders})", wanted
+    ).fetchall()
+    return {row["name"] for row in rows}
 
 
 def delete_recipe(conn: sqlite3.Connection, recipe_id: int) -> None:

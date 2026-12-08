@@ -1046,8 +1046,9 @@ class MainWindow(QMainWindow):
         # widget with its own snapshot of the recipe list needs telling,
         # same set of refreshes _on_save_recipe/_on_delete_recipe do
         # (including Compare Recipes' own recipe list, which a line blend
-        # just added to).
-        self._refresh_library_views()
+        # just added to). Keep the open recipe selected across the rebuild
+        # so saving a blend doesn't move the user.
+        self._refresh_library_views(select_id=self.current_recipe_id)
 
     # -- triaxial blends -----------------------------------------------------------------
 
@@ -1059,8 +1060,9 @@ class MainWindow(QMainWindow):
     def _on_triaxial_saved(self) -> None:
         # Same reasoning as _on_line_blend_saved: new recipes were added
         # directly to the database, so every widget with its own
-        # snapshot of the recipe list needs telling.
-        self._refresh_library_views()
+        # snapshot of the recipe list needs telling. Keep the open recipe
+        # selected across the rebuild so saving a blend doesn't move the user.
+        self._refresh_library_views(select_id=self.current_recipe_id)
         self.statusBar().showMessage("Triaxial blend recipes saved.", 3000)
 
     # -- bench mode, substitution and the materials tools -------------------------

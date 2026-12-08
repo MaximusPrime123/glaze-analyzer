@@ -10,7 +10,7 @@ this dialog is Qt plumbing + the save step.
 Only "percent"-unit recipes can be blended -- a % ratio line blend
 isn't a coherent operation on a recipe entered in grams (a fixed batch
 weight, not a normalized formulation), so both recipes are required to
-use Percent throughout before Generate is enabled.
+use Percent throughout before Generate will produce a series.
 
 Lineage is recorded twice: a plain-text note in each generated recipe
 (e.g. "Line blend: 75% "Recipe A" + 25% "Recipe B".") and the structural
@@ -49,6 +49,7 @@ from core.models import (
     add_recipes,
     get_recipe,
     list_recipes,
+    recipe_names_in_use,
     set_recipe_parent,
 )
 from ui.error_reporting import report_write_failure
@@ -151,6 +152,18 @@ class LineBlendDialog(QDialog):
         self.error_label.setVisible(False)
         recipe_a = self._selected_recipe(self.combo_a)
         recipe_b = self._selected_recipe(self.combo_b)
+        if (
+            self.combo_a.currentData() is not None
+            and recipe_a is None
+        ) or (
+            self.combo_b.currentData() is not None
+            and recipe_b is None
+        ):
+            self._show_error(
+                "One of the selected recipes no longer exists. "
+                "Reopen the dialog to refresh the recipe list."
+            )
+            return []
         if recipe_a is None or recipe_b is None:
             return []
         if recipe_a.id == recipe_b.id:
@@ -206,14 +219,6 @@ class LineBlendDialog(QDialog):
 
         recipe_a = self._selected_recipe(self.combo_a)
         recipe_b = self._selected_recipe(self.combo_b)
-        confirm = QMessageBox.question(
-            self,
-            "Generate line blend",
-            f"Save {len(steps)} new recipe(s) blending \"{recipe_a.name}\" and \"{recipe_b.name}\"?",
-        )
-        if confirm != QMessageBox.StandardButton.Yes:
-            return
-
         recipes = [
             Recipe(
                 id=None,
@@ -229,6 +234,25 @@ class LineBlendDialog(QDialog):
             )
             for step in steps
         ]
+        duplicate_names = recipe_names_in_use(
+            self._conn, (recipe.name for recipe in recipes)
+        )
+        if duplicate_names:
+            self._show_error(
+                f"{len(duplicate_names)} of the {len(recipes)} blend recipe(s) "
+                "already exist. Delete or rename them before generating this "
+                "blend again."
+            )
+            return
+
+        confirm = QMessageBox.question(
+            self,
+            "Generate line blend",
+            f"Save {len(steps)} new recipe(s) blending \"{recipe_a.name}\" and \"{recipe_b.name}\"?",
+        )
+        if confirm != QMessageBox.StandardButton.Yes:
+            return
+
         try:
             new_ids = add_recipes(self._conn, recipes)
         except (ValueError, sqlite3.Error) as exc:

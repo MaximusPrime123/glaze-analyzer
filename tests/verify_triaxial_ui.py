@@ -15,6 +15,7 @@ Run: python tests/verify_triaxial_ui.py
 
 from __future__ import annotations
 
+import math
 import os
 import shutil
 import sqlite3
@@ -26,8 +27,10 @@ from pathlib import Path
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from PySide6.QtCore import QSettings, QTimer
+from PySide6.QtCore import QSettings, QTimer, Qt
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -43,75 +46,31 @@ from core.models import (
     Recipe,
     add_recipe,
     get_material_by_name,
+    list_recipes,
     save_recipe,
 )
 from core.seed import seed_materials
 from ui.main_window import MainWindow
 from ui.settings import AppSettings
 from ui.triaxial_dialog import TriaxialDialog
+from ui_dialog_support import (
+    BoxRecorder,
+    RecordedDialogMixin,
+    Reporter,
+    find_generate_button,
+    find_sidebar_button,
+    run_dialog,
+)
 
-passed: list[str] = []
-failures: list[str] = []
-
-
-def check(name: str, condition: bool, detail: str = "") -> bool:
-    if condition:
-        passed.append(name)
-        print(f"[PASS] {name}")
-        return True
-    failures.append(name)
-    print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
-    return False
+reporter = Reporter()
+check = reporter.check
 
 
-class BoxRecorder:
-    StandardButton = RealQMessageBox.StandardButton
-    questions: list[tuple[str, str]] = []
-    infos: list[tuple[str, str]] = []
-    answers: list = []
-
-    @classmethod
-    def reset(cls, answers=None) -> None:
-        cls.questions = []
-        cls.infos = []
-        cls.answers = list(answers or [])
-
-    @classmethod
-    def question(cls, _parent, title, text, *_args, **_kwargs):
-        cls.questions.append((title, text))
-        return cls.answers.pop(0) if cls.answers else cls.StandardButton.No
-
-    @classmethod
-    def information(cls, _parent, title, text, *_args, **_kwargs):
-        cls.infos.append((title, text))
-        return cls.StandardButton.Ok
-
-
-class RecordedTriaxialDialog(TriaxialDialog):
+class RecordedTriaxialDialog(RecordedDialogMixin, TriaxialDialog):
     """The real dialog; exec() queues the requested drive."""
 
     instances: list["RecordedTriaxialDialog"] = []
     driver = None
-
-    def __init__(self, conn, cache, parent=None):
-        super().__init__(conn, cache, parent)
-        self.saved_count = 0
-        self.blendsSaved.connect(self._count_save)
-        RecordedTriaxialDialog.instances.append(self)
-
-    def _count_save(self) -> None:
-        self.saved_count += 1
-
-    def exec(self) -> int:
-        def drive() -> None:
-            try:
-                RecordedTriaxialDialog.driver(self)
-            finally:
-                if self.isVisible():
-                    self.reject()
-
-        QTimer.singleShot(0, drive)
-        return super().exec()
 
 
 def main() -> int:
@@ -145,6 +104,25 @@ def main() -> int:
             (cobalt.id, 2.0, "percent", True),
         ],
     )
+    recipe_alt = save_recipe(
+        conn,
+        Recipe(id=None, name="Base 4"),
+        [(epk.id, 70.0, "percent", False), (whiting.id, 30.0, "percent", False)],
+    )
+    doomed_recipe = save_recipe(
+        conn,
+        Recipe(id=None, name="Doomed Recipe"),
+        [(silica.id, 100.0, "percent", False)],
+    )
+    long_name = (
+        "A Very Long Base Glaze Name With Many Words And A Quoted "
+        '"Test" That Keeps Going Across The Combo Box'
+    )
+    long_recipe = save_recipe(
+        conn,
+        Recipe(id=None, name=long_name),
+        [(silica.id, 45.0, "percent", False), (epk.id, 55.0, "percent", False)],
+    )
     grams_recipe = save_recipe(
         conn,
         Recipe(id=None, name="Gram Recipe"),
@@ -173,12 +151,7 @@ def main() -> int:
     def recipe_count() -> int:
         return window.conn.execute("SELECT COUNT(*) FROM recipes").fetchone()[0]
 
-    def generate_button(dialog):
-        return next(
-            button
-            for button in dialog.findChildren(QPushButton)
-            if button.text().startswith("Generate")
-        )
+    generate_button = find_generate_button
 
     def choose(dialog, combo, recipe_id: int) -> None:
         combo.setCurrentIndex(combo.findData(recipe_id))
@@ -194,31 +167,13 @@ def main() -> int:
             dialog.error_label.isVisible(),
         )
 
-    button = next(
-        (
-            candidate
-            for candidate in window.findChildren(QPushButton)
-            if candidate.text() == "Triaxial Blend\u2026"
-        ),
-        None,
-    )
-
-    def finish() -> int:
-        print()
-        print(f"{len(passed)} passed, {len(failures)} failed")
-        for name in failures:
-            print(f"  FAILED: {name}")
-        return 0 if not failures else 1
+    button = find_sidebar_button(window, "Triaxial Blend\u2026")
 
     def run(driver, answers=None) -> "RecordedTriaxialDialog | None":
-        BoxRecorder.reset(answers)
-        RecordedTriaxialDialog.driver = driver
-        before = len(RecordedTriaxialDialog.instances)
-        button.click()
-        if len(RecordedTriaxialDialog.instances) == before:
+        dialog = run_dialog(button, RecordedTriaxialDialog, driver, answers)
+        if dialog is None:
             check("the Triaxial Blend button opens the dialog", False, "no dialog")
-            return None
-        return RecordedTriaxialDialog.instances[-1]
+        return dialog
 
     try:
         check(
@@ -227,7 +182,7 @@ def main() -> int:
             str([b.text() for b in window.findChildren(QPushButton)]),
         )
         if button is None:
-            return finish()
+            return reporter.finish()
 
         print("== the Triaxial Blend button opens the dialog ==")
         dialog = run(lambda _dialog: None)
@@ -235,9 +190,9 @@ def main() -> int:
             "the real Triaxial Blend dialog opens",
             dialog is not None
             and dialog.windowTitle() == "Triaxial Blend"
-            and dialog.combo_1.count() == 6
-            and dialog.combo_2.count() == 6
-            and dialog.combo_3.count() == 6
+            and dialog.combo_1.count() == 9
+            and dialog.combo_2.count() == 9
+            and dialog.combo_3.count() == 9
             and dialog.table.rowCount() == 0,
             f"title={dialog.windowTitle() if dialog else None!r}",
         )
@@ -320,6 +275,29 @@ def main() -> int:
             str(recipe_count()),
         )
 
+        def stale_selection(dialog):
+            select_triple(dialog, recipe_1, recipe_2, doomed_recipe)
+            window.conn.execute(
+                "DELETE FROM recipes WHERE id = ?", (doomed_recipe,)
+            )
+            window.conn.commit()
+            dialog.count_after_delete = recipe_count()
+            generate_button(dialog).click()
+            record_error(dialog)
+            dialog.still_open = dialog.isVisible()
+
+        count_before = recipe_count()
+        dialog = run(stale_selection)
+        check(
+            "a selection deleted while the dialog is open is explained",
+            dialog.recorded_error[1]
+            and "no longer exists" in dialog.recorded_error[0]
+            and recipe_count() == dialog.count_after_delete
+            and dialog.saved_count == 0
+            and dialog.still_open,
+            str(dialog.recorded_error),
+        )
+
         print("== preview, row count and batch settings ==")
 
         def preview(dialog):
@@ -348,6 +326,45 @@ def main() -> int:
             dialog.summary_label.text(),
         )
 
+        def default_grid_fits(dialog):
+            select_triple(dialog, recipe_1, recipe_2, recipe_3)
+            QApplication.processEvents()
+            table = dialog.table
+            row_heights = {table.rowHeight(row) for row in range(table.rowCount())}
+            cells = [
+                table.item(row, column)
+                for row in range(table.rowCount())
+                for column in range(table.columnCount())
+            ]
+            widths = [table.columnWidth(column) for column in range(table.columnCount())]
+            dialog.grid_fit = {
+                "dialog": (dialog.width(), dialog.height()),
+                "row_heights": sorted(row_heights),
+                "visible_rows": table.viewport().height() // max(min(row_heights), 1),
+                "cells": len(cells),
+                # Single-line rows can elide, so a cell whose tooltip isn't its
+                # text would be hiding a value the user can't hover to read.
+                "tooltips": all(
+                    cell is not None and cell.toolTip() == cell.text()
+                    for cell in cells
+                ),
+                "widths": widths,
+            }
+
+        dialog = run(default_grid_fits)
+        check(
+            "the default 10-point grid shows compact single-line rows at 680x760",
+            dialog.grid_fit["dialog"][0] >= 680
+            and dialog.grid_fit["dialog"][1] == 760
+            and len(dialog.grid_fit["row_heights"]) == 1
+            and dialog.grid_fit["visible_rows"] >= 6
+            and dialog.grid_fit["cells"] == 70
+            and dialog.grid_fit["tooltips"]
+            and dialog.grid_fit["widths"][3] > dialog.grid_fit["widths"][1]
+            and dialog.grid_fit["widths"][4] > dialog.grid_fit["widths"][1],
+            str(dialog.grid_fit),
+        )
+
         def fewer_rows(dialog):
             select_triple(dialog, recipe_1, recipe_2, recipe_3)
             dialog.rows_spin.setValue(3)
@@ -371,6 +388,122 @@ def main() -> int:
             "isn't achievable with a dry-material SG" in dialog.summary_label.text()
             and dialog.materials_table.rowCount() == 0,
             dialog.summary_label.text(),
+        )
+
+        def missing_cache(dialog):
+            select_triple(dialog, recipe_1, recipe_2, recipe_3)
+            original_as_dict = dialog._cache.as_dict
+            dialog._cache.as_dict = lambda: {}
+            dialog._update_preview()
+            dialog.snapshot_cells = [
+                dialog.table.item(row, column).text()
+                for row in range(dialog.table.rowCount())
+                for column in (2, 3, 4)
+            ]
+            dialog._cache.as_dict = original_as_dict
+
+        dialog = run(missing_cache)
+        check(
+            "a stale cache shows dashes instead of crashing the grid",
+            len(dialog.snapshot_cells) == 30
+            and set(dialog.snapshot_cells) == {"\u2014"},
+            str(set(dialog.snapshot_cells)),
+        )
+
+        def maximum_grid_layout(dialog):
+            select_triple(dialog, recipe_1, recipe_2, recipe_3)
+            dialog.rows_spin.setValue(8)
+            dialog.combo_1.setCurrentIndex(dialog.combo_1.findData(long_recipe))
+            QApplication.processEvents()
+            generate = generate_button(dialog)
+            close_box = dialog.findChild(QDialogButtonBox)
+            close = close_box.button(QDialogButtonBox.StandardButton.Close)
+            generate_bottom = generate.mapTo(
+                dialog, generate.rect().bottomRight()
+            ).y()
+            close_bottom = close.mapTo(dialog, close.rect().bottomRight()).y()
+            dialog.layout_state = {
+                "rows": dialog.table.rowCount(),
+                "scroll_max": dialog.table.verticalScrollBar().maximum(),
+                "table_height": dialog.table.height(),
+                "row_heights": sorted(
+                    {
+                        dialog.table.rowHeight(row)
+                        for row in range(dialog.table.rowCount())
+                    }
+                ),
+                "generate_visible": generate.isVisible(),
+                "close_visible": close.isVisible(),
+                "buttons_inside": generate_bottom < dialog.height()
+                and close_bottom < dialog.height(),
+                "long_name": dialog.combo_1.currentText(),
+            }
+
+        dialog = run(maximum_grid_layout)
+        check(
+            "the 8-row grid fits with scrolling and visible actions",
+            dialog.layout_state["rows"] == 36
+            and dialog.layout_state["scroll_max"] > 0
+            and dialog.layout_state["table_height"] >= 100
+            and len(dialog.layout_state["row_heights"]) == 1
+            and dialog.layout_state["generate_visible"]
+            and dialog.layout_state["close_visible"]
+            and dialog.layout_state["buttons_inside"],
+            str(dialog.layout_state),
+        )
+        check(
+            "a long recipe name is kept intact in the picker",
+            dialog.layout_state["long_name"] == long_name,
+            dialog.layout_state["long_name"],
+        )
+
+        def extremes(dialog):
+            select_triple(dialog, recipe_1, recipe_2, recipe_3)
+            dialog.test_volume_spin.setValue(5.0)
+            dialog.spare_spin.setValue(100.0)
+            dialog.target_sg_spin.setValue(1.01)
+            dialog.dry_material_sg_spin.setValue(4.0)
+            dialog.extreme_cells = [
+                float(dialog.table.item(row, column).text())
+                for row in range(dialog.table.rowCount())
+                for column in (5, 6)
+            ]
+
+        dialog = run(extremes)
+        check(
+            "extreme batch settings still produce finite positive weights",
+            len(dialog.extreme_cells) == 20
+            and all(math.isfinite(value) and value > 0 for value in dialog.extreme_cells)
+            and dialog.summary_label.text().startswith("10 test cups"),
+            f"first={dialog.extreme_cells[:4]} summary={dialog.summary_label.text()!r}",
+        )
+
+        print("== keyboard reachability ==")
+        count_before = recipe_count()
+
+        def keyboard_save(dialog):
+            select_triple(dialog, recipe_1, recipe_2, recipe_3)
+            generate = generate_button(dialog)
+            reached = False
+            widget = dialog.combo_1
+            for _ in range(200):
+                widget = widget.nextInFocusChain()
+                if widget is generate:
+                    reached = True
+                    break
+            dialog.keyboard_reached = reached
+            QTest.keyClick(generate, Qt.Key.Key_Space)
+            dialog.still_open = dialog.isVisible()
+
+        dialog = run(keyboard_save, answers=[RealQMessageBox.StandardButton.No])
+        check(
+            "Generate is reachable and activatable from the keyboard",
+            dialog.keyboard_reached
+            and len(BoxRecorder.questions) == 1
+            and recipe_count() == count_before
+            and dialog.saved_count == 0
+            and dialog.still_open,
+            f"reached={dialog.keyboard_reached} questions={len(BoxRecorder.questions)}",
         )
 
         print("== declining the save ==")
@@ -400,6 +533,10 @@ def main() -> int:
         )
 
         print("== saving a triaxial grid ==")
+
+        window.open_recipe_by_id(recipe_1)
+        window.recipe_search.setText("Base")
+        selected_before = window.current_recipe_id
 
         def save(dialog):
             select_triple(dialog, recipe_1, recipe_2, recipe_3)
@@ -448,12 +585,42 @@ def main() -> int:
             and dialog.result() == QDialog.DialogCode.Accepted,
             f"saved={dialog.saved_count} infos={BoxRecorder.infos}",
         )
+        expected_visible = sum(
+            1 for recipe in list_recipes(window.conn) if "base" in recipe.name.lower()
+        )
+        current_item = window.recipe_list.currentItem()
         check(
-            "the window rebuilds its list and says the grid saved",
-            window.recipe_list.count() == recipe_count()
+            "the window keeps the filter, open recipe and status after a save",
+            window.recipe_search.text() == "Base"
+            and window.recipe_list.count() == expected_visible
+            and window.current_recipe_id == selected_before
+            and current_item is not None
+            and current_item.data(Qt.ItemDataRole.UserRole) == selected_before
             and window.statusBar().currentMessage() == "Triaxial blend recipes saved.",
-            f"list={window.recipe_list.count()} recipes={recipe_count()} "
-            f"status={window.statusBar().currentMessage()!r}",
+            f"filter={window.recipe_search.text()!r} list={window.recipe_list.count()} "
+            f"expected={expected_visible} current={window.current_recipe_id}",
+        )
+        window.recipe_search.setText("")
+
+        print("== repeating the same save ==")
+        count_before = recipe_count()
+
+        def repeat_save(dialog):
+            select_triple(dialog, recipe_1, recipe_2, recipe_3)
+            generate_button(dialog).click()
+            record_error(dialog)
+            dialog.still_open = dialog.isVisible()
+
+        dialog = run(repeat_save)
+        check(
+            "a repeat grid is refused before the confirmation",
+            dialog.recorded_error[1]
+            and "already exist" in dialog.recorded_error[0]
+            and BoxRecorder.questions == []
+            and recipe_count() == count_before
+            and dialog.saved_count == 0
+            and dialog.still_open,
+            str(dialog.recorded_error),
         )
 
         print("== a grid save that fails ==")
@@ -469,7 +636,7 @@ def main() -> int:
         try:
 
             def save_failure(dialog):
-                select_triple(dialog, recipe_1, recipe_2, recipe_3)
+                select_triple(dialog, recipe_1, recipe_2, recipe_alt)
                 generate_button(dialog).click()
 
             dialog = run(
@@ -508,7 +675,7 @@ def main() -> int:
         try:
 
             def save_no_lineage(dialog):
-                select_triple(dialog, recipe_1, recipe_2, recipe_3)
+                select_triple(dialog, recipe_1, recipe_2, recipe_alt)
                 generate_button(dialog).click()
 
             dialog = run(
@@ -518,7 +685,7 @@ def main() -> int:
             triaxial_dialog_module.set_recipe_parent = original_parent
             triaxial_dialog_module.report_write_failure = original_report
         unlinked = window.conn.execute(
-            "SELECT id FROM recipes WHERE name LIKE 'Base 1/Base 2/Base 3%' "
+            "SELECT id FROM recipes WHERE name LIKE 'Base 1/Base 2/Base 4%' "
             "AND parent_recipe_id IS NULL"
         ).fetchall()
         check(
@@ -556,6 +723,65 @@ def main() -> int:
             and BoxRecorder.infos == [],
             f"recipes={recipe_count()} saved={dialog.saved_count}",
         )
+
+        print("== Escape and the window close button ==")
+        count_before = recipe_count()
+
+        def escape_close(dialog):
+            select_triple(dialog, recipe_1, recipe_2, recipe_3)
+            QTest.keyClick(dialog, Qt.Key.Key_Escape)
+            dialog.closed = not dialog.isVisible()
+
+        dialog = run(escape_close)
+        check(
+            "Escape closes the dialog without a save",
+            dialog.closed
+            and recipe_count() == count_before
+            and dialog.saved_count == 0
+            and BoxRecorder.questions == [],
+            f"closed={dialog.closed} saved={dialog.saved_count}",
+        )
+
+        def window_close(dialog):
+            select_triple(dialog, recipe_1, recipe_2, recipe_3)
+            dialog.close()
+            dialog.closed = not dialog.isVisible()
+
+        dialog = run(window_close)
+        check(
+            "the title-bar close rejects without a save",
+            dialog.closed
+            and recipe_count() == count_before
+            and dialog.saved_count == 0
+            and BoxRecorder.questions == [],
+            f"closed={dialog.closed} saved={dialog.saved_count}",
+        )
+
+        def escape_confirmation(dialog):
+            select_triple(dialog, recipe_1, recipe_2, recipe_3)
+
+            def press_escape():
+                modal = QApplication.activeModalWidget()
+                if modal is not None:
+                    QTest.keyClick(modal, Qt.Key.Key_Escape)
+
+            QTimer.singleShot(50, press_escape)
+            generate_button(dialog).click()
+            dialog.still_open = dialog.isVisible()
+
+        triaxial_dialog_module.QMessageBox = original_boxes
+        try:
+            dialog = run(escape_confirmation)
+        finally:
+            triaxial_dialog_module.QMessageBox = BoxRecorder
+        check(
+            "Escape at the save question means no and keeps the dialog open",
+            recipe_count() == count_before
+            and dialog.saved_count == 0
+            and BoxRecorder.infos == []
+            and dialog.still_open,
+            f"recipes={recipe_count()} saved={dialog.saved_count} open={dialog.still_open}",
+        )
     finally:
         main_window_module.TriaxialDialog = original_dialog
         triaxial_dialog_module.QMessageBox = original_boxes
@@ -564,7 +790,7 @@ def main() -> int:
         window.close()
         shutil.rmtree(workdir, ignore_errors=True)
 
-    return finish()
+    return reporter.finish()
 
 
 if __name__ == "__main__":
