@@ -1,0 +1,112 @@
+"""
+Chemistry panel UMF table: one line per oxide, every value still readable.
+
+Why this suite exists: the UMF table draws one line per row, so a narrow
+window elides a group or oxide name instead of growing the row. The hidden
+text has to stay reachable as a tooltip, and the whole oxide list has to stay
+in view rather than one tall row pushing the rest of it away.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from PySide6.QtWidgets import QApplication
+
+from support import seeded_conn
+from ui.chemistry_panel import ChemistryPanel
+from ui.materials_cache import MaterialsCache
+from ui_dialog_support import table_state
+
+failures: list[str] = []
+passed: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = "") -> bool:
+    if condition:
+        passed.append(name)
+        print(f"[PASS] {name}")
+        return True
+    failures.append(name)
+    print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
+    return False
+
+
+def main() -> int:
+    app = QApplication.instance() or QApplication([])
+
+    conn = seeded_conn("chemistry_panel_ui")
+    try:
+        materials = {m.name: m for m in MaterialsCache(conn).as_dict().values()}
+        custer = materials["Custer Feldspar"]
+        epk = materials["EPK Kaolin"]
+        silica = materials["Silica"]
+
+        panel = ChemistryPanel(None)
+        panel.resize(420, 720)
+        panel.show()
+        app.processEvents()
+
+        print("== the table shows the computed oxides ==")
+        # A plain 50/25/25 body, so every oxide row the UMF can hold appears.
+        panel.update_from_items([(custer, 500.0), (epk, 250.0), (silica, 250.0)])
+        app.processEvents()
+        table = panel.umf_table
+        check("the UMF table is shown", not table.isHidden(), "")
+        check("every oxide gets a row", table.rowCount() > 0, str(table.rowCount()))
+        check(
+            "no UMF value cell is blank",
+            all(table.item(row, 2).text().strip() for row in range(table.rowCount())),
+            "",
+        )
+
+        print("== one-line rows with every cell readable ==")
+        layout = table_state(table)
+        check(
+            "the UMF table keeps one-line rows",
+            len(layout["row_heights"]) == 1,
+            str(layout["row_heights"]),
+        )
+        check(
+            "every text cell carries its text as a tooltip",
+            layout["cells"] == table.rowCount() * 3 and layout["tooltips"],
+            str(layout),
+        )
+        # Scrolling to the end has to put the last oxide inside the viewport:
+        # a table whose rows are too tall or whose scroll range is short can
+        # never show it, however far the bar goes.
+        bar = table.verticalScrollBar()
+        bar.setValue(bar.maximum())
+        app.processEvents()
+        last_row = table.rowCount() - 1
+        last_top = table.rowViewportPosition(last_row)
+        last_bottom = last_top + table.rowHeight(last_row)
+        check(
+            "scrolling to the end shows the last oxide",
+            bar.maximum() > 0
+            and last_top >= 0
+            and last_bottom <= table.viewport().height(),
+            f"top {last_top}, bottom {last_bottom} of {table.viewport().height()}"
+            f", scroll max {bar.maximum()}",
+        )
+        panel.close()
+    finally:
+        conn.close()
+
+    print(f"\n{len(passed)} passed, {len(failures)} failed")
+    if failures:
+        print("\nFailed:")
+        for name in failures:
+            print(f"  - {name}")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

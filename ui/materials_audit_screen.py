@@ -29,7 +29,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QHeaderView,
 )
 
 from core.materials_audit import AuditFinding, audit_materials, summarise

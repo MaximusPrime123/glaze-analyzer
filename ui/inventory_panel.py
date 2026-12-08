@@ -33,7 +33,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QTableWidget,
     QTableWidgetItem,
-    QHeaderView,
     QGroupBox,
     QPushButton,
     QMessageBox,

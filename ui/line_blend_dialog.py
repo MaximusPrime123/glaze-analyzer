@@ -36,7 +36,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QTableWidget,
     QTableWidgetItem,
-    QHeaderView,
     QPushButton,
     QDialogButtonBox,
     QMessageBox,
