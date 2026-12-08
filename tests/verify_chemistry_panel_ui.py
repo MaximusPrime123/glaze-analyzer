@@ -69,10 +69,13 @@ def main() -> int:
 
         print("== one-line rows with every cell readable ==")
         layout = table_state(table)
+        # The uniform height alone cannot catch wrapping here: every group and
+        # oxide name is short enough to fit its column, so turning wrap back on
+        # would leave the heights equal. The flag is the direct test.
         check(
             "the UMF table keeps one-line rows",
-            len(layout["row_heights"]) == 1,
-            str(layout["row_heights"]),
+            len(layout["row_heights"]) == 1 and not table.wordWrap(),
+            f"{layout['row_heights']}, wordWrap={table.wordWrap()}",
         )
         check(
             "every text cell carries its text as a tooltip",
