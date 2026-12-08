@@ -1288,8 +1288,8 @@ New suites (18): `verify_main_window_wiring` (the tabs/menus/signals above),
 `verify_scale_to_stock`, `verify_materials_audit`, `verify_compound_oxides`,
 `verify_material_import`, `verify_material_merge`, `verify_tag_manager`,
 `verify_global_search`, `verify_print_export`, `verify_photo_backup`,
-`verify_cone_temps` and `verify_schema_version`. **All 2481 automated checks
-pass across 63 suites** (`python run_all_tests.py`). The dialogs were driven
+`verify_cone_temps` and `verify_schema_version`. **All 2496 automated checks
+pass across 64 suites** (`python run_all_tests.py`). The dialogs were driven
 offscreen in their suites; they were not visually inspected, and the
 standalone build was not rebuilt in this pass (it is now, by the follow-up
 work below).
@@ -1415,7 +1415,7 @@ New suites (14): `verify_revision_chemistry`, `verify_undo_journal`,
 `verify_firings`, `verify_backup_verify`, `verify_photo_store`,
 `verify_library_archive`, `verify_fit_record`, `verify_recipe_filter`,
 `verify_defect_guide`, `verify_settings`, `verify_smoke_entry`.
-**All 2481 automated checks pass across 63 suites**, and the packaged app
+**All 2496 automated checks pass across 64 suites**, and the packaged app
 passes its own smoke test.
 
 ### The safety pass: failure paths, durable notes and two measuring tools
@@ -1488,6 +1488,11 @@ browse-filled paths, a real export and an unwritable target, an invalid archive
 through both Inspect and Import, a declined import, a first import that adds
 seven recipes while naming the one already present, and a second import whose
 eight skipped names truncate in the summary.
+
+`verify_chart_widgets_render` renders the boron, durability triangle and Stull
+widgets offscreen at minimum and larger sizes with no position, a normal
+position and two edge positions, checking each chart is never blank and that a
+plotted position changes the image.
 
 ## Not built yet / known limitations
 
