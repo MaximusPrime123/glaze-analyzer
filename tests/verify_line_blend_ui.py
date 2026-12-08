@@ -1,0 +1,541 @@
+"""
+The Line Blend dialog as a user reaches it: the sidebar's Line Blend button,
+two recipe pickers, the preview, Generate & Save, and Close.
+
+core.blends has its own suite for the ratio math. What can go wrong here is the
+path around it: a same-recipe or gram-unit selection not explaining itself, the
+endpoint toggle not changing the series, a declined confirmation still saving,
+a lineage failure losing the saved recipes, or Close adding a blend. Each case
+clicks the real sidebar button; only the dialog's blocking exec() is stubbed
+(it still calls Qt's own), so the driver can work its controls.
+
+Run: python tests/verify_line_blend_ui.py
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sqlite3
+import sys
+import tempfile
+from pathlib import Path
+
+# Must be set before PySide6 is imported, or Qt tries to reach a display.
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from PySide6.QtCore import QSettings, QTimer
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QDialogButtonBox,
+    QMessageBox as RealQMessageBox,
+    QPushButton,
+)
+
+import ui.line_blend_dialog as line_blend_dialog_module
+import ui.main_window as main_window_module
+from core.database import init_db
+from core.models import (
+    Recipe,
+    add_recipe,
+    get_material_by_name,
+    save_recipe,
+)
+from core.seed import seed_materials
+from ui.line_blend_dialog import LineBlendDialog
+from ui.main_window import MainWindow
+from ui.settings import AppSettings
+
+passed: list[str] = []
+failures: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = "") -> bool:
+    if condition:
+        passed.append(name)
+        print(f"[PASS] {name}")
+        return True
+    failures.append(name)
+    print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
+    return False
+
+
+class BoxRecorder:
+    StandardButton = RealQMessageBox.StandardButton
+    questions: list[tuple[str, str]] = []
+    infos: list[tuple[str, str]] = []
+    answers: list = []
+
+    @classmethod
+    def reset(cls, answers=None) -> None:
+        cls.questions = []
+        cls.infos = []
+        cls.answers = list(answers or [])
+
+    @classmethod
+    def question(cls, _parent, title, text, *_args, **_kwargs):
+        cls.questions.append((title, text))
+        return cls.answers.pop(0) if cls.answers else cls.StandardButton.No
+
+    @classmethod
+    def information(cls, _parent, title, text, *_args, **_kwargs):
+        cls.infos.append((title, text))
+        return cls.StandardButton.Ok
+
+
+class RecordedLineBlendDialog(LineBlendDialog):
+    """The real dialog; exec() queues the requested drive."""
+
+    instances: list["RecordedLineBlendDialog"] = []
+    driver = None
+
+    def __init__(self, conn, cache, parent=None):
+        super().__init__(conn, cache, parent)
+        self.saved_count = 0
+        self.blendsSaved.connect(self._count_save)
+        RecordedLineBlendDialog.instances.append(self)
+
+    def _count_save(self) -> None:
+        self.saved_count += 1
+
+    def exec(self) -> int:
+        def drive() -> None:
+            try:
+                RecordedLineBlendDialog.driver(self)
+            finally:
+                if self.isVisible():
+                    self.reject()
+
+        QTimer.singleShot(0, drive)
+        return super().exec()
+
+
+def main() -> int:
+    workdir = Path(tempfile.mkdtemp(prefix="glaze_line_blend_ui_"))
+    app = QApplication.instance() or QApplication([])
+    db_path = workdir / "glaze_analyzer.db"
+
+    conn = init_db(db_path)
+    seed_materials(conn)
+    silica = get_material_by_name(conn, "Silica")
+    epk = get_material_by_name(conn, "EPK Kaolin")
+    custer = get_material_by_name(conn, "Custer Feldspar")
+    whiting = get_material_by_name(conn, "Whiting")
+    recipe_a = save_recipe(
+        conn,
+        Recipe(id=None, name="Base A"),
+        [(silica.id, 50.0, "percent", False), (epk.id, 50.0, "percent", False)],
+    )
+    recipe_b = save_recipe(
+        conn,
+        Recipe(id=None, name="Base B"),
+        [(custer.id, 60.0, "percent", False), (whiting.id, 40.0, "percent", False)],
+    )
+    grams_recipe = save_recipe(
+        conn,
+        Recipe(id=None, name="Gram Recipe"),
+        [(silica.id, 500.0, "grams", False)],
+    )
+    empty_recipe = add_recipe(conn, Recipe(id=None, name="Empty Recipe"))
+    conn.close()
+
+    window = MainWindow(
+        db_path,
+        settings=AppSettings(
+            QSettings(str(workdir / "settings.ini"), QSettings.Format.IniFormat)
+        ),
+    )
+    window.editor.mark_clean()
+    original_dialog = main_window_module.LineBlendDialog
+    original_boxes = line_blend_dialog_module.QMessageBox
+    original_report = line_blend_dialog_module.report_write_failure
+    main_window_module.LineBlendDialog = RecordedLineBlendDialog
+    line_blend_dialog_module.QMessageBox = BoxRecorder
+    write_failures: list[tuple[str, str, str]] = []
+
+    def report_failure(_parent, title, exc, **kwargs):
+        write_failures.append((title, str(exc), kwargs.get("summary", "")))
+
+    def recipe_count() -> int:
+        return window.conn.execute("SELECT COUNT(*) FROM recipes").fetchone()[0]
+
+    def generate_button(dialog):
+        return next(
+            button
+            for button in dialog.findChildren(QPushButton)
+            if button.text().startswith("Generate")
+        )
+
+    def choose(dialog, combo, recipe_id: int) -> None:
+        index = combo.findData(recipe_id)
+        combo.setCurrentIndex(index)
+
+    button = next(
+        (
+            candidate
+            for candidate in window.findChildren(QPushButton)
+            if candidate.text() == "Line Blend\u2026"
+        ),
+        None,
+    )
+
+    def run(driver, answers=None) -> "RecordedLineBlendDialog | None":
+        BoxRecorder.reset(answers)
+        RecordedLineBlendDialog.driver = driver
+        before = len(RecordedLineBlendDialog.instances)
+        button.click()
+        if len(RecordedLineBlendDialog.instances) == before:
+            check("the Line Blend button opens the dialog", False, "no dialog")
+            return None
+        return RecordedLineBlendDialog.instances[-1]
+
+    def select_pair(dialog, first_id: int, second_id: int) -> None:
+        choose(dialog, dialog.combo_a, first_id)
+        choose(dialog, dialog.combo_b, second_id)
+
+    try:
+        check(
+            "the sidebar offers the Line Blend action",
+            button is not None,
+            str([b.text() for b in window.findChildren(QPushButton)]),
+        )
+
+        if button is None:
+            raise SystemExit(1)
+
+        print("== the Line Blend button opens the dialog ==")
+        dialog = run(lambda _dialog: None)
+        check(
+            "the real Line Blend dialog opens",
+            dialog is not None
+            and dialog.windowTitle() == "Line Blend"
+            and dialog.combo_a.count() == 5
+            and dialog.combo_b.count() == 5
+            and dialog.table.rowCount() == 0,
+            f"title={getattr(dialog, 'windowTitle', lambda: None)()!r}",
+        )
+
+        print("== selections that cannot blend ==")
+        count_before = recipe_count()
+
+        def no_selection(dialog):
+            generate_button(dialog).click()
+            dialog.recorded_error = (
+                dialog.error_label.text(),
+                dialog.error_label.isVisible(),
+            )
+
+        dialog = run(no_selection)
+        check(
+            "Generate with no recipes asks for a selection",
+            dialog.recorded_error
+            == ("Select two recipes to blend first.", True)
+            and dialog.table.rowCount() == 0
+            and BoxRecorder.questions == [],
+            str(dialog.recorded_error),
+        )
+
+        def same_recipe(dialog):
+            select_pair(dialog, recipe_a, recipe_a)
+            generate_button(dialog).click()
+            dialog.recorded_error = (
+                dialog.error_label.text(),
+                dialog.error_label.isVisible(),
+            )
+
+        dialog = run(same_recipe)
+        check(
+            "the same recipe twice is refused",
+            dialog.recorded_error
+            == ("Pick two different recipes to blend.", True)
+            and dialog.table.rowCount() == 0,
+            str(dialog.recorded_error),
+        )
+
+        def gram_recipe(dialog):
+            select_pair(dialog, recipe_a, grams_recipe)
+            generate_button(dialog).click()
+            dialog.recorded_error = (
+                dialog.error_label.text(),
+                dialog.error_label.isVisible(),
+            )
+
+        dialog = run(gram_recipe)
+        check(
+            "a gram-unit recipe is refused by name",
+            dialog.recorded_error[1]
+            and '"Gram Recipe" has amount(s) in grams -- only Percent-unit '
+            "recipes can be blended." in dialog.recorded_error[0]
+            and dialog.table.rowCount() == 0,
+            str(dialog.recorded_error),
+        )
+
+        def gram_recipe_in_slot_a(dialog):
+            select_pair(dialog, grams_recipe, recipe_a)
+            generate_button(dialog).click()
+            dialog.recorded_error = (
+                dialog.error_label.text(),
+                dialog.error_label.isVisible(),
+            )
+
+        dialog = run(gram_recipe_in_slot_a)
+        check(
+            "a gram-unit recipe in the first slot is refused too",
+            dialog.recorded_error[1]
+            and '"Gram Recipe" has amount(s) in grams' in dialog.recorded_error[0]
+            and dialog.table.rowCount() == 0,
+            str(dialog.recorded_error),
+        )
+
+        def empty_recipe_selection(dialog):
+            select_pair(dialog, recipe_a, empty_recipe)
+            generate_button(dialog).click()
+            dialog.recorded_error = (
+                dialog.error_label.text(),
+                dialog.error_label.isVisible(),
+            )
+
+        dialog = run(empty_recipe_selection)
+        check(
+            "a recipe with no materials is refused by name",
+            dialog.recorded_error[1]
+            and '"Empty Recipe" has no materials to blend.'
+            in dialog.recorded_error[0]
+            and dialog.table.rowCount() == 0,
+            str(dialog.recorded_error),
+        )
+        check(
+            "no refused selection writes a recipe",
+            recipe_count() == count_before,
+            str(recipe_count()),
+        )
+
+        print("== preview and endpoints ==")
+
+        def preview(dialog):
+            select_pair(dialog, recipe_a, recipe_b)
+
+        dialog = run(preview)
+        check(
+            "two percent recipes preview five blend steps",
+            dialog.table.rowCount() == 5
+            and dialog.table.item(0, 0).text() == "100/0"
+            and dialog.table.item(4, 0).text() == "0/100"
+            and dialog.table.item(2, 1).text() not in ("", "\u2014")
+            and dialog.error_label.isHidden(),
+            f"rows={dialog.table.rowCount()}",
+        )
+
+        def without_endpoints(dialog):
+            select_pair(dialog, recipe_a, recipe_b)
+            dialog.include_endpoints_check.setChecked(False)
+
+        dialog = run(without_endpoints)
+        check(
+            "unchecking endpoints previews only the interior ratios",
+            dialog.table.rowCount() == 3
+            and dialog.table.item(0, 0).text() == "75/25"
+            and dialog.table.item(2, 0).text() == "25/75",
+            f"rows={dialog.table.rowCount()}",
+        )
+
+        print("== declining the save ==")
+        count_before = recipe_count()
+
+        def decline(dialog):
+            select_pair(dialog, recipe_a, recipe_b)
+            generate_button(dialog).click()
+            dialog.still_open_after_decline = dialog.isVisible()
+
+        dialog = run(decline, answers=[RealQMessageBox.StandardButton.No])
+        check(
+            "the save question names both parents and the step count",
+            len(BoxRecorder.questions) == 1
+            and BoxRecorder.questions[0][0] == "Generate line blend"
+            and 'Save 5 new recipe(s) blending "Base A" and "Base B"?'
+            in BoxRecorder.questions[0][1],
+            str(BoxRecorder.questions),
+        )
+        check(
+            "declining the save keeps the dialog open and writes nothing",
+            recipe_count() == count_before
+            and dialog.saved_count == 0
+            and BoxRecorder.infos == []
+            and dialog.still_open_after_decline,
+            f"recipes={recipe_count()} saved={dialog.saved_count}",
+        )
+
+        print("== saving a line blend ==")
+
+        def save(dialog):
+            select_pair(dialog, recipe_a, recipe_b)
+            generate_button(dialog).click()
+
+        dialog = run(save, answers=[RealQMessageBox.StandardButton.Yes])
+        saved_rows = window.conn.execute(
+            "SELECT id, name, notes, parent_recipe_id FROM recipes "
+            "WHERE name LIKE 'Base A / Base B%' ORDER BY id"
+        ).fetchall()
+        check(
+            "a confirmed save adds every blend recipe",
+            recipe_count() == count_before + 5
+            and len(saved_rows) == 5
+            and saved_rows[0]["notes"]
+            == 'Line blend: 100% "Base A" + 0% "Base B".'
+            and saved_rows[-1]["notes"]
+            == 'Line blend: 0% "Base A" + 100% "Base B".',
+            f"count={recipe_count()} names={[row['name'] for row in saved_rows]}",
+        )
+        middle_id = saved_rows[2]["id"] if len(saved_rows) > 2 else None
+        saved_items = (
+            window.conn.execute(
+                "SELECT amount_unit FROM recipe_items WHERE recipe_id = ?",
+                (middle_id,),
+            ).fetchall()
+            if middle_id is not None
+            else []
+        )
+        check(
+            "the saved blend rows stay in percent",
+            len(saved_items) > 0
+            and all(row["amount_unit"] == "percent" for row in saved_items),
+            str([row["amount_unit"] for row in saved_items]),
+        )
+        check(
+            "every saved blend is linked to the first parent",
+            all(row["parent_recipe_id"] == recipe_a for row in saved_rows),
+            str([row["parent_recipe_id"] for row in saved_rows]),
+        )
+        check(
+            "the save emits once, reports it, and closes the dialog",
+            dialog.saved_count == 1
+            and BoxRecorder.infos == [("Line blend saved", "Saved 5 new recipe(s).")]
+            and dialog.result() == QDialog.DialogCode.Accepted,
+            f"saved={dialog.saved_count} infos={BoxRecorder.infos}",
+        )
+        check(
+            "the window rebuilds its recipe list after a save",
+            window.recipe_list.count() == recipe_count(),
+            f"list={window.recipe_list.count()} recipes={recipe_count()}",
+        )
+
+        print("== a batch save that fails ==")
+        count_before = recipe_count()
+        write_failures.clear()
+        original_add = line_blend_dialog_module.add_recipes
+
+        def fail_add(*_args, **_kwargs):
+            raise sqlite3.OperationalError("disk I/O error")
+
+        line_blend_dialog_module.add_recipes = fail_add
+        line_blend_dialog_module.report_write_failure = report_failure
+        try:
+
+            def save_failure(dialog):
+                select_pair(dialog, recipe_a, recipe_b)
+                generate_button(dialog).click()
+
+            dialog = run(
+                save_failure, answers=[RealQMessageBox.StandardButton.Yes]
+            )
+        finally:
+            line_blend_dialog_module.add_recipes = original_add
+            line_blend_dialog_module.report_write_failure = original_report
+        check(
+            "a failed batch save is reported as all-or-nothing",
+            len(write_failures) == 1
+            and write_failures[0][0] == "Couldn't save the line blend"
+            and "disk I/O error" in write_failures[0][1]
+            and "all-or-nothing" in write_failures[0][2],
+            str(write_failures),
+        )
+        check(
+            "a failed batch save adds nothing and does not close or signal",
+            recipe_count() == count_before
+            and dialog.saved_count == 0
+            and BoxRecorder.infos == []
+            and dialog.result() != QDialog.DialogCode.Accepted,
+            f"recipes={recipe_count()} saved={dialog.saved_count}",
+        )
+
+        print("== saving without recording lineage ==")
+        count_before = recipe_count()
+        write_failures.clear()
+        original_parent = line_blend_dialog_module.set_recipe_parent
+
+        def fail_parent(*_args, **_kwargs):
+            raise sqlite3.OperationalError("database is locked")
+
+        line_blend_dialog_module.set_recipe_parent = fail_parent
+        line_blend_dialog_module.report_write_failure = report_failure
+        try:
+
+            def save_no_lineage(dialog):
+                select_pair(dialog, recipe_a, recipe_b)
+                generate_button(dialog).click()
+
+            dialog = run(
+                save_no_lineage, answers=[RealQMessageBox.StandardButton.Yes]
+            )
+        finally:
+            line_blend_dialog_module.set_recipe_parent = original_parent
+            line_blend_dialog_module.report_write_failure = original_report
+        unlinked = window.conn.execute(
+            "SELECT id, parent_recipe_id FROM recipes "
+            "WHERE name LIKE 'Base A / Base B%' AND parent_recipe_id IS NULL"
+        ).fetchall()
+        check(
+            "a lineage failure is reported without claiming the save failed",
+            len(write_failures) == 1
+            and write_failures[0][0] == "Blend saved, but its lineage wasn't recorded"
+            and "database is locked" in write_failures[0][1]
+            and "only the parent link" in write_failures[0][2],
+            str(write_failures),
+        )
+        check(
+            "the recipes still save and the dialog still reports success",
+            recipe_count() == count_before + 5
+            and len(unlinked) == 5
+            and dialog.saved_count == 1
+            and BoxRecorder.infos == [("Line blend saved", "Saved 5 new recipe(s).")]
+            and dialog.result() == QDialog.DialogCode.Accepted,
+            f"count={recipe_count()} unlinked={len(unlinked)}",
+        )
+
+        print("== closing without generating ==")
+        count_before = recipe_count()
+
+        def close_without_saving(dialog):
+            select_pair(dialog, recipe_a, recipe_b)
+            box = dialog.findChild(QDialogButtonBox)
+            box.button(QDialogButtonBox.StandardButton.Close).click()
+
+        dialog = run(close_without_saving)
+        check(
+            "Close adds nothing and emits no save",
+            recipe_count() == count_before
+            and dialog.saved_count == 0
+            and BoxRecorder.questions == []
+            and BoxRecorder.infos == [],
+            f"recipes={recipe_count()} saved={dialog.saved_count}",
+        )
+    finally:
+        main_window_module.LineBlendDialog = original_dialog
+        line_blend_dialog_module.QMessageBox = original_boxes
+        line_blend_dialog_module.report_write_failure = original_report
+        window.editor.mark_clean()
+        window.close()
+        shutil.rmtree(workdir, ignore_errors=True)
+
+    print()
+    print(f"{len(passed)} passed, {len(failures)} failed")
+    for name in failures:
+        print(f"  FAILED: {name}")
+    return 0 if not failures else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
