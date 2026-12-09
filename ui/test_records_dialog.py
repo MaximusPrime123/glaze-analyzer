@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import date
+from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import Qt
@@ -21,6 +22,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -36,6 +38,8 @@ from PySide6.QtWidgets import (
 
 from core.fit_record import estimated_coe_for_recipe
 from core.models import get_recipe, list_firing_tests
+from core.recipe_files import data_dir
+from core.test_report import physical_test_report_html
 from core.test_records import (
     COE_UNIT,
     TEST_TYPES,
@@ -51,6 +55,8 @@ from core.test_records import (
     update_record,
     validate_record,
 )
+from ui.error_reporting import report_write_failure
+from ui.pdf_export import write_pdf
 from ui.table_cells import compact_table, tooltip_cells
 
 RESULT_CHOICES = (
@@ -283,18 +289,28 @@ class TestRecordsDialog(QDialog):
         self.add_button = QPushButton("Add test…", self)
         self.edit_button = QPushButton("Edit…", self)
         self.delete_button = QPushButton("Delete", self)
+        self.report_button = QPushButton("Save report…", self)
+        self.report_button.setToolTip(
+            "Write a printable PDF or HTML page with every physical test for this recipe."
+        )
         close_button = QPushButton("Close", self)
         self.add_button.clicked.connect(self._add)
         self.edit_button.clicked.connect(self._edit_selected)
         self.delete_button.clicked.connect(self._delete_selected)
+        self.report_button.clicked.connect(self._save_report)
         close_button.clicked.connect(self.accept)
         self.table.itemSelectionChanged.connect(self._update_buttons)
+
+        self.report_status = QLabel(self)
+        self.report_status.setWordWrap(True)
+        self.report_status.setStyleSheet("color: #555; font-size: 11px;")
 
         button_row = QHBoxLayout()
         button_row.addWidget(self.add_button)
         button_row.addWidget(self.edit_button)
         button_row.addWidget(self.delete_button)
         button_row.addStretch(1)
+        button_row.addWidget(self.report_button)
         button_row.addWidget(close_button)
 
         layout = QVBoxLayout(self)
@@ -303,10 +319,12 @@ class TestRecordsDialog(QDialog):
         layout.addWidget(self.summary_label)
         layout.addWidget(self.table, 1)
         layout.addWidget(self.empty_label)
+        layout.addWidget(self.report_status)
         layout.addLayout(button_row)
 
         if self._recipe_id is None:
             self.add_button.setEnabled(False)
+            self.report_button.setEnabled(False)
             self.empty_label.setText("Save the recipe before you add physical tests.")
             self.empty_label.setVisible(True)
         self.refresh()
@@ -382,7 +400,7 @@ class TestRecordsDialog(QDialog):
         form = TestRecordFormDialog(self._conn, self._recipe_id, parent=self)
         if form.exec() == QDialog.DialogCode.Accepted and form.saved_record is not None:
             self.refresh()
-            self._select_record(form.saved_record.id)
+            self.select_record(form.saved_record.id)
 
     def _edit_selected(self) -> None:
         record_id = self.selected_record_id()
@@ -395,9 +413,10 @@ class TestRecordsDialog(QDialog):
         form = TestRecordFormDialog(self._conn, self._recipe_id, record, parent=self)
         if form.exec() == QDialog.DialogCode.Accepted:
             self.refresh()
-            self._select_record(record_id)
+            self.select_record(record_id)
 
-    def _select_record(self, record_id: Optional[int]) -> None:
+    def select_record(self, record_id: Optional[int]) -> None:
+        """Highlight a record, for Ctrl+K and other callers that know its id."""
         if record_id is None:
             return
         for row in range(self.table.rowCount()):
@@ -421,3 +440,45 @@ class TestRecordsDialog(QDialog):
             return
         delete_record(self._conn, record_id)
         self.refresh()
+
+    def _save_report(self) -> None:
+        """Write the printable test report as a PDF or a self-contained HTML page."""
+        if self._recipe_id is None or self._recipe is None:
+            return
+        records = list_records(self._conn, self._recipe_id)
+        firings = {
+            test.id: _firing_label(test)
+            for test in list_firing_tests(self._conn, self._recipe_id)
+        }
+        page = physical_test_report_html(
+            self._recipe,
+            records,
+            firing_labels=firings,
+        )
+
+        safe_name = "".join(
+            ch if ch.isalnum() or ch in " -_" else "_" for ch in self._recipe.name
+        ).strip() or "recipe"
+        suggested = data_dir(self._conn) / f"{safe_name} physical tests.pdf"
+        chosen, selected_filter = QFileDialog.getSaveFileName(
+            self,
+            "Print physical test report",
+            str(suggested),
+            "PDF (*.pdf);;Printable page (*.html)",
+        )
+        if not chosen:
+            return
+
+        lower = str(chosen).lower()
+        filter_text = (selected_filter or "").lower()
+        wants_pdf = lower.endswith(".pdf") or "pdf" in filter_text
+        try:
+            if wants_pdf:
+                write_pdf(page, chosen)
+            else:
+                Path(chosen).write_text(page, encoding="utf-8")
+        except (OSError, RuntimeError) as exc:
+            report_write_failure(self, "Couldn't write the test report", exc)
+            return
+
+        self.report_status.setText(f"Report written to {Path(chosen).name}")

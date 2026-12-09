@@ -41,9 +41,11 @@ from core.search import (
     KIND_FIRING,
     KIND_MATERIAL,
     KIND_RECIPE,
+    KIND_TEST_RECORD,
     group_hits,
     search_all,
 )
+from core.test_records import TestRecord, add_record
 from ui.global_search_dialog import HEADER_ROLE, HIT_ROLE, GlobalSearchDialog
 
 PASS: list[str] = []
@@ -118,6 +120,19 @@ def build_library(conn) -> dict:
     body = add_clay_body(
         conn, ClayBody(id=None, name="B-Mix 5", cone_range="cone 5-6", notes="porcelain-ish")
     )
+    test_record = add_record(
+        conn,
+        TestRecord(
+            id=None,
+            recipe_id=clear,
+            test_type="leach_acid",
+            date_tested="2026-02-05",
+            result="pass",
+            method="citric acid soak",
+            notes="no colour lift",
+            firing_test_id=firing,
+        ),
+    )
     return {
         "epk": epk,
         "silica": silica,
@@ -126,6 +141,7 @@ def build_library(conn) -> dict:
         "blue": blue,
         "long": long_recipe,
         "firing": firing,
+        "test_record": test_record,
         "body": body,
     }
 
@@ -248,6 +264,48 @@ def test_core(conn, ids: dict) -> None:
         next((hit.detail for hit in body_hits if hit.kind == KIND_CLAY_BODY), "").startswith("cone 5-6"),
     )
 
+    print("== core.search: physical test records ==")
+
+    test_hits = search_all(conn, "citric")
+    check(
+        "a physical test is found by its method",
+        len(test_hits) == 1 and test_hits[0].kind == KIND_TEST_RECORD,
+        labels(test_hits),
+    )
+    check(
+        "the test hit identifies the record and its recipe",
+        test_hits and test_hits[0].id == ids["test_record"]
+        and test_hits[0].extra_id == ids["clear"],
+        str(test_hits[0]) if test_hits else "no hit",
+    )
+    check(
+        "the test hit is labelled with its recipe and test type",
+        test_hits and "Cone 6 Clear" in test_hits[0].label and "Acid leaching" in test_hits[0].label,
+        test_hits[0].label if test_hits else "no hit",
+    )
+    check(
+        "the test hit detail carries the date and result",
+        test_hits and "2026-02-05" in test_hits[0].detail and "Pass" in test_hits[0].detail,
+        test_hits[0].detail if test_hits else "no hit",
+    )
+    check(
+        "a physical test is found by its notes",
+        any(hit.kind == KIND_TEST_RECORD and hit.id == ids["test_record"] for hit in search_all(conn, "colour lift")),
+    )
+    check(
+        "a physical test is found by its test type",
+        any(hit.kind == KIND_TEST_RECORD for hit in search_all(conn, "Acid leaching")),
+    )
+    check(
+        "typing a recipe name also surfaces its physical test",
+        any(hit.kind == KIND_TEST_RECORD for hit in search_all(conn, "Cone 6 Clear")),
+    )
+    check(
+        "test records are grouped as their own section",
+        [kind for kind, _section in group_hits(test_hits)] == [KIND_TEST_RECORD],
+        [kind for kind, _section in group_hits(test_hits)],
+    )
+
     grouped = group_hits(search_all(conn, "B-Mix 5"))
     check(
         "grouping keeps sections in the documented order",
@@ -333,6 +391,26 @@ def dialog_checks(conn, ids: dict) -> None:
         str(opened),
     )
     recipe_dialog.close()
+
+    record_dialog = GlobalSearchDialog(conn)
+    selected_record: list[tuple[int, int]] = []
+    record_dialog.testRecordSelected.connect(
+        lambda record_id, recipe_id: selected_record.append((record_id, recipe_id))
+    )
+    record_dialog.search_edit.setText("citric")
+    QTest.qWait(400)
+    check(
+        "the dialog finds a physical test",
+        [hit.kind for hit in record_dialog.results()] == [KIND_TEST_RECORD],
+        [hit.kind for hit in record_dialog.results()],
+    )
+    check("activating a physical test succeeds", record_dialog.activate_current() is True)
+    check(
+        "activating a physical test emits its id and recipe id",
+        selected_record == [(ids["test_record"], ids["clear"])],
+        str(selected_record),
+    )
+    record_dialog.close()
 
     material_dialog = GlobalSearchDialog(conn)
     selected: list[int] = []

@@ -17,6 +17,7 @@ from core.revisions import (
     header_from_snapshot,
     snapshot_from_recipe,
 )
+from core.test_records import TestRecord, list_records
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -233,6 +234,7 @@ class RecipeLogEntry:
     recipe: Recipe
     material_names: list[str]
     firing_tests: list[FiringTest]
+    test_records: list[TestRecord] = field(default_factory=list)
 
 
 @dataclass
@@ -997,7 +999,15 @@ def list_recipe_log_entries(conn: sqlite3.Connection) -> list[RecipeLogEntry]:
         full = get_recipe(conn, summary.id)
         material_names = [item.material_name for item in full.items if item.material_name]
         firing_tests = list_firing_tests(conn, summary.id)
-        entries.append(RecipeLogEntry(recipe=full, material_names=material_names, firing_tests=firing_tests))
+        test_records = list_records(conn, summary.id)
+        entries.append(
+            RecipeLogEntry(
+                recipe=full,
+                material_names=material_names,
+                firing_tests=firing_tests,
+                test_records=test_records,
+            )
+        )
     return entries
 
 

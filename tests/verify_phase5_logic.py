@@ -22,6 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.models import Recipe, FiringTest, RecipeLogEntry
+from core.test_records import TestRecord
 
 from ui.recipe_log_logic import (
     cones_for_entry,
@@ -31,6 +32,10 @@ from ui.recipe_log_logic import (
     distinct_cones,
     distinct_materials,
     distinct_result_tags,
+    distinct_test_types,
+    distinct_test_results,
+    test_types_for_entry,
+    test_results_for_entry,
     latest_firing_test,
 )
 
@@ -51,11 +56,23 @@ def make_entry(
     target_cone: str | None,
     material_names: list[str],
     firing_tests: list[FiringTest],
+    test_records: list[TestRecord] | None = None,
 ) -> RecipeLogEntry:
     return RecipeLogEntry(
         recipe=Recipe(id=recipe_id, name=name, target_cone=target_cone),
         material_names=material_names,
         firing_tests=firing_tests,
+        test_records=test_records or [],
+    )
+
+
+def make_test_record(recipe_id: int, test_type: str, result: str, date_tested: str) -> TestRecord:
+    return TestRecord(
+        id=None,
+        recipe_id=recipe_id,
+        test_type=test_type,
+        date_tested=date_tested,
+        result=result,
     )
 
 
@@ -91,6 +108,10 @@ def run():
             make_firing_test(1, "2026-08-01", cone_fired="5", surface_result="Satin", defects=[]),
             make_firing_test(1, "2026-07-01", cone_fired="6", surface_result="Glossy", defects=["Crazing"]),
         ],
+        test_records=[
+            make_test_record(1, "leach_acid", "pass", "2026-08-02"),
+            make_test_record(1, "measured_coe", "measured", "2026-07-20"),
+        ],
     )
     # A cobalt blue with a single firing.
     cobalt_blue = make_entry(
@@ -101,6 +122,7 @@ def run():
         firing_tests=[
             make_firing_test(2, "2026-07-15", cone_fired="6", surface_result="Glossy", defects=["Pinholing"]),
         ],
+        test_records=[make_test_record(2, "leach_acid", "fail", "2026-07-16")],
     )
     # Never fired yet.
     untested = make_entry(
@@ -198,6 +220,60 @@ def run():
         matches_filters(cobalt_blue, cone="6", material="Cobalt Oxide") is True,
     )
 
+    print("== physical test filters ==")
+
+    check(
+        "test_types_for_entry uses the dialog's labels",
+        test_types_for_entry(clear_glaze) == {"Acid leaching", "Measured COE"},
+        str(test_types_for_entry(clear_glaze)),
+    )
+    check(
+        "test_results_for_entry labels the stored results",
+        test_results_for_entry(clear_glaze) == {"Pass", "Measured"},
+        str(test_results_for_entry(clear_glaze)),
+    )
+    type_matches = filter_entries(entries, test_type="Acid leaching")
+    check(
+        "test_type filter keeps recipes with that recorded test",
+        {e.recipe.name for e in type_matches} == {"Cone 6 Clear", "Cobalt Blue"},
+        str([e.recipe.name for e in type_matches]),
+    )
+    result_matches = filter_entries(entries, test_result="Fail")
+    check(
+        "test_result filter keeps only recipes with that result",
+        [e.recipe.name for e in result_matches] == ["Cobalt Blue"],
+        str([e.recipe.name for e in result_matches]),
+    )
+    both_matches = filter_entries(entries, test_type="Acid leaching", test_result="Pass")
+    check(
+        "test type and result combine with AND semantics",
+        [e.recipe.name for e in both_matches] == ["Cone 6 Clear"],
+        str([e.recipe.name for e in both_matches]),
+    )
+    check(
+        "a test filter excludes a recipe with no physical tests",
+        untested not in type_matches and untested not in result_matches,
+    )
+    check(
+        "a physical test filter combines with the existing filters",
+        [e.recipe.name for e in filter_entries(entries, cone="6", test_result="Fail")]
+        == ["Cobalt Blue"],
+    )
+    check(
+        "distinct_test_types is sorted and de-duplicated",
+        distinct_test_types(entries) == ["Acid leaching", "Measured COE"],
+        str(distinct_test_types(entries)),
+    )
+    check(
+        "distinct_test_results is sorted and de-duplicated",
+        distinct_test_results(entries) == ["Fail", "Measured", "Pass"],
+        str(distinct_test_results(entries)),
+    )
+    check(
+        "the physical test filters are empty on an empty entry list",
+        distinct_test_types([]) == [] and distinct_test_results([]) == [],
+    )
+
     # ===================================================================
     # distinct_cones / distinct_materials / distinct_result_tags
     # ===================================================================
@@ -218,6 +294,7 @@ def run():
     # ===================================================================
     # latest_firing_test
     # ===================================================================
+
     print("== latest_firing_test ==")
 
     latest = latest_firing_test(clear_glaze)

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
+from datetime import date
 from pathlib import Path
 
 # Must be set before PySide6 is imported.
@@ -31,6 +33,7 @@ from core.models import (
     list_materials,
     save_recipe,
 )
+from core.test_report import physical_test_report_html
 from core.test_records import (
     COE_UNIT,
     TEST_TYPES,
@@ -440,9 +443,11 @@ def main() -> int:
         dialog.summary_label.text(),
     )
     check("its add button is enabled once the recipe is saved", dialog.add_button.isEnabled())
+    check("its save report button is enabled once the recipe is saved", dialog.report_button.isEnabled())
 
     no_recipe = TestRecordsDialog(conn, None)
     check("without a saved recipe, add is disabled", not no_recipe.add_button.isEnabled())
+    check("without a saved recipe, save report is disabled", not no_recipe.report_button.isEnabled())
     check(
         "without a saved recipe, the empty state explains why",
         "Save the recipe" in no_recipe.empty_label.text(),
@@ -480,6 +485,89 @@ def main() -> int:
         and dialog.table.item(0, 2).text() == "Pass"
         and "ice water" in dialog.table.item(0, 4).text(),
     )
+
+    # =====================================================================
+    print("== printable test report ==")
+    # =====================================================================
+    records = list_records(conn, empty_recipe)
+    report = physical_test_report_html(dialog._recipe, records)
+    check("the report names the recipe", "Dialog Glaze" in report, report[:200])
+    check(
+        "the report lists the recorded test and method",
+        "Thermal shock" in report and "ice water" in report,
+    )
+    check("the report carries a summary", "1 test" in report)
+    check(
+        "the report says the records are not a certification",
+        "not a certification" in report,
+    )
+    check("the report has a generated date", date.today().isoformat() in report)
+    empty_report = physical_test_report_html(dialog._recipe, [])
+    check(
+        "an empty report says no tests are recorded",
+        "No physical tests recorded" in empty_report,
+    )
+    unsafe = TestRecord(
+        id=None,
+        recipe_id=empty_recipe,
+        test_type="other",
+        result="pass",
+        date_tested="2026-12-09",
+        method="<b>scrub</b>",
+        notes="<script>alert(1)</script>",
+    )
+    unsafe_report = physical_test_report_html(
+        Recipe(id=None, name="<Unsafe>", target_cone=None),
+        [unsafe],
+    )
+    check(
+        "the report escapes user text",
+        "<script>" not in unsafe_report and "&lt;script&gt;" in unsafe_report,
+    )
+
+    with tempfile.TemporaryDirectory(prefix="glaze_test_report_") as tmp:
+        written = Path(tmp) / "report.html"
+
+        class FakeFileDialog:
+            @staticmethod
+            def getSaveFileName(*_args, **_kwargs):
+                return str(written), "Printable page (*.html)"
+
+        original_dialog = test_records_dialog.QFileDialog
+        test_records_dialog.QFileDialog = FakeFileDialog
+        try:
+            dialog._save_report()
+        finally:
+            test_records_dialog.QFileDialog = original_dialog
+
+        check("the report button writes a file", written.exists() and written.stat().st_size > 0)
+        written_text = written.read_text(encoding="utf-8") if written.exists() else ""
+        check(
+            "the written report contains the test",
+            "Thermal shock" in written_text and "ice water" in written_text,
+        )
+        check(
+            "the dialog says where the report went",
+            written.name in dialog.report_status.text(),
+            dialog.report_status.text(),
+        )
+
+        pdf_path = Path(tmp) / "report.pdf"
+
+        class FakePdfDialog:
+            @staticmethod
+            def getSaveFileName(*_args, **_kwargs):
+                return str(pdf_path), "PDF (*.pdf)"
+
+        test_records_dialog.QFileDialog = FakePdfDialog
+        try:
+            dialog._save_report()
+        finally:
+            test_records_dialog.QFileDialog = original_dialog
+        check(
+            "the save report button writes a PDF",
+            pdf_path.exists() and pdf_path.stat().st_size > 0,
+        )
     check(
         "every text cell has its full text in a tooltip",
         all(

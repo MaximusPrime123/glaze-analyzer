@@ -1,10 +1,10 @@
 """
-The Ctrl+K quick search dialog: one box over recipes, materials, firing tests
-and clay bodies.
+The Ctrl+K quick search dialog: one box over recipes, materials, firing tests,
+physical test records and clay bodies.
 
 The dialog itself only *finds* things. Acting on a result is left to the main
-window through three signals, because what "open a material" means (switch to
-the Materials Database tab and select the row) is the window's business -- this
+window through signals, because what "open a material" means (switch to the
+Materials Database tab and select the row) is the window's business -- this
 screen has no tabs to switch to.
 
 Results are grouped by kind with a non-selectable section heading, so the list
@@ -37,6 +37,7 @@ from core.search import (
     KIND_FIRING,
     KIND_MATERIAL,
     KIND_RECIPE,
+    KIND_TEST_RECORD,
     SearchHit,
     group_hits,
     search_all,
@@ -46,6 +47,7 @@ _KIND_LABELS = {
     KIND_RECIPE: "Recipes",
     KIND_MATERIAL: "Materials",
     KIND_FIRING: "Test firings",
+    KIND_TEST_RECORD: "Physical tests",
     KIND_CLAY_BODY: "Clay bodies",
 }
 
@@ -59,7 +61,8 @@ RESULT_LIMIT = 100
 
 SEARCH_SCOPE_HINT = (
     "Searches recipes (name, tags, notes); materials (name, aliases, source "
-    "notes); test firings (notes, surface, defects, atmosphere, cone); and clay bodies."
+    "notes); test firings (notes, surface, defects, atmosphere, cone); "
+    "physical tests (type, result, method, notes); and clay bodies."
 )
 
 
@@ -69,6 +72,7 @@ class GlobalSearchDialog(QDialog):
     recipeOpenRequested = Signal(int)  # recipe_id
     materialSelected = Signal(int)  # material_id
     firingSelected = Signal(int, int)  # firing_test_id, recipe_id
+    testRecordSelected = Signal(int, int)  # test_record_id, recipe_id
 
     def __init__(self, conn, parent=None):
         super().__init__(parent)
@@ -79,10 +83,12 @@ class GlobalSearchDialog(QDialog):
         self.resize(680, 480)
 
         self.search_edit = QLineEdit(self)
-        self.search_edit.setPlaceholderText("Search recipes, materials, firings, clay bodies\u2026")
+        self.search_edit.setPlaceholderText(
+            "Search recipes, materials, firings, physical tests, clay bodies\u2026"
+        )
         self.search_edit.setAccessibleName("Search the library")
         self.search_edit.setAccessibleDescription(
-            "Recipes, materials, firing notes, tags and clay bodies."
+            "Recipes, materials, firing notes, physical test results, tags and clay bodies."
         )
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.textChanged.connect(self._on_text_changed)
@@ -249,6 +255,8 @@ class GlobalSearchDialog(QDialog):
             self.materialSelected.emit(hit.id)
         elif hit.kind == KIND_FIRING and hit.extra_id is not None:
             self.firingSelected.emit(hit.id, hit.extra_id)
+        elif hit.kind == KIND_TEST_RECORD and hit.extra_id is not None:
+            self.testRecordSelected.emit(hit.id, hit.extra_id)
         elif hit.kind == KIND_CLAY_BODY:
             # A clay body has no screen to open, so the search still helps by
             # finding it -- but activation must not pretend something happened.

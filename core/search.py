@@ -1,6 +1,6 @@
 """
 One search across everything the studio library holds: recipes, materials,
-firing tests and clay bodies.
+firing tests, physical test records and clay bodies.
 
 This is the Ctrl+K entry point. The app already has per-screen filters (the
 sidebar, the Recipe Log, the Materials Database) but no way to answer "where
@@ -12,7 +12,7 @@ Pure Python over the connection -- no Qt, so the ranking is fully testable.
 
 Ranking is intentionally simple and predictable: an exact name match beats a
 prefix match beats a substring match; ties break by kind (recipes first, then
-materials, firings, clay bodies), then by label. "Relevance scoring" with
+materials, firings, physical tests, clay bodies), then by label. "Relevance scoring" with
 weights would look cleverer and be harder to explain when a result feels
 wrong; this order is what a person expects from a quick jump box.
 """
@@ -24,13 +24,22 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Optional
 
+from core.test_records import test_type_label
+
 # Kinds, in the order ties are broken. Also the sections the dialog groups by.
 KIND_RECIPE = "recipe"
 KIND_MATERIAL = "material"
 KIND_FIRING = "firing"
+KIND_TEST_RECORD = "test record"
 KIND_CLAY_BODY = "clay body"
 
-KIND_ORDER: tuple[str, ...] = (KIND_RECIPE, KIND_MATERIAL, KIND_FIRING, KIND_CLAY_BODY)
+KIND_ORDER: tuple[str, ...] = (
+    KIND_RECIPE,
+    KIND_MATERIAL,
+    KIND_FIRING,
+    KIND_TEST_RECORD,
+    KIND_CLAY_BODY,
+)
 
 _SCORE_EXACT = 3
 _SCORE_PREFIX = 2
@@ -42,9 +51,9 @@ class SearchHit:
     """One result row.
 
     `id` is the row the kind names (recipe id, material id, firing-test id,
-    clay-body id). `extra_id` carries the owning recipe for a firing test,
-    which is what the caller needs to actually open the result -- there is no
-    standalone "firing test screen".
+    physical-test-record id, clay-body id). `extra_id` carries the owning
+    recipe for a firing test or test record, which is what the caller needs to
+    actually open the result -- neither has a standalone screen.
     """
 
     kind: str
@@ -199,6 +208,63 @@ def _firing_hits(conn: sqlite3.Connection, needle: str) -> list[SearchHit]:
     return hits
 
 
+def _test_record_hits(conn: sqlite3.Connection, needle: str) -> list[SearchHit]:
+    """Physical test records, labelled by recipe and test type.
+
+    The recipe name counts towards the score, because typing a recipe's name
+    and jumping to its acid-leach result is the common case. The record id is
+    the hit; the owning recipe id travels in `extra_id`, like a firing test.
+    """
+    hits = []
+    rows = conn.execute(
+        """
+        SELECT tr.id, tr.recipe_id, tr.test_type, tr.date_tested, tr.result,
+               tr.value, tr.unit, tr.method, tr.notes, r.name AS recipe_name
+        FROM test_records tr
+        JOIN recipes r ON r.id = tr.recipe_id
+        """
+    ).fetchall()
+    for row in rows:
+        type_label = test_type_label(row["test_type"])
+        value_text = (
+            f"{row['value']:g} {row['unit'] or ''}".strip()
+            if row["value"] is not None
+            else ""
+        )
+        score = _best_score(
+            [
+                row["recipe_name"],
+                type_label,
+                row["result"] or "",
+                row["date_tested"] or "",
+                row["method"] or "",
+                row["notes"] or "",
+                value_text,
+                row["unit"] or "",
+            ],
+            needle,
+        )
+        if not score:
+            continue
+        hits.append(
+            SearchHit(
+                kind=KIND_TEST_RECORD,
+                id=row["id"],
+                label=f"{row['recipe_name']} \u2014 {type_label}",
+                detail=_join(
+                    row["date_tested"] or "",
+                    row["result"].capitalize() if row["result"] else "",
+                    value_text,
+                    _snippet(row["method"]),
+                    _snippet(row["notes"]),
+                ),
+                score=score,
+                extra_id=row["recipe_id"],
+            )
+        )
+    return hits
+
+
 def _clay_body_hits(conn: sqlite3.Connection, needle: str) -> list[SearchHit]:
     hits = []
     for row in conn.execute(
@@ -234,6 +300,7 @@ def search_all(conn: sqlite3.Connection, query: str, limit: int = 50) -> list[Se
     hits.extend(_recipe_hits(conn, needle))
     hits.extend(_material_hits(conn, needle))
     hits.extend(_firing_hits(conn, needle))
+    hits.extend(_test_record_hits(conn, needle))
     hits.extend(_clay_body_hits(conn, needle))
     hits.sort(key=lambda hit: (-hit.score, hit.kind_rank, hit.label.casefold(), hit.id))
     if limit is not None and limit >= 0:

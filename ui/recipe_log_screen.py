@@ -1,7 +1,7 @@
 """
 Recipe Log tab (Phase 5 spec item 2): a browsable, searchable list of
-saved recipes, filterable by cone, material used, and result tags
-(surface result / defect notes). Opening a row loads that recipe into
+saved recipes, filterable by cone, material used, result tags (surface
+result / defect notes), physical test type, and physical test result. Opening a row loads that recipe into
 the main editor exactly like clicking it in the sidebar --
 main_window.py wires recipeOpenRequested to the same selection path
 used there, so the Chemistry / Inventory & Shopping List / Firing
@@ -35,6 +35,8 @@ from ui.recipe_log_logic import (
     distinct_cones,
     distinct_materials,
     distinct_result_tags,
+    distinct_test_results,
+    distinct_test_types,
     latest_firing_test,
 )
 
@@ -67,6 +69,10 @@ class RecipeLogScreen(QWidget):
         self.material_combo.currentIndexChanged.connect(self._apply_filters)
         self.tag_combo = QComboBox(self)
         self.tag_combo.currentIndexChanged.connect(self._apply_filters)
+        self.test_type_combo = QComboBox(self)
+        self.test_type_combo.currentIndexChanged.connect(self._apply_filters)
+        self.test_result_combo = QComboBox(self)
+        self.test_result_combo.currentIndexChanged.connect(self._apply_filters)
 
         filters_row = QHBoxLayout()
         filters_row.addWidget(QLabel("Cone:", self))
@@ -76,6 +82,13 @@ class RecipeLogScreen(QWidget):
         filters_row.addWidget(QLabel("Result tag:", self))
         filters_row.addWidget(self.tag_combo)
         filters_row.addStretch(1)
+
+        test_filters_row = QHBoxLayout()
+        test_filters_row.addWidget(QLabel("Test:", self))
+        test_filters_row.addWidget(self.test_type_combo)
+        test_filters_row.addWidget(QLabel("Test result:", self))
+        test_filters_row.addWidget(self.test_result_combo)
+        test_filters_row.addStretch(1)
 
         self.count_label = QLabel(self)
         self.count_label.setStyleSheet("color: #666;")
@@ -99,6 +112,7 @@ class RecipeLogScreen(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(self.search_edit)
         layout.addLayout(filters_row)
+        layout.addLayout(test_filters_row)
         layout.addWidget(self.count_label)
         layout.addWidget(self.table)
 
@@ -113,6 +127,12 @@ class RecipeLogScreen(QWidget):
         self._repopulate_filter_combo(self.cone_combo, distinct_cones(self._entries), "All cones")
         self._repopulate_filter_combo(self.material_combo, distinct_materials(self._entries), "All materials")
         self._repopulate_filter_combo(self.tag_combo, distinct_result_tags(self._entries), "All result tags")
+        self._repopulate_filter_combo(
+            self.test_type_combo, distinct_test_types(self._entries), "All test types"
+        )
+        self._repopulate_filter_combo(
+            self.test_result_combo, distinct_test_results(self._entries), "All test results"
+        )
         self._apply_filters()
 
     def _repopulate_filter_combo(self, combo: QComboBox, values: list[str], all_label: str) -> None:
@@ -136,6 +156,8 @@ class RecipeLogScreen(QWidget):
             cone=self.cone_combo.currentData() or "",
             material=self.material_combo.currentData() or "",
             result_tag=self.tag_combo.currentData() or "",
+            test_type=self.test_type_combo.currentData() or "",
+            test_result=self.test_result_combo.currentData() or "",
         )
         self.count_label.setText(f"Showing {len(filtered)} of {len(self._entries)} recipes")
 

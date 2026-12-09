@@ -25,6 +25,7 @@ from core.database import init_db
 from core.seed import seed_materials
 from core import models
 from core import recipe_files
+from core import test_records
 
 
 def check(label: str, condition: bool) -> None:
@@ -222,11 +223,27 @@ def main() -> None:
         check("delete_firing_test removes just that one", len(models.list_firing_tests(conn, recipe_id)) == 1)
 
         # --- Recipe Log aggregate view (Phase 5) ----------------------------
+        test_records.add_record(
+            conn,
+            test_records.TestRecord(
+                id=None,
+                recipe_id=recipe_id,
+                test_type="leach_acid",
+                date_tested="2026-08-02",
+                result="pass",
+                method="24 h in 4% acetic acid",
+            ),
+        )
         log_entries = models.list_recipe_log_entries(conn)
         check("list_recipe_log_entries returns one entry per recipe", len(log_entries) == len(models.list_recipes(conn)))
         this_entry = next(e for e in log_entries if e.recipe.id == recipe_id)
         check("RecipeLogEntry carries the recipe's materials-used", "Custer Feldspar" in this_entry.material_names)
         check("RecipeLogEntry carries the recipe's firing history", len(this_entry.firing_tests) == 1)
+        check("RecipeLogEntry carries the recipe's physical tests", len(this_entry.test_records) == 1)
+        check(
+            "RecipeLogEntry keeps the physical test type",
+            this_entry.test_records[0].test_type == "leach_acid",
+        )
 
         # --- Per-recipe file storage (Phase 5) -------------------------------
         source_photo = Path(tmp) / "test_tile_photo.jpg"

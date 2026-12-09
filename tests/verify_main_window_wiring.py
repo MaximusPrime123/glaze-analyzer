@@ -940,6 +940,7 @@ def main() -> int:
             def __init__(self, _conn, _parent=None):
                 self.recipeOpenRequested = _FakeSignal()
                 self.firingSelected = _FakeSignal()
+                self.testRecordSelected = _FakeSignal()
                 self.materialSelected = _FakeSignal()
                 _OpeningSearchDialog.created.append(self)
 
@@ -986,6 +987,94 @@ def main() -> int:
         check(
             "a search firing opens its recipe",
             window.current_recipe_id == firing_recipe,
+            str(window.current_recipe_id),
+        )
+
+        test_recipe = save_recipe(
+            window.conn,
+            Recipe(id=None, name="Search physical test target", target_cone="cone 6", amount_unit="percent"),
+            [(kaolin_id, 30.0, "percent", False)],
+        )
+        window._refresh_library_views()
+
+        class _RecordingTestRecords:
+            """Records the record it was asked to select, without a modal dialog."""
+
+            created: list = []
+
+            def __init__(self, _conn, recipe_id, _parent=None):
+                self.recipe_id = recipe_id
+                self.selected = None
+                self.opened = False
+                _RecordingTestRecords.created.append(self)
+
+            def select_record(self, record_id):
+                self.selected = record_id
+
+            def exec(self):
+                self.opened = True
+                return 1
+
+        original_records = main_window_module.TestRecordsDialog
+        refresh_log = MagicMock()
+        original_refresh = window.recipe_log_screen.refresh
+        main_window_module.TestRecordsDialog = _RecordingTestRecords
+        window.recipe_log_screen.refresh = refresh_log
+        try:
+            window.editor.mark_clean()
+            search_dialog.testRecordSelected.emit(7, test_recipe)
+        finally:
+            main_window_module.TestRecordsDialog = original_records
+            window.recipe_log_screen.refresh = original_refresh
+
+        check(
+            "a search physical test opens its recipe",
+            window.current_recipe_id == test_recipe,
+            str(window.current_recipe_id),
+        )
+        check(
+            "a search physical test opens the tests dialog",
+            _RecordingTestRecords.created
+            and _RecordingTestRecords.created[-1].opened
+            and _RecordingTestRecords.created[-1].recipe_id == test_recipe,
+            str(_RecordingTestRecords.created[-1].__dict__) if _RecordingTestRecords.created else "none",
+        )
+        check(
+            "a search physical test selects the matching record",
+            _RecordingTestRecords.created and _RecordingTestRecords.created[-1].selected == 7,
+            str(_RecordingTestRecords.created[-1].selected) if _RecordingTestRecords.created else "none",
+        )
+        check(
+            "closing the tests dialog refreshes the Recipe Log",
+            refresh_log.call_count == 1,
+            str(refresh_log.call_count),
+        )
+
+        cancel_recipe = save_recipe(
+            window.conn,
+            Recipe(id=None, name="Search test cancel target", target_cone="cone 6", amount_unit="percent"),
+            [(kaolin_id, 20.0, "percent", False)],
+        )
+        window._refresh_library_views()
+        window.editor.name_edit.setText("Unsaved search edit")
+        before_cancel = len(_RecordingTestRecords.created)
+        original_ask = main_window_module.ask_unsaved_changes
+        main_window_module.ask_unsaved_changes = (
+            lambda _parent, _name: main_window_module.UNSAVED_CANCEL
+        )
+        try:
+            search_dialog.testRecordSelected.emit(8, cancel_recipe)
+        finally:
+            main_window_module.ask_unsaved_changes = original_ask
+            window.editor.mark_clean()
+        check(
+            "a cancelled recipe switch leaves the tests dialog closed",
+            len(_RecordingTestRecords.created) == before_cancel,
+            str(len(_RecordingTestRecords.created)),
+        )
+        check(
+            "a cancelled recipe switch keeps the open recipe",
+            window.current_recipe_id == test_recipe,
             str(window.current_recipe_id),
         )
 

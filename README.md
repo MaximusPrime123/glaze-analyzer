@@ -627,8 +627,9 @@ for.
   disabled-with-no-explanation button.
 - **Recipe Log tab** (`recipe_log_screen.py` + `recipe_log_logic.py`,
   the latter pure/no-Qt and fully unit-tested): every saved recipe,
-  searchable by name and filterable by cone, material used, and result
-  tag. "Filterable by cone" matches a recipe's target cone *or* any cone
+  searchable by name and filterable by cone, material used, result
+  tag, physical test type, and physical test result. "Filterable by cone"
+  matches a recipe's target cone *or* any cone
   it was actually fired at (they can differ); "result tags" covers both
   surface results and defect tags across a recipe's firing history.
   Opening a row (double-click or the Open button) loads that recipe into
@@ -1267,8 +1268,8 @@ the real engine (COE, cone, Si:Al, Stull region, durability risk) before it
 touches the recipe. The Inventory tab can **scale the batch to use up stock**
 ("I have 620 g of frit left") and names the *limiting* material for the
 current batch. A **tag manager** renames, merges, deletes and bulk-applies
-tags. **Ctrl+K** searches recipes, materials, firing notes, tags and clay
-bodies. Bench sheets can be written as **PDF** as well as HTML/CSV, the
+tags. **Ctrl+K** searches recipes, materials, firing notes, tags, physical
+test records and clay bodies. Bench sheets can be written as **PDF** as well as HTML/CSV, the
 shopping list exports as a printable page or text, and a **4x3 in bucket
 label** prints the recipe name, cone, batch, date mixed and target SG. A
 **cone/temperature** utility uses a documented Orton reference table (cones are
@@ -1544,7 +1545,9 @@ gaps. All six are now built, on the existing engine rather than beside it:
   cutlery marking, freeze/thaw, a measured COE and free-form tests, stored in
   `test_records` per recipe and optionally linked to one firing test. They are
   deliberately user-entered records, not predictions; a measured COE is kept
-  as a number and unit, not presented as the engine's estimate.
+  as a number and unit, not presented as the engine's estimate. *Save
+  report…* writes a print-ready PDF or self-contained HTML page with the
+  recipe, every record, its method and the linked firing.
 - **Projects** (`core/projects.py`, `ui/projects_dialog.py`). Named groups in
   `projects`, with recipes pointing at one through `recipes.project_id`. The
   dialog assigns and unfiles recipes with a searchable checklist; deleting a
@@ -1576,11 +1579,20 @@ from an older database or an imported archive with another unit is ignored by
 the fit check, which names the rejected unit.
 
 New suites: `verify_limits` (54 checks), `verify_target_solver_ui` (31),
-`verify_schedule_library` (38), `verify_test_records` (63), `verify_projects`
+`verify_schedule_library` (38), `verify_test_records` (76), `verify_projects`
 (54) and `verify_recipe_card` (37). `verify_library_archive` grew by 6 checks
 for the new archive tables, `verify_archive_ui` by 1 for the new schema number,
 and `verify_main_window_wiring` by 18 for the new menu actions and the project
-filter. All 2910 automated checks pass across 73 suites.
+filter.
+
+Physical test records are now easier to find and share. Ctrl+K has a
+**Physical tests** section; opening a hit loads its recipe and selects the
+record in the Physical Tests dialog. The Recipe Log adds **Test** and **Test
+result** filters. The new report builder lives in `core/test_report.py`, so it
+is pure and testable without Qt. `verify_global_search` grew to 66 checks,
+`verify_phase5_logic` to 32, `verify_phase1` to 90, and
+`verify_main_window_wiring` to 201. All 2952 automated checks pass across 73
+suites.
 
 ## Not built yet / known limitations
 

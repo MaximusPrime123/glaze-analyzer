@@ -688,7 +688,17 @@ class MainWindow(QMainWindow):
                 self, "Physical tests", "Open or save a recipe before adding tests."
             )
             return
-        TestRecordsDialog(self.conn, self.current_recipe_id, self).exec()
+        self._open_physical_tests(self.current_recipe_id)
+
+    def _open_physical_tests(
+        self, recipe_id: int, record_id: Optional[int] = None
+    ) -> None:
+        """Open the tests dialog, then refresh the Recipe Log's test filters."""
+        dialog = TestRecordsDialog(self.conn, recipe_id, self)
+        if record_id is not None:
+            dialog.select_record(record_id)
+        dialog.exec()
+        self.recipe_log_screen.refresh()
 
     def _reload_recipe_list(self, select_id: Optional[int] = None) -> None:
         self.recipe_list.blockSignals(True)
@@ -1392,6 +1402,7 @@ class MainWindow(QMainWindow):
         dialog.firingSelected.connect(
             lambda _firing_id, recipe_id: self.open_recipe_by_id(recipe_id)
         )
+        dialog.testRecordSelected.connect(self._on_search_test_record)
         dialog.materialSelected.connect(self._on_search_material)
         dialog.exec()
 
@@ -1401,6 +1412,14 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             f"Material: {material.name}" if material else "Material selected", 6000
         )
+
+    def _on_search_test_record(self, record_id: int, recipe_id: int) -> None:
+        """Open the owning recipe, then the Physical Tests dialog on the record."""
+        self.open_recipe_by_id(recipe_id)
+        if self.current_recipe_id != recipe_id:
+            # The unsaved-changes guard kept the previous recipe open.
+            return
+        self._open_physical_tests(recipe_id, record_id)
 
     def _on_cone_converter(self) -> None:
         ConeConverterDialog(self.editor.target_cone_edit.text(), self).exec()
