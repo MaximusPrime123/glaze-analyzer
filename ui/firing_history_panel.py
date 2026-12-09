@@ -43,6 +43,7 @@ from core.models import (
     set_recipe_hero_photo,
     update_firing_test,
 )
+from ui.table_cells import tooltip_cells
 from core.firings import firing_ids_for_tests, firings_by_id, format_load, test_counts_by_firing
 from core.revisions import diff_snapshots
 from core import recipe_files
@@ -432,6 +433,7 @@ class FiringHistoryPanel(QWidget):
                 load_item.setToolTip("\n".join(tip))
             self.table.setItem(row, COL_LOAD, load_item)
         self.table.resizeRowsToContents()
+        tooltip_cells(self.table)
         self._loading_table = False
         self._update_advice()
         self._update_details()

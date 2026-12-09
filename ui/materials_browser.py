@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 from core.models import delete_material, get_inventory_item
 from ui.materials_cache import MaterialsCache
 from ui.search_logic import filter_materials
+from ui.table_cells import tooltip_cells
 from ui.add_material_dialog import AddMaterialDialog
 
 # Edit/Delete sit right next to Name (not at the far right) so they're
@@ -156,6 +157,7 @@ class MaterialsBrowser(QWidget):
                 cost_text = "—"
             self.table.setItem(row, COL_COST, QTableWidgetItem(cost_text))
         self.table.resizeRowsToContents()
+        tooltip_cells(self.table)
 
     def _on_add_clicked(self) -> None:
         dialog = AddMaterialDialog(self._cache, parent=self)

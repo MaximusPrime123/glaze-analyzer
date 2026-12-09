@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 
 from core.firings import firing_ids_for_tests, firings_by_id, format_load, test_counts_by_firing
 from core.models import list_all_firing_tests, list_clay_bodies
+from ui.table_cells import tooltip_cells
 
 COL_DATE = 0
 COL_RECIPE = 1
@@ -386,6 +387,7 @@ class KilnLogScreen(QWidget):
             self.table.setItem(row, COL_LOAD, load_item)
         self.table.blockSignals(False)
         self.table.resizeRowsToContents()
+        tooltip_cells(self.table)
 
         total = len(self._entries)
         if not total:

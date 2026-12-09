@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.models import list_recipe_log_entries
+from ui.table_cells import tooltip_cells
 from ui.recipe_log_logic import (
     filter_entries,
     distinct_cones,
@@ -164,6 +165,7 @@ class RecipeLogScreen(QWidget):
             open_btn.clicked.connect(lambda checked=False, rid=entry.recipe.id: self.recipeOpenRequested.emit(rid))
             self.table.setCellWidget(row, COL_OPEN, open_btn)
         self.table.resizeRowsToContents()
+        tooltip_cells(self.table)
 
     def _on_row_double_clicked(self, row: int, _col: int) -> None:
         name_item = self.table.item(row, COL_NAME)

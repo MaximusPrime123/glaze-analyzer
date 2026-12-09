@@ -129,7 +129,8 @@ def table_state(table) -> dict:
         # already carry a richer tooltip (a full caption) pass
         # "tooltips_present" instead.
         "tooltips": all(cell.toolTip() == cell.text() for cell in cells),
-        "tooltips_present": all(cell.toolTip() for cell in cells),
+        # A cell with no text has nothing to reveal, so it needs no tooltip.
+        "tooltips_present": all(not cell.text() or cell.toolTip() for cell in cells),
         "widths": [
             table.columnWidth(column) for column in range(table.columnCount())
         ],

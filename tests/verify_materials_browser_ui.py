@@ -26,6 +26,7 @@ from pathlib import Path
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtWidgets import (
@@ -35,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 import ui.materials_browser as materials_browser_module
+from ui_dialog_support import table_state
 from core.database import init_db
 from core.models import (
     Recipe,
@@ -201,6 +203,16 @@ def main() -> int:
             and browser.count_label.text() == f"{len(window.cache.materials)} materials",
             f"rows={browser.table.rowCount()} "
             f"cache={len(window.cache.materials)} label={browser.count_label.text()!r}",
+        )
+        browser_layout = table_state(browser.table)
+        check(
+            "the materials table keeps one-line rows with every cell readable",
+            browser.table.rowCount() > 0
+            and len(browser_layout["row_heights"]) == 1
+            and not browser.table.wordWrap()
+            and browser_layout["cells"] == browser.table.rowCount() * 5
+            and browser_layout["tooltips"],
+            str(browser_layout),
         )
 
         print("== adding a material from the tab ==")

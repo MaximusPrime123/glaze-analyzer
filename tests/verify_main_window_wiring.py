@@ -47,6 +47,7 @@ from PySide6.QtWidgets import (
 import ui.main_window as main_window_module
 import ui.recipe_editor as recipe_editor
 from core.database import init_db
+from ui_dialog_support import table_state
 from core.material_merge import merge_materials
 from core.models import (
     ClayBody,
@@ -220,6 +221,15 @@ def main() -> int:
             "the recipe log shows the saved name",
             "Save check (saved)" in log_names,
             str(log_names),
+        )
+        log_layout = table_state(window.recipe_log_screen.table)
+        check(
+            "the recipe log table keeps one-line rows with every cell readable",
+            window.recipe_log_screen.table.rowCount() > 0
+            and len(log_layout["row_heights"]) == 1
+            and not window.recipe_log_screen.table.wordWrap()
+            and log_layout["tooltips"],
+            str(log_layout),
         )
         check("kiln log shows the one firing", len(window.kiln_log_screen.visible_entries()) == 1)
 

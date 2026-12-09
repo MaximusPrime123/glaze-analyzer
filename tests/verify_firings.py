@@ -57,6 +57,7 @@ from core.models import (
     save_recipe,
 )
 from support import seeded_conn
+from ui_dialog_support import table_state
 from ui.kiln_log_screen import COL_LOAD as LOG_COL_LOAD
 from ui.kiln_log_screen import STANDALONE_LOAD, KilnLogScreen
 from ui.firing_history_panel import COL_LOAD as HISTORY_COL_LOAD
@@ -440,6 +441,20 @@ def main() -> int:
         panel.table.selectRow(history_row)
         details = panel.details_box.toPlainText()
         check("the details explain the load", "Kiln load" in details, details[:300])
+
+    panel.resize(900, 460)
+    panel.show()
+    QApplication.processEvents()
+    history_layout = table_state(panel.table)
+    panel.close()
+    check(
+        "the firing history table keeps one-line rows with every cell readable",
+        panel.table.rowCount() > 0
+        and len(history_layout["row_heights"]) == 1
+        and not panel.table.wordWrap()
+        and history_layout["tooltips_present"],
+        str(history_layout),
+    )
 
     conn.close()
 

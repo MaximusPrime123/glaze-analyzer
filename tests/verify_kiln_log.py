@@ -32,6 +32,7 @@ from core.models import (
     get_firing_test,
 )
 from support import seeded_conn
+from ui_dialog_support import table_state
 from ui.kiln_log_screen import KilnLogScreen, format_measurement, format_schedule
 
 PASS: list[str] = []
@@ -140,6 +141,17 @@ def main() -> int:
     check("an undated firing sorts last", order[-1] == undated, str(order))
     check("every firing is listed", len(order) == 4, str(len(order)))
     check("the count label reports the total", "4 firings" in screen.count_label.text(), screen.count_label.text())
+
+    log_layout = table_state(screen.table)
+    check(
+        "the kiln log table keeps one-line rows with every cell readable",
+        screen.table.rowCount() > 0
+        and len(log_layout["row_heights"]) == 1
+        and not screen.table.wordWrap()
+        and log_layout["cells"] == screen.table.rowCount() * screen.table.columnCount()
+        and log_layout["tooltips"],
+        str(log_layout),
+    )
 
     print("== table contents ==")
     row_for_newest = order.index(newest)

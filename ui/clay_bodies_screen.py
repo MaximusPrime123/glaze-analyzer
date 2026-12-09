@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 from core.models import list_clay_bodies, delete_clay_body
 from ui.error_reporting import report_write_failure
 from ui.clay_body_dialog import ClayBodyDialog
+from ui.table_cells import tooltip_cells
 
 COL_NAME = 0
 COL_EDIT = 1
@@ -101,6 +102,7 @@ class ClayBodiesScreen(QWidget):
             notes_item.setToolTip(cb.notes or "")
             self.table.setItem(row, COL_NOTES, notes_item)
         self.table.resizeRowsToContents()
+        tooltip_cells(self.table)
 
     def _other_names_lower(self, excluding_id: Optional[int]) -> set[str]:
         return {cb.name.lower() for cb in list_clay_bodies(self._conn) if cb.id != excluding_id}

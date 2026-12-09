@@ -31,6 +31,7 @@ from pathlib import Path
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
@@ -39,6 +40,7 @@ from PySide6.QtWidgets import QApplication, QDialog, QMessageBox as RealQMessage
 from core import recipe_files
 from core.backup import inspect_backup, list_backups
 from core.database import get_connection
+from ui_dialog_support import table_state
 from core.models import (
     ClayBody,
     FiringTest,
@@ -713,6 +715,19 @@ def run() -> bool:
         check("a failed clay-body save keeps the dialog open", clay_dialog.saved_clay_body is None)
 
         clay_screen = clay_bodies_screen.ClayBodiesScreen(conn)
+        clay_screen.resize(760, 420)
+        clay_screen.show()
+        _app.processEvents()
+        clay_layout = table_state(clay_screen.table)
+        clay_screen.close()
+        check(
+            "the clay bodies table keeps one-line rows with every cell readable",
+            clay_screen.table.rowCount() > 0
+            and len(clay_layout["row_heights"]) == 1
+            and not clay_screen.table.wordWrap()
+            and clay_layout["tooltips"],
+            str(clay_layout),
+        )
         patch(
             clay_bodies_screen,
             "delete_clay_body",
