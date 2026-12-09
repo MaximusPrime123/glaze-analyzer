@@ -1514,6 +1514,61 @@ keyboard activation, and covers
 declined, successful, failed and lineage-only grid saves plus the same cancel
 and stale-selection paths.
 
+### The six-feature pass: limits, target solving, schedules, tests, projects, sharing
+
+The comparison against Glazy, Insight-Live, HyperGlaze and GlazeMaster named six
+gaps. All six are now built, on the existing engine rather than beside it:
+
+- **Glaze limits** (`core/chemistry/limits.py`, `ui/limits_dialog.py`). Named
+  low/high UMF ranges, stored in `limit_sets`, checked against the loaded
+  recipe as low / in / high / missing. One sourced built-in set ships
+  ("Cushing 5-6 Glossy", with its Glazy/Val Cushing citation); built-ins are
+  read-only and Duplicate makes an editable copy. The Chemistry tab's Summary
+  row shows the selected set and how many oxides are in range, and the Stull
+  chart draws that set's SiO2/Al2O3 box as a dashed rectangle. The choice is
+  remembered in AppSettings.
+- **Solve from a target UMF** (`ui/target_solver_dialog.py`). The solver in
+  `core/chemistry/solver.py` was already tested but had no screen. Enter a
+  target formula, choose the whole library or only materials in stock, solve,
+  and see the fit score, unreachable oxides and warnings. The result saves as
+  a normal percent-basis recipe in one transaction.
+- **Saved kiln schedules** (`core/schedule_steps.py`, `core/schedules.py`,
+  `ui/schedule_library_dialog.py`). The ramp/hold rules moved out of the UI
+  into a pure module (the old `ui/schedule_logic.py` re-exports them, so every
+  existing import still works). Named programs live in `kiln_schedules` and
+  can be created, edited, duplicated or deleted. Both firing dialogs gained a
+  "Saved schedule" picker: choosing a name changes nothing until Apply, so a
+  half-made selection cannot overwrite the steps being edited.
+- **Physical test records** (`core/test_records.py`,
+  `ui/test_records_dialog.py`). Acid leaching, thermal shock, dishwasher,
+  cutlery marking, freeze/thaw, a measured COE and free-form tests, stored in
+  `test_records` per recipe and optionally linked to one firing test. They are
+  deliberately user-entered records, not predictions; a measured COE is kept
+  as a number and unit, not presented as the engine's estimate.
+- **Projects** (`core/projects.py`, `ui/projects_dialog.py`). Named groups in
+  `projects`, with recipes pointing at one through `recipes.project_id`. The
+  dialog assigns and unfiles recipes with a searchable checklist; deleting a
+  project leaves its recipes in place and unfiled. The sidebar has an
+  All recipes / Unfiled / project filter beside the text search.
+- **Sharing output** (`core/export.py`'s `recipe_as_text`,
+  `ui/recipe_card.py`). File → Export recipe card… writes a PNG with the hero
+  photo, name, cone, batch and weigh-out table; File → Export recipe as
+  text… writes plain `Material  amount` lines (additions prefixed `+`) that
+  can be pasted into Glazy, Insight or HyperGlaze. Both use the same
+  `bench_sheet_rows` the printable sheet uses, so their numbers cannot drift
+  from it.
+
+The library archive and its manifest now carry projects, limit sets, saved
+schedules and physical test records too, with `project_id` remapped like every
+other foreign key. Schema version is 4.
+
+New suites: `verify_limits` (54 checks), `verify_target_solver_ui` (31),
+`verify_schedule_library` (38), `verify_test_records` (47), `verify_projects`
+(54) and `verify_recipe_card` (37). `verify_library_archive` grew by 6 checks
+for the new archive tables, `verify_archive_ui` by 1 for the new schema number,
+and `verify_main_window_wiring` by 18 for the new menu actions and the project
+filter. All 2873 automated checks pass across 73 suites.
+
 ## Not built yet / known limitations
 
 The web-search material-analysis prefill is the one stretch goal still

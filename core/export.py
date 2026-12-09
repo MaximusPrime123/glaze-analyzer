@@ -215,6 +215,61 @@ def bench_sheet_html(
 """
 
 
+def amount_text(row: BenchSheetRow) -> str:
+    """One row's amount with its own unit: `40%` or `500 g`."""
+    if row.amount_unit == GRAMS:
+        return f"{row.amount:g} g"
+    return f"{row.amount:g}%"
+
+
+def recipe_as_text(recipe, rows: list[BenchSheetRow]) -> str:
+    """A plain-text recipe that can be pasted into other glaze software.
+
+    The amounts are the ones the recipe stores (percent, or grams for a
+    grams-basis recipe), not the scaled weigh-out -- pasting those into
+    another calculator would change the recipe. Additions are prefixed with
+    `+` and sit after the base, matching how they are written by hand. No
+    markup and no HTML: this is meant to survive a copy and paste.
+    """
+    name = str(getattr(recipe, "name", "") or "Untitled recipe").strip()
+    cone = str(getattr(recipe, "target_cone", "") or "").strip()
+    notes = str(getattr(recipe, "notes", "") or "").strip()
+    batch = getattr(recipe, "batch_weight", None)
+    batch_unit = str(getattr(recipe, "batch_weight_unit", "g") or "g")
+    saved_in_grams = getattr(recipe, "amount_unit", PERCENT) == GRAMS
+
+    lines = [name]
+    if cone:
+        lines.append(f"Cone: {cone}")
+    if saved_in_grams:
+        lines.append(
+            f"Batch: {base_grams(rows):g} g (recipe saved in grams)"
+        )
+    elif batch:
+        lines.append(
+            f"Batch: {float(batch):g} {batch_unit} "
+            f"(base {base_grams(rows):,.0f} g, total {total_grams(rows):,.0f} g)"
+        )
+    else:
+        lines.append(
+            f"Base {base_grams(rows):,.0f} g, total {total_grams(rows):,.0f} g"
+        )
+
+    lines.append("")
+    base = [row for row in rows if not row.is_addition]
+    additions = [row for row in rows if row.is_addition]
+    if not base and not additions:
+        lines.append("No materials in this recipe.")
+    lines.extend(f"{row.material_name}  {amount_text(row)}" for row in base)
+    if additions:
+        lines.append("")
+        lines.extend(f"+ {row.material_name}  {amount_text(row)}" for row in additions)
+
+    if notes:
+        lines.extend(["", "Notes:", notes])
+    return "\n".join(lines) + "\n"
+
+
 def recipe_csv(rows: list[BenchSheetRow]) -> str:
     """The weigh-out rows as CSV text.
 

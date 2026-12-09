@@ -72,6 +72,7 @@ from core.fit_record import firing_warnings
 from ui.error_reporting import report_write_failure
 from ui.firing_load_dialog import FiringLoadDialog
 from ui.schedule_editor import ScheduleEditor
+from ui.schedule_library_dialog import SavedSchedulePicker
 from ui.schedule_logic import validate_schedule
 
 ATMOSPHERE_PRESETS = ["Oxidation", "Reduction", "Neutral", "Wood", "Salt/Soda"]
@@ -101,7 +102,7 @@ class FiringTestDialog(QDialog):
         self.confirm_previous_failure: Callable[[list[str]], bool] = self._ask_previous_failure
 
         self.setWindowTitle("Edit Firing Test" if existing_test else "Add Firing Test")
-        self.resize(480, 760)
+        self.resize(500, 820)
 
         self.date_edit = QLineEdit(self)
         self.date_edit.setPlaceholderText("YYYY-MM-DD")
@@ -221,6 +222,9 @@ class FiringTestDialog(QDialog):
 
         self.schedule_editor = ScheduleEditor(self)
         self.schedule_editor.set_schedule(existing_test.schedule if existing_test else [])
+        self.saved_schedule_picker = SavedSchedulePicker(
+            self._conn, self.schedule_editor, self
+        )
 
         form = QFormLayout()
         form.addRow("Date fired", self.date_edit)
@@ -298,6 +302,7 @@ class FiringTestDialog(QDialog):
         layout.addLayout(form)
         layout.addWidget(measurement_hint)
         layout.addWidget(QLabel("<b>Kiln schedule</b> (ramps and holds, optional)", self))
+        layout.addWidget(self.saved_schedule_picker)
         layout.addWidget(self.schedule_editor)
         layout.addWidget(QLabel("Defects", self))
         layout.addLayout(defects_layout)

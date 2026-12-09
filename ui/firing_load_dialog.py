@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 from core.firings import Firing, add_firing, tests_for_firing, update_firing
 from ui.error_reporting import report_write_failure
 from ui.schedule_editor import ScheduleEditor
+from ui.schedule_library_dialog import SavedSchedulePicker
 from ui.schedule_logic import validate_schedule
 
 ATMOSPHERE_PRESETS = ["Oxidation", "Reduction", "Neutral", "Wood", "Salt/Soda"]
@@ -47,7 +48,7 @@ class FiringLoadDialog(QDialog):
         self.saved_firing: Optional[Firing] = None
 
         self.setWindowTitle("Edit Kiln Load" if existing_firing else "New Kiln Load")
-        self.resize(460, 560)
+        self.resize(480, 660)
 
         self.date_edit = QLineEdit(self)
         self.date_edit.setPlaceholderText("YYYY-MM-DD")
@@ -80,6 +81,9 @@ class FiringLoadDialog(QDialog):
 
         self.schedule_editor = ScheduleEditor(self)
         self.schedule_editor.set_schedule(existing_firing.schedule if existing_firing else [])
+        self.saved_schedule_picker = SavedSchedulePicker(
+            self._conn, self.schedule_editor, self
+        )
 
         form = QFormLayout()
         form.addRow("Date fired", self.date_edit)
@@ -114,6 +118,7 @@ class FiringLoadDialog(QDialog):
         layout.addLayout(form)
         layout.addWidget(self.attached_label)
         layout.addWidget(QLabel("<b>Kiln schedule</b> (what this load ran)", self))
+        layout.addWidget(self.saved_schedule_picker)
         layout.addWidget(self.schedule_editor)
         layout.addWidget(QLabel("Notes", self))
         layout.addWidget(self.notes_edit)

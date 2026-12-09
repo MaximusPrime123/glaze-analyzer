@@ -77,11 +77,39 @@ class StullChartWidget(QWidget):
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self._position: Optional[StullPosition] = None
+        self._limit_box: Optional[tuple[tuple[float, float], tuple[float, float]]] = None
         self.setMinimumSize(260, 230)
 
     def set_position(self, position: Optional[StullPosition]) -> None:
         self._position = position
         self.update()
+
+    def set_limit_box(self, sio2_range=None, al2o3_range=None) -> None:
+        """Shade the SiO2/Al2O3 rectangle a limit set defines, or clear it.
+
+        The Stull chart's axes are exactly these two oxides, so a limit set
+        that carries both ranges can be drawn here without inventing a second
+        chart. Passing None for either range clears the box.
+        """
+        if sio2_range is None or al2o3_range is None:
+            self.clear_limit_box()
+            return
+        sio2_lo, sio2_hi = sorted((float(sio2_range[0]), float(sio2_range[1])))
+        al_lo, al_hi = sorted((float(al2o3_range[0]), float(al2o3_range[1])))
+        self._limit_box = ((sio2_lo, sio2_hi), (al_lo, al_hi))
+        self.update()
+
+    def clear_limit_box(self) -> None:
+        if self._limit_box is not None:
+            self._limit_box = None
+            self.update()
+
+    @property
+    def has_limit_box(self) -> bool:
+        return self._limit_box is not None
+
+    def limit_box(self):
+        return self._limit_box
 
     def paintEvent(self, event) -> None:  # noqa: N802 (Qt override naming)
         painter = QPainter(self)
@@ -164,6 +192,38 @@ class StullChartWidget(QWidget):
         painter.rotate(-90)
         painter.drawText(QRectF(-50, -10, 100, 20), Qt.AlignmentFlag.AlignCenter, "Al2O3 (UMF)")
         painter.restore()
+
+        # Limit-formula box: the SiO2/Al2O3 rectangle from the selected limit
+        # set. Drawn over the region fill but under the plotted point, so the
+        # recipe's own position stays the most visible mark on the chart.
+        if self._limit_box is not None:
+            (sio2_lo, sio2_hi), (al_lo, al_hi) = self._limit_box
+            box = QRectF(
+                to_widget(sio2_lo, al_lo), to_widget(sio2_hi, al_hi)
+            ).normalized().intersected(QRectF(plot_left, plot_top, plot_w, plot_h))
+            if box.width() > 1 and box.height() > 1:
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.setPen(QPen(QColor("#111111"), 1.6, Qt.PenStyle.DashLine))
+                painter.drawRect(box)
+                caption = f"Limits: SiO2 {sio2_lo:g}\u2013{sio2_hi:g}  Al2O3 {al_lo:g}\u2013{al_hi:g}"
+                # Keep the caption in the plot's top-left corner and give it the
+                # room the text needs. Capping it to the box width elided the
+                # Al2O3 half of the range on a narrow box.
+                caption_width = min(
+                    painter.fontMetrics().horizontalAdvance(caption) + 12,
+                    plot_w - 8,
+                )
+                caption_rect = QRectF(plot_left + 4, plot_top + 4, caption_width, 18)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor(255, 255, 255, 215))
+                painter.drawRoundedRect(caption_rect, 3, 3)
+                painter.setPen(QColor("#111111"))
+                painter.drawText(
+                    caption_rect.adjusted(5, 0, -3, 0),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    caption,
+                )
+                painter.setBrush(Qt.BrushStyle.NoBrush)
 
         # "Highest Gloss" reference line -- the Si:Al ratio at which this
         # model's mature band reaches its glossiest tier (the boundary

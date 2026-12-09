@@ -36,8 +36,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
+    QHBoxLayout,
     QLabel,
     QComboBox,
+    QPushButton,
     QTableWidget,
     QTableWidgetItem,
     QTextEdit,
@@ -77,16 +79,28 @@ from ui.stull_chart_widget import (
 )
 from ui.durability_triangle_widget import DurabilityTriangleWidget
 from ui.boron_chart_widget import BoronChartWidget
+from ui.limits_dialog import LimitsDialog
+from ui.settings import AppSettings
+from core.chemistry.limits import (
+    evaluate_limits,
+    ensure_builtin_limit_sets,
+    list_limit_sets,
+    summarize_checks,
+)
 
 NO_WARNINGS_MESSAGE = "No warnings for this recipe."
+LIMIT_SETTING_KEY = "limits/selected_set_id"
 
 
 class ChemistryPanel(QWidget):
-    def __init__(self, conn=None, parent: Optional[QWidget] = None):
+    def __init__(self, conn=None, parent: Optional[QWidget] = None, settings=None):
         super().__init__(parent)
         self._conn = conn
         self._current_coe = None  # COEResult, set in update_from_items -- needed to recompute compatibility on demand
         self._current_compat = None  # CompatibilityResult, kept in sync by _update_compatibility()
+        self._current_umf = None  # UMFResult, kept so the limits row can re-check on a set change
+        self._limit_sets = []
+        self._settings = settings
 
         self.placeholder_label = QLabel(NO_MATERIALS_MESSAGE, self)
         self.placeholder_label.setStyleSheet("color: #666; font-style: italic;")
@@ -109,6 +123,29 @@ class ChemistryPanel(QWidget):
         summary_form.addRow("Cone (estimate)", self.cone_label)
         summary_form.addRow("Compare to clay body", self.clay_body_combo)
         summary_form.addRow("Compatibility", self.compatibility_label)
+
+        # Glaze limits: a saved set of low/high oxide ranges. The combo stays
+        # useful with no recipe loaded (the dialog still manages sets); the
+        # status line is what says why nothing is being checked.
+        self.limits_combo = QComboBox(self)
+        self.limits_combo.setAccessibleName("Glaze limit set")
+        self.limits_combo.setAccessibleDescription(
+            "A named set of low/high oxide ranges to check this recipe against."
+        )
+        self.limits_combo.currentIndexChanged.connect(self._on_limit_set_changed)
+        self.limits_button = QPushButton("Limits\u2026", self)
+        self.limits_button.setAccessibleName("Manage glaze limit sets")
+        self.limits_button.clicked.connect(self._open_limits_dialog)
+        limits_row = QWidget(self)
+        limits_layout = QHBoxLayout(limits_row)
+        limits_layout.setContentsMargins(0, 0, 0, 0)
+        limits_layout.addWidget(self.limits_combo, 1)
+        limits_layout.addWidget(self.limits_button)
+        self.limits_status = QLabel(self)
+        self.limits_status.setWordWrap(True)
+        self.limits_status.setStyleSheet("color: #666;")
+        summary_form.addRow("Glaze limits", limits_row)
+        summary_form.addRow("Limit check", self.limits_status)
 
         self.stull_chart = StullChartWidget(self)
         self.stull_legend = QLabel(self)
@@ -188,6 +225,7 @@ class ChemistryPanel(QWidget):
         layout.addWidget(self.umf_table, stretch=1)
 
         self.refresh_clay_bodies()
+        self._load_limit_sets()
         self._set_empty_state(NO_MATERIALS_MESSAGE)
 
     # -- state for other views ---------------------------------------------
@@ -252,6 +290,106 @@ class ChemistryPanel(QWidget):
         else:
             self.compatibility_label.setStyleSheet("color: #666;")
 
+    # -- glaze limits ----------------------------------------------------------
+
+    def _app_settings(self) -> AppSettings:
+        if self._settings is None:
+            self._settings = AppSettings()
+        return self._settings
+
+    def _load_limit_sets(self) -> None:
+        """Reload the combo, keeping the saved choice when it still exists."""
+        previous = self.limits_combo.currentData()
+        self.limits_combo.blockSignals(True)
+        self.limits_combo.clear()
+        self._limit_sets = []
+        if self._conn is not None:
+            try:
+                ensure_builtin_limit_sets(self._conn)
+                self._limit_sets = list_limit_sets(self._conn)
+            except Exception:
+                # A read-only or older database must not make the chemistry
+                # panel unusable; the limits row just stays empty.
+                self._limit_sets = []
+        if self._limit_sets:
+            self.limits_combo.addItem("(no limit set)", None)
+            for limit_set in self._limit_sets:
+                self.limits_combo.addItem(limit_set.display_label, limit_set.id)
+            wanted = previous
+            if wanted is None:
+                try:
+                    wanted = int(self._app_settings().settings.value(LIMIT_SETTING_KEY, 0))
+                except (TypeError, ValueError):
+                    wanted = 0
+            index = self.limits_combo.findData(wanted)
+            if index < 0 and self._limit_sets:
+                # First run: default to the first built-in (or the first set).
+                index = 1
+            self.limits_combo.setCurrentIndex(max(index, 0))
+        else:
+            self.limits_combo.addItem("(no limit sets)", None)
+        self.limits_combo.setEnabled(bool(self._limit_sets))
+        self.limits_combo.blockSignals(False)
+        self._update_limits()
+
+    def refresh_limits(self) -> None:
+        """Reload the saved sets (after the limits dialog changed them)."""
+        self._load_limit_sets()
+
+    def _on_limit_set_changed(self) -> None:
+        if self.limits_combo.currentData() is not None:
+            try:
+                self._app_settings().settings.setValue(
+                    LIMIT_SETTING_KEY, int(self.limits_combo.currentData())
+                )
+            except (TypeError, ValueError):
+                pass
+        self._update_limits()
+
+    def _update_limits(self) -> None:
+        if not hasattr(self, "limits_status"):
+            return
+        if self._current_umf is None:
+            self.limits_status.setText("\u2014")
+            self.limits_status.setStyleSheet("color: #666;")
+            self.stull_chart.clear_limit_box()
+            return
+        set_id = self.limits_combo.currentData()
+        limit_set = next((item for item in self._limit_sets if item.id == set_id), None)
+        if limit_set is None:
+            self.limits_status.setText("No limit set selected.")
+            self.limits_status.setStyleSheet("color: #666;")
+            self.stull_chart.clear_limit_box()
+            return
+        checks = evaluate_limits(limit_set.ranges, self._current_umf)
+        self.limits_status.setText(summarize_checks(checks))
+        if any(check.status in ("low", "high") for check in checks):
+            self.limits_status.setStyleSheet("color: #b35900; font-weight: bold;")
+        elif checks and all(check.status == "in" for check in checks):
+            self.limits_status.setStyleSheet("color: #2e7d32;")
+        else:
+            self.limits_status.setStyleSheet("color: #666;")
+        sio2 = limit_set.ranges.get("SiO2")
+        al2o3 = limit_set.ranges.get("Al2O3")
+        if sio2 is not None and al2o3 is not None:
+            self.stull_chart.set_limit_box(
+                (sio2.min, sio2.max), (al2o3.min, al2o3.max)
+            )
+        else:
+            self.stull_chart.clear_limit_box()
+
+    def _open_limits_dialog(self) -> None:
+        if self._conn is None:
+            return
+        dialog = LimitsDialog(
+            self._conn,
+            umf=self._current_umf,
+            recipe_label="Current recipe",
+            parent=self,
+        )
+        dialog.exec()
+        self._load_limit_sets()
+
     def _set_empty_state(self, message: str) -> None:
         self.placeholder_label.setText(message)
         self.placeholder_label.setVisible(True)
@@ -265,7 +403,9 @@ class ChemistryPanel(QWidget):
         self.triangle_caption.setText("—")
         self.boron_caption.setText("—")
         self._current_coe = None
+        self._current_umf = None
         self._update_compatibility()
+        self._update_limits()
         self.stull_chart.set_position(None)
         self.triangle_chart.set_position(None)
         self.boron_chart.set_position(None)
@@ -291,6 +431,9 @@ class ChemistryPanel(QWidget):
         self.placeholder_label.setVisible(False)
         self.umf_table.setVisible(True)
         self.detail_tabs.setVisible(True)
+
+        self._current_umf = umf
+        self._update_limits()
 
         rows = format_umf_rows(umf)
         self.umf_table.setRowCount(len(rows))

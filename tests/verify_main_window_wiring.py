@@ -65,6 +65,7 @@ from core.models import (
     save_recipe,
     set_recipe_hero_photo,
 )
+from core.projects import add_project, set_recipe_project
 from core.recipe_import import PERCENT
 from core.seed import seed_materials
 from core.undo_journal import list_undo_points, record_undo_point, restore_point
@@ -143,6 +144,32 @@ def main() -> int:
                 for i in range(window.recipe_list.count())
             ),
         )
+
+        print("== the project filter narrows the sidebar ==")
+        project_recipe = window.recipe_list.item(0).data(Qt.ItemDataRole.UserRole)
+        wiring_project = add_project(window.conn, "Wiring project")
+        set_recipe_project(window.conn, project_recipe, wiring_project)
+        window._refresh_project_filter()
+        project_index = window.project_filter.findData(wiring_project)
+        check("the project filter lists a new project", project_index >= 0, str(project_index))
+        window.project_filter.setCurrentIndex(project_index)
+        shown = [
+            window.recipe_list.item(i).data(Qt.ItemDataRole.UserRole)
+            for i in range(window.recipe_list.count())
+        ]
+        check("choosing a project narrows the sidebar to it", shown == [project_recipe], str(shown))
+        window.project_filter.setCurrentIndex(window.project_filter.findData("unfiled"))
+        shown = [
+            window.recipe_list.item(i).data(Qt.ItemDataRole.UserRole)
+            for i in range(window.recipe_list.count())
+        ]
+        check("unfiled leaves the assigned recipe out", project_recipe not in shown, str(shown))
+        window.project_filter.setCurrentIndex(0)
+        shown = [
+            window.recipe_list.item(i).data(Qt.ItemDataRole.UserRole)
+            for i in range(window.recipe_list.count())
+        ]
+        check("all recipes shows it again", project_recipe in shown, str(shown))
 
         print("== scale-to-stock reaches the editor ==")
         window._on_batch_weight_suggested(2500.0, "g")
@@ -477,8 +504,15 @@ def main() -> int:
             "Defect guide…",
             "Photo cleanup…",
             "Library archive…",
+            "Glaze limits…",
+            "Solve from target UMF…",
+            "Kiln schedules…",
+            "Physical tests…",
+            "Projects…",
         ):
             check(f"Tools offers {label}", label in tool_texts, str(tool_texts))
+        for label in ("Export recipe card…", "Export recipe as text…"):
+            check(f"File offers {label}", label in file_texts, str(file_texts))
         for label in ("Undo bulk change…", "Preferences…"):
             check(f"Edit offers {label}", label in edit_texts, str(edit_texts))
 
@@ -632,6 +666,13 @@ def main() -> int:
             "Defect guide…": "_on_defect_guide",
             "Photo cleanup…": "_on_photo_cleanup",
             "Library archive…": "_on_library_archive",
+            "Glaze limits…": "_on_open_glaze_limits",
+            "Solve from target UMF…": "_on_open_target_solver",
+            "Kiln schedules…": "_on_open_schedule_library",
+            "Physical tests…": "_on_open_physical_tests",
+            "Projects…": "_on_open_projects",
+            "Export recipe card…": "_on_export_recipe_card",
+            "Export recipe as text…": "_on_export_recipe_text",
         }
         recorders = {name: MagicMock(name=name) for name in wired.values()}
         originals = {name: getattr(MainWindow, name) for name in recorders}

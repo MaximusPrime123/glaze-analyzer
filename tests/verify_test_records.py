@@ -1,0 +1,382 @@
+"""
+Physical test records (acid leaching, thermal shock, dishwasher, cutlery,
+freeze/thaw, measured COE) for a glaze.
+
+Run: python tests/verify_test_records.py
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+# Must be set before PySide6 is imported.
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+ROOT = Path(__file__).resolve().parent.parent
+TESTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(TESTS))
+
+from PySide6.QtWidgets import QApplication, QMessageBox as RealQMessageBox
+
+from core.models import (
+    FiringTest,
+    Recipe,
+    add_firing_test,
+    delete_firing_test,
+    delete_recipe,
+    list_materials,
+    save_recipe,
+)
+from core.test_records import (
+    TEST_TYPES,
+    TestRecord,
+    add_record,
+    delete_record,
+    format_record,
+    get_record,
+    list_records,
+    summarize,
+    test_type_description,
+    test_type_label,
+    update_record,
+    validate_record,
+)
+from support import seeded_conn
+from ui_dialog_support import Reporter
+
+import ui.test_records_dialog as test_records_dialog
+from ui.test_records_dialog import TestRecordFormDialog, TestRecordsDialog
+
+
+class FakeBox:
+    """Records warnings and answers delete questions without a modal box."""
+
+    StandardButton = RealQMessageBox.StandardButton
+    warnings: list[tuple[str, str]] = []
+    questions: list[tuple[str, str]] = []
+    answer = RealQMessageBox.StandardButton.Yes
+
+    @classmethod
+    def reset(cls, answer=RealQMessageBox.StandardButton.Yes) -> None:
+        cls.warnings = []
+        cls.questions = []
+        cls.answer = answer
+
+    @classmethod
+    def warning(cls, _parent, title, text, *_args, **_kwargs):
+        cls.warnings.append((title, text))
+        return cls.StandardButton.Ok
+
+    @classmethod
+    def question(cls, _parent, title, text, *_args, **_kwargs):
+        cls.questions.append((title, text))
+        return cls.answer
+
+
+def make_recipe(conn, name: str) -> int:
+    material = list_materials(conn)[0]
+    return save_recipe(
+        conn,
+        Recipe(id=None, name=name, target_cone="cone 6"),
+        [(material.id, 100.0, "percent", False)],
+    )
+
+
+def record(recipe_id: int, **kwargs) -> TestRecord:
+    base = dict(
+        id=None,
+        recipe_id=recipe_id,
+        test_type="leach_acid",
+        date_tested="2026-11-01",
+        result="pass",
+        method="24 h in 4% acetic acid",
+    )
+    base.update(kwargs)
+    return TestRecord(**base)
+
+
+def main() -> int:
+    app = QApplication.instance() or QApplication([])
+    conn = seeded_conn("test_records")
+    reporter = Reporter()
+    check = reporter.check
+
+    recipe_id = make_recipe(conn, "Physical Test Glaze")
+    other_recipe_id = make_recipe(conn, "Other Glaze")
+    firing_id = add_firing_test(
+        conn,
+        FiringTest(id=None, recipe_id=recipe_id, date_fired="2026-11-02", cone_fired="6"),
+    )
+    other_firing_id = add_firing_test(
+        conn,
+        FiringTest(id=None, recipe_id=other_recipe_id, date_fired="2026-11-03"),
+    )
+
+    # =====================================================================
+    print("== test types ==")
+    # =====================================================================
+    keys = {entry["key"] for entry in TEST_TYPES}
+    check(
+        "the fixed type list covers the functional-ware checks",
+        {"leach_acid", "thermal_shock", "dishwasher", "cutlery_marking", "freeze_thaw", "measured_coe", "other"} <= keys,
+        str(sorted(keys)),
+    )
+    check("a known type has a plain label", test_type_label("thermal_shock") == "Thermal shock")
+    check(
+        "a known type has an explanation",
+        "cycles" in test_type_description("freeze_thaw").lower(),
+        test_type_description("freeze_thaw"),
+    )
+    check("an unknown type falls back to Other test", test_type_label("nope") == "Other test")
+
+    # =====================================================================
+    print("== validation ==")
+    # =====================================================================
+    check("a complete record validates", validate_record(conn, record(recipe_id)) == [])
+    check(
+        "a missing type is refused",
+        any("test type" in problem for problem in validate_record(conn, record(recipe_id, test_type=""))),
+        str(validate_record(conn, record(recipe_id, test_type=""))),
+    )
+    check(
+        "a missing result is refused",
+        any("result" in problem for problem in validate_record(conn, record(recipe_id, result=""))),
+    )
+    check(
+        "an unknown result is refused",
+        any("Result" in problem for problem in validate_record(conn, record(recipe_id, result="maybe"))),
+    )
+    check(
+        "a measured COE without a number is refused",
+        any(
+            "number" in problem
+            for problem in validate_record(
+                conn, record(recipe_id, test_type="measured_coe", result="measured", value=None)
+            )
+        ),
+    )
+    check(
+        "a measured COE of zero is refused",
+        any(
+            "greater than 0" in problem
+            for problem in validate_record(
+                conn, record(recipe_id, test_type="measured_coe", result="measured", value=0.0)
+            )
+        ),
+    )
+    check(
+        "a negative measured value is refused",
+        any("negative" in problem for problem in validate_record(conn, record(recipe_id, value=-1.0))),
+    )
+    check(
+        "a firing from another recipe is refused",
+        any(
+            "different recipe" in problem
+            for problem in validate_record(conn, record(recipe_id, firing_test_id=other_firing_id))
+        ),
+    )
+
+    # =====================================================================
+    print("== CRUD and ordering ==")
+    # =====================================================================
+    old_id = add_record(
+        conn, record(recipe_id, date_tested="2026-01-05", notes="old", firing_test_id=firing_id)
+    )
+    new_id = add_record(
+        conn,
+        record(
+            recipe_id,
+            test_type="measured_coe",
+            result="measured",
+            date_tested="2026-03-10",
+            value=62.5,
+            unit="×10⁻⁷/°C",
+            method="dilatometer",
+        ),
+    )
+    rows = list_records(conn, recipe_id)
+    check("both records were stored", len(rows) == 2, str(len(rows)))
+    check("newest test date comes first", rows[0].id == new_id, f"first={rows[0].id}")
+    check("the linked firing survives the round-trip", rows[1].firing_test_id == firing_id)
+
+    stored = get_record(conn, old_id)
+    check(
+        "a stored record keeps its method and notes",
+        stored is not None and stored.method.startswith("24 h") and stored.notes == "old",
+        f"{stored!r}",
+    )
+    stored.result = "Fail"
+    stored.notes = "edge lost colour"
+    update_record(conn, stored)
+    changed = get_record(conn, old_id)
+    check(
+        "an edit updates the same row",
+        changed is not None and changed.result == "fail" and changed.notes == "edge lost colour",
+        f"{changed!r}",
+    )
+    check(
+        "format_record names the test and result",
+        "Acid leaching" in format_record(changed) and "Fail" in format_record(changed),
+        format_record(changed),
+    )
+
+    summary = summarize(conn, recipe_id)
+    check("the summary counts every record", summary.total == 2, summary.text())
+    check("the summary counts the failure", summary.failed == 1, summary.text())
+    check(
+        "the summary reports the latest measured COE",
+        summary.latest_coe == 62.5 and summary.latest_coe_date == "2026-03-10",
+        summary.text(),
+    )
+    check("the summary reads in plain language", "1 fail" in summary.text(), summary.text())
+
+    # =====================================================================
+    print("== links and cascade ==")
+    # =====================================================================
+    delete_firing_test(conn, firing_id)
+    unlinked = get_record(conn, old_id)
+    check(
+        "deleting the firing leaves the test record, unlinked",
+        unlinked is not None and unlinked.firing_test_id is None,
+        f"{unlinked!r}",
+    )
+
+    delete_record(conn, old_id)
+    check("deleting a record removes it", get_record(conn, old_id) is None)
+    check("the other record is untouched", get_record(conn, new_id) is not None)
+
+    delete_recipe(conn, recipe_id)
+    check(
+        "deleting the recipe deletes its test records",
+        conn.execute(
+            "SELECT COUNT(*) AS c FROM test_records WHERE recipe_id = ?", (recipe_id,)
+        ).fetchone()["c"]
+        == 0,
+    )
+
+    # =====================================================================
+    print("== dialog ==")
+    # =====================================================================
+    empty_recipe = make_recipe(conn, "Dialog Glaze")
+    dialog = TestRecordsDialog(conn, empty_recipe)
+    check("an empty recipe shows no rows", dialog.table.rowCount() == 0)
+    check(
+        "the empty state says no tests are recorded",
+        "No physical tests recorded" in dialog.summary_label.text(),
+        dialog.summary_label.text(),
+    )
+    check("its add button is enabled once the recipe is saved", dialog.add_button.isEnabled())
+
+    no_recipe = TestRecordsDialog(conn, None)
+    check("without a saved recipe, add is disabled", not no_recipe.add_button.isEnabled())
+    check(
+        "without a saved recipe, the empty state explains why",
+        "Save the recipe" in no_recipe.empty_label.text(),
+        no_recipe.empty_label.text(),
+    )
+
+    form = TestRecordFormDialog(conn, empty_recipe)
+    check("a new form defaults to today's date", form.date_edit.text() != "")
+    form.type_combo.setCurrentIndex(form.type_combo.findData("thermal_shock"))
+    form.result_combo.setCurrentIndex(form.result_combo.findData("pass"))
+    form.value_edit.setText("5")
+    form.unit_edit.setText("cycles")
+    form.method_edit.setText("5 cycles, ice water")
+    form.notes_edit.setPlainText("no crazing")
+    form._on_accept()
+    check("the form saves a complete record", form.saved_record is not None)
+    saved_id = form.saved_record.id if form.saved_record else None
+    check(
+        "the saved form record reaches the database",
+        saved_id is not None
+        and get_record(conn, saved_id).test_type == "thermal_shock"
+        and get_record(conn, saved_id).value == 5.0,
+    )
+
+    dialog.refresh()
+    check("the dialog shows the new record", dialog.table.rowCount() == 1)
+    check(
+        "the dialog's summary counts it",
+        "1 test" in dialog.summary_label.text(),
+        dialog.summary_label.text(),
+    )
+    check(
+        "the table shows the test label, result and method",
+        dialog.table.item(0, 1).text() == "Thermal shock"
+        and dialog.table.item(0, 2).text() == "Pass"
+        and "ice water" in dialog.table.item(0, 4).text(),
+    )
+    check(
+        "every text cell has its full text in a tooltip",
+        all(
+            dialog.table.item(0, column).toolTip()
+            for column in range(dialog.table.columnCount())
+        ),
+    )
+
+    # A measured COE with no number is refused before it is written.
+    FakeBox.reset()
+    original_box = test_records_dialog.QMessageBox
+    test_records_dialog.QMessageBox = FakeBox
+    try:
+        measured = TestRecordFormDialog(conn, empty_recipe)
+        measured.type_combo.setCurrentIndex(measured.type_combo.findData("measured_coe"))
+        check(
+            "choosing measured COE sets the result and unit",
+            measured.result_combo.currentData() == "measured"
+            and measured.unit_edit.text() == "×10⁻⁷/°C",
+            f"{measured.result_combo.currentData()} / {measured.unit_edit.text()}",
+        )
+        measured._on_accept()
+        check("a measured COE with no number is not saved", measured.saved_record is None)
+        check(
+            "the refusal explains the missing number",
+            FakeBox.warnings and "number" in FakeBox.warnings[-1][1].lower(),
+            str(FakeBox.warnings),
+        )
+    finally:
+        test_records_dialog.QMessageBox = original_box
+
+    # Edit through the form.
+    existing = get_record(conn, saved_id)
+    edit_form = TestRecordFormDialog(conn, empty_recipe, existing)
+    check(
+        "edit mode pre-fills the record",
+        edit_form.method_edit.text() == "5 cycles, ice water"
+        and edit_form.notes_edit.toPlainText() == "no crazing",
+    )
+    edit_form.result_combo.setCurrentIndex(edit_form.result_combo.findData("fail"))
+    edit_form._on_accept()
+    check(
+        "edit mode updates instead of adding",
+        get_record(conn, saved_id).result == "fail"
+        and len(list_records(conn, empty_recipe)) == 1,
+    )
+
+    # Delete through the dialog, with the confirmation answered.
+    FakeBox.reset(answer=RealQMessageBox.StandardButton.Yes)
+    original_box = test_records_dialog.QMessageBox
+    test_records_dialog.QMessageBox = FakeBox
+    try:
+        dialog.refresh()
+        dialog.table.selectRow(0)
+        check("selecting a row enables edit and delete", dialog.delete_button.isEnabled())
+        dialog._delete_selected()
+    finally:
+        test_records_dialog.QMessageBox = original_box
+    check("the delete emptied the table", dialog.table.rowCount() == 0)
+    check("the delete reached the database", list_records(conn, empty_recipe) == [])
+    check(
+        "the delete asked for confirmation",
+        FakeBox.questions and "Delete" in FakeBox.questions[0][0],
+        str(FakeBox.questions),
+    )
+
+    return reporter.finish()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -42,10 +42,14 @@ EXPORT_TABLES: tuple[str, ...] = (
     "materials",
     "clay_bodies",
     "firings",
+    "projects",
     "recipes",
     "recipe_items",
     "recipe_revisions",
     "firing_tests",
+    "test_records",
+    "limit_sets",
+    "kiln_schedules",
     "inventory",
 )
 
@@ -85,6 +89,10 @@ class ImportResult:
     tests_added: int = 0
     inventory_added: int = 0
     photos_copied: int = 0
+    projects_added: int = 0
+    limit_sets_added: int = 0
+    schedules_added: int = 0
+    test_records_added: int = 0
     skipped_recipe_names: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
@@ -362,6 +370,38 @@ def import_archive(
                 body_map[int(row["id"])] = _insert(conn, "clay_bodies", values)
                 result.bodies_added += 1
 
+            project_map: dict[int, int] = {}
+            for row in tables.get("projects", []):
+                existing = conn.execute(
+                    "SELECT id FROM projects WHERE name = ?", (row["name"],)
+                ).fetchone()
+                if existing:
+                    project_map[int(row["id"])] = int(existing["id"])
+                    continue
+                values = {key: value for key, value in row.items() if key != "id"}
+                project_map[int(row["id"])] = _insert(conn, "projects", values)
+                result.projects_added += 1
+
+            for row in tables.get("limit_sets", []):
+                existing = conn.execute(
+                    "SELECT 1 FROM limit_sets WHERE name = ?", (row["name"],)
+                ).fetchone()
+                if existing:
+                    continue
+                values = {key: value for key, value in row.items() if key != "id"}
+                _insert(conn, "limit_sets", values)
+                result.limit_sets_added += 1
+
+            for row in tables.get("kiln_schedules", []):
+                existing = conn.execute(
+                    "SELECT 1 FROM kiln_schedules WHERE name = ?", (row["name"],)
+                ).fetchone()
+                if existing:
+                    continue
+                values = {key: value for key, value in row.items() if key != "id"}
+                _insert(conn, "kiln_schedules", values)
+                result.schedules_added += 1
+
             firing_map: dict[int, int] = {}
             for row in tables.get("firings", []):
                 key = (
@@ -396,10 +436,15 @@ def import_archive(
                 values = {
                     key: value
                     for key, value in row.items()
-                    if key not in ("id", "parent_recipe_id", "hero_photo")
+                    if key not in ("id", "parent_recipe_id", "hero_photo", "project_id")
                 }
                 values["name"] = _unique_imported_name(conn, row["name"])
                 values["hero_photo"] = ""
+                values["project_id"] = (
+                    project_map.get(int(row["project_id"]))
+                    if row.get("project_id")
+                    else None
+                )
                 new_id = _insert(conn, "recipes", values)
                 recipe_map[source_id] = new_id
                 # The hero path is remapped only now: the destination folder is
@@ -459,6 +504,7 @@ def import_archive(
                 )
                 result.revisions_added += 1
 
+            firing_test_map: dict[int, int] = {}
             for row in tables.get("firing_tests", []):
                 source_recipe = int(row["recipe_id"])
                 if source_recipe not in recipe_map:
@@ -497,8 +543,43 @@ def import_archive(
                         "photo_paths": json.dumps(remapped_paths),
                     }
                 )
-                _insert(conn, "firing_tests", values)
+                firing_test_map[int(row["id"])] = _insert(conn, "firing_tests", values)
                 result.tests_added += 1
+
+            for row in tables.get("test_records", []):
+                source_recipe = int(row["recipe_id"])
+                if source_recipe not in recipe_map:
+                    continue
+                dedupe = (
+                    recipe_map[source_recipe],
+                    row.get("test_type", ""),
+                    row.get("date_tested", ""),
+                    row.get("result", ""),
+                    row.get("method", ""),
+                )
+                if conn.execute(
+                    """
+                    SELECT 1 FROM test_records
+                    WHERE recipe_id = ? AND test_type = ? AND date_tested = ?
+                      AND result = ? AND method = ?
+                    LIMIT 1
+                    """,
+                    dedupe,
+                ).fetchone():
+                    continue
+                values = {
+                    key: value
+                    for key, value in row.items()
+                    if key not in ("id", "recipe_id", "firing_test_id")
+                }
+                values["recipe_id"] = recipe_map[source_recipe]
+                values["firing_test_id"] = (
+                    firing_test_map.get(int(row["firing_test_id"]))
+                    if row.get("firing_test_id")
+                    else None
+                )
+                _insert(conn, "test_records", values)
+                result.test_records_added += 1
 
             for row in tables.get("inventory", []):
                 material_new = material_map.get(int(row["material_id"]))

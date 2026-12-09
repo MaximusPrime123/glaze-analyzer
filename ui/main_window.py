@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QScrollArea,
     QFileDialog,
+    QComboBox,
 )
 
 from core.backup import (
@@ -48,6 +49,7 @@ from core.export import (
     bench_sheet_html,
     bench_sheet_rows,
     bucket_label_html,
+    recipe_as_text,
     recipe_csv,
     shopping_list_html,
     shopping_list_text,
@@ -64,6 +66,7 @@ from core.models import (
     set_recipe_mixed_on,
     split_tags,
 )
+from core.projects import list_projects, recipe_ids_for_project
 from core.recipe_files import missing_photos, resolve_photo_path
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
@@ -106,6 +109,12 @@ from ui.photo_cleanup_dialog import PhotoCleanupDialog
 from ui.preferences_dialog import PreferencesDialog
 from ui.settings import AppSettings, restore_window, save_window
 from ui.undo_journal_dialog import UndoJournalDialog
+from ui.limits_dialog import LimitsDialog
+from ui.projects_dialog import ProjectsDialog
+from ui.recipe_card import render_recipe_card, save_recipe_card
+from ui.schedule_library_dialog import ScheduleLibraryDialog
+from ui.target_solver_dialog import TargetSolverDialog
+from ui.test_records_dialog import TestRecordsDialog
 
 # Answers ask_unsaved_changes() can return. Anything else counts as Cancel, so
 # the safe outcome is what happens when nobody chose.
@@ -213,10 +222,16 @@ class MainWindow(QMainWindow):
         self.recipe_search.setClearButtonEnabled(True)
         self.recipe_search.textChanged.connect(self._on_recipe_filter_changed)
 
+        self.project_filter = QComboBox(self)
+        self.project_filter.setAccessibleName("Project filter")
+        self.project_filter.setToolTip("Show all recipes, unfiled recipes, or one project")
+        self.project_filter.currentIndexChanged.connect(self._on_recipe_filter_changed)
+
         sidebar = QWidget(self)
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.addWidget(QLabel("<b>Recipes</b>", self))
         sidebar_layout.addWidget(self.recipe_search)
+        sidebar_layout.addWidget(self.project_filter)
         sidebar_layout.addWidget(self.recipe_list)
         sidebar_layout.addLayout(sidebar_buttons)
         sidebar_layout.addWidget(inventory_btn)
@@ -373,6 +388,12 @@ class MainWindow(QMainWindow):
             "Printable bench sheet (HTML or PDF) or spreadsheet (CSV) for the loaded recipe"
         )
         export_action.triggered.connect(self._on_export_recipe)
+        card_action = file_menu.addAction("Export recipe card…")
+        card_action.setToolTip("A shareable PNG of the recipe with its result photo")
+        card_action.triggered.connect(self._on_export_recipe_card)
+        text_action = file_menu.addAction("Export recipe as text…")
+        text_action.setToolTip("Plain text that can be pasted into Glazy, Insight or HyperGlaze")
+        text_action.triggered.connect(self._on_export_recipe_text)
         label_action = file_menu.addAction("Print bucket label…")
         label_action.setToolTip("A 4x3 in label for the bucket: name, cone, batch, date mixed, target SG")
         label_action.triggered.connect(self._on_print_bucket_label)
@@ -420,6 +441,21 @@ class MainWindow(QMainWindow):
         search_action = tools_menu.addAction("Search everything…")
         search_action.setShortcut("Ctrl+K")
         search_action.triggered.connect(self._on_global_search)
+        limits_action = tools_menu.addAction("Glaze limits…")
+        limits_action.setToolTip("Check this recipe against low/high oxide ranges")
+        limits_action.triggered.connect(self._on_open_glaze_limits)
+        solver_action = tools_menu.addAction("Solve from target UMF…")
+        solver_action.setToolTip("Build a recipe that matches a target unity formula")
+        solver_action.triggered.connect(self._on_open_target_solver)
+        schedules_action = tools_menu.addAction("Kiln schedules…")
+        schedules_action.setToolTip("Save and reuse named firing programs")
+        schedules_action.triggered.connect(self._on_open_schedule_library)
+        tests_action = tools_menu.addAction("Physical tests…")
+        tests_action.setToolTip("Record leach, thermal-shock, dishwasher and other tests")
+        tests_action.triggered.connect(self._on_open_physical_tests)
+        projects_action = tools_menu.addAction("Projects…")
+        projects_action.setToolTip("Group recipes into a development series, class or product line")
+        projects_action.triggered.connect(self._on_open_projects)
         bench_action = tools_menu.addAction("Bench mode…")
         bench_action.setToolTip("Large weigh-out view for standing at the scale")
         bench_action.triggered.connect(self._on_open_bench_mode)
@@ -458,6 +494,7 @@ class MainWindow(QMainWindow):
 
         self.statusBar().showMessage("Ready", 3000)
 
+        self._refresh_project_filter()
         self._reload_recipe_list()
         # Deliberate, not the accident it used to be: QListWidget auto-
         # promotes row 0 to "current" once the widget is actually shown
@@ -603,10 +640,65 @@ class MainWindow(QMainWindow):
         self._reload_recipe_list()
         self._select_recipe_silently(self.current_recipe_id)
 
+    def _refresh_project_filter(self) -> None:
+        """Rebuild the sidebar's project choices, keeping the current one."""
+        current = self.project_filter.currentData()
+        self.project_filter.blockSignals(True)
+        try:
+            self.project_filter.clear()
+            self.project_filter.addItem("All recipes", "all")
+            self.project_filter.addItem("Unfiled", "unfiled")
+            for project in list_projects(self.conn):
+                self.project_filter.addItem(project.name, project.id)
+            index = self.project_filter.findData(current)
+            self.project_filter.setCurrentIndex(index if index >= 0 else 0)
+        finally:
+            self.project_filter.blockSignals(False)
+
+    def _on_projects_changed(self) -> None:
+        """A project was added, renamed, deleted or had recipes assigned."""
+        self._refresh_project_filter()
+        self._reload_recipe_list()
+        self._select_recipe_silently(self.current_recipe_id)
+
+    def _on_open_projects(self) -> None:
+        dialog = ProjectsDialog(self.conn, self)
+        dialog.projectsChanged.connect(self._on_projects_changed)
+        dialog.exec()
+        # The dialog emits after each write; this also covers a cancel after an
+        # earlier write, so the sidebar can never keep a stale project name.
+        self._on_projects_changed()
+
+    def _on_open_glaze_limits(self) -> None:
+        LimitsDialog(self.conn, recipe_id=self.current_recipe_id, parent=self).exec()
+        self.chem_panel.refresh_limits()
+
+    def _on_open_target_solver(self) -> None:
+        dialog = TargetSolverDialog(self.conn, self)
+        if dialog.exec() and dialog.saved_recipe_id:
+            self._refresh_library_views(select_id=dialog.saved_recipe_id)
+            self.open_recipe_by_id(dialog.saved_recipe_id)
+
+    def _on_open_schedule_library(self) -> None:
+        ScheduleLibraryDialog(self.conn, self).exec()
+
+    def _on_open_physical_tests(self) -> None:
+        if self.current_recipe_id is None:
+            QMessageBox.information(
+                self, "Physical tests", "Open or save a recipe before adding tests."
+            )
+            return
+        TestRecordsDialog(self.conn, self.current_recipe_id, self).exec()
+
     def _reload_recipe_list(self, select_id: Optional[int] = None) -> None:
         self.recipe_list.blockSignals(True)
         self.recipe_list.clear()
         needle = self.recipe_search.text().strip().lower()
+        project_choice = self.project_filter.currentData()
+        allowed: Optional[set[int]] = None
+        if project_choice not in (None, "all"):
+            project_id = None if project_choice == "unfiled" else int(project_choice)
+            allowed = set(recipe_ids_for_project(self.conn, project_id))
         firing_stats = {
             row["recipe_id"]: (row["n"], row["last"])
             for row in self.conn.execute(
@@ -615,6 +707,8 @@ class MainWindow(QMainWindow):
             ).fetchall()
         }
         for recipe in list_recipes(self.conn):
+            if allowed is not None and recipe.id not in allowed:
+                continue
             if not self._recipe_matches(recipe, needle):
                 continue
             count, last_fired = firing_stats.get(recipe.id, (0, None))
@@ -939,19 +1033,79 @@ class MainWindow(QMainWindow):
         self.notes_label.setToolTip("\n".join(notes))
         self.notes_label.setVisible(bool(notes))
 
+    def _on_export_recipe_card(self) -> None:
+        """Write a shareable PNG card with the recipe and its hero photo."""
+        recipe = self._loaded_recipe_for_export()
+        if recipe is None:
+            return
+        suggested = self._suggested_export_path(recipe, " card.png")
+        chosen, _selected_filter = QFileDialog.getSaveFileName(
+            self, "Export recipe card", str(suggested), "PNG image (*.png)"
+        )
+        if not chosen:
+            return
+        batch_grams = convert(recipe.batch_weight, recipe.batch_weight_unit, "g")
+        rows = bench_sheet_rows(recipe, self.cache.as_dict(), batch_grams)
+        photo = resolve_photo_path(self.conn, recipe.hero_photo) if recipe.hero_photo else None
+        try:
+            pixmap = render_recipe_card(
+                recipe,
+                rows,
+                photo_path=str(photo) if photo is not None and photo.is_file() else None,
+            )
+            save_recipe_card(pixmap, chosen)
+        except (OSError, RuntimeError) as exc:
+            report_write_failure(self, "Couldn't export the recipe card", exc)
+            return
+        self.statusBar().showMessage(f"Exported card to {Path(chosen).name}", 6000)
+
+    def _on_export_recipe_text(self) -> None:
+        """Write plain text that other glaze software can accept."""
+        recipe = self._loaded_recipe_for_export()
+        if recipe is None:
+            return
+        suggested = self._suggested_export_path(recipe, ".txt")
+        chosen, _selected_filter = QFileDialog.getSaveFileName(
+            self, "Export recipe as text", str(suggested), "Text file (*.txt)"
+        )
+        if not chosen:
+            return
+        batch_grams = convert(recipe.batch_weight, recipe.batch_weight_unit, "g")
+        rows = bench_sheet_rows(recipe, self.cache.as_dict(), batch_grams)
+        try:
+            Path(chosen).write_text(recipe_as_text(recipe, rows), encoding="utf-8")
+        except OSError as exc:
+            report_write_failure(self, "Couldn't export the recipe", exc)
+            return
+        self.statusBar().showMessage(f"Exported text to {Path(chosen).name}", 6000)
+
+    def _suggested_export_path(self, recipe, suffix: str) -> Path:
+        """A safe file name for an export, in the database's own folder."""
+        stem = "".join(
+            ch if ch.isalnum() or ch in " -_" else "_" for ch in recipe.name
+        ).strip() or "recipe"
+        return self.db_path.parent / f"{stem}{suffix}"
+
+    def _loaded_recipe_for_export(self):
+        """The open saved recipe, or a message and None."""
+        if self.current_recipe_id is None:
+            QMessageBox.information(self, "Nothing to export", "No saved recipe is currently selected.")
+            return None
+        recipe = get_recipe(self.conn, self.current_recipe_id)
+        if recipe is None:
+            QMessageBox.information(self, "Nothing to export", "That recipe no longer exists.")
+            return None
+        return recipe
+
     def _on_export_recipe(self) -> None:
         """Write a printable bench sheet (HTML) or a CSV of the loaded recipe."""
         if self.current_recipe_id is None:
             QMessageBox.information(self, "Nothing to export", "No saved recipe is currently selected.")
             return
-        recipe = get_recipe(self.conn, self.current_recipe_id)
+        recipe = self._loaded_recipe_for_export()
         if recipe is None:
-            QMessageBox.information(self, "Nothing to export", "That recipe no longer exists.")
             return
-        safe_name = "".join(
-            ch if ch.isalnum() or ch in " -_" else "_" for ch in recipe.name
-        ).strip() or "recipe"
-        suggested = self.db_path.parent / f"{safe_name} bench sheet.html"
+        suggested = self._suggested_export_path(recipe, " bench sheet.html")
         chosen, selected_filter = QFileDialog.getSaveFileName(
             self,
             "Export recipe sheet",

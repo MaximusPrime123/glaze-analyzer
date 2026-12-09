@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (
 
 import ui.archive_dialog as archive_dialog_module
 import ui.main_window as main_window_module
-from core.database import init_db
+from core.database import SCHEMA_VERSION, init_db
 from core.library_archive import export_archive, inspect_archive
 from core.models import Recipe, get_material_by_name, save_recipe
 from core.seed import seed_materials
@@ -327,7 +327,7 @@ def main() -> int:
                 "Inspect shows the archive's recipe and photo counts",
                 "recipes: 8" in dialog.summary_label.text()
                 and "0 photo(s)" in dialog.summary_label.text()
-                and "schema 3" in dialog.summary_label.text(),
+                and f"schema {SCHEMA_VERSION}" in dialog.summary_label.text(),
                 dialog.summary_label.text(),
             )
 

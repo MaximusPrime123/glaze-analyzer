@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -281,6 +281,73 @@ CREATE TABLE IF NOT EXISTS undo_journal (
     label               TEXT NOT NULL,
     payload             TEXT NOT NULL
 );
+
+-- ---------------------------------------------------------------------
+-- Glaze limit sets: named low/high oxide ranges (UMF) to check a recipe
+-- against. `ranges_json` is {"CaO": {"min": 0.05, "max": 0.6}, ...}.
+-- `builtin_key` is non-empty for the sets shipped with the app; those are
+-- read-only (duplicate one to edit it).
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS limit_sets (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                TEXT NOT NULL UNIQUE,
+    cone                TEXT NOT NULL DEFAULT '',
+    ranges_json         TEXT NOT NULL DEFAULT '{}',
+    notes               TEXT NOT NULL DEFAULT '',
+    builtin_key         TEXT NOT NULL DEFAULT '',
+    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ---------------------------------------------------------------------
+-- Saved kiln schedules: named ramp/hold programs that can be applied to a
+-- firing test or load instead of retyping them every time.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS kiln_schedules (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                TEXT NOT NULL UNIQUE,
+    kind                TEXT NOT NULL DEFAULT '',   -- e.g. bisque, glaze, custom
+    notes               TEXT NOT NULL DEFAULT '',
+    steps_json          TEXT NOT NULL DEFAULT '[]',
+    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ---------------------------------------------------------------------
+-- Physical test records: the tests that support a food-contact or
+-- durability claim (acid/leach, thermal shock, dishwasher, cutlery, a
+-- measured COE, and so on). These are separate from a firing test's
+-- shrinkage/absorption/defects because one recipe can be tested many
+-- times, independently of firing it.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS test_records (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipe_id           INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    firing_test_id      INTEGER REFERENCES firing_tests(id) ON DELETE SET NULL,
+    test_type           TEXT NOT NULL,                 -- leach_acid, thermal_shock, ...
+    date_tested         TEXT NOT NULL DEFAULT '',
+    result              TEXT NOT NULL DEFAULT '',       -- pass, fail, value, inconclusive
+    value               REAL,                          -- optional measured number
+    unit                TEXT NOT NULL DEFAULT '',
+    method              TEXT NOT NULL DEFAULT '',
+    notes               TEXT NOT NULL DEFAULT '',
+    created_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_test_records_recipe ON test_records(recipe_id, id DESC);
+
+-- ---------------------------------------------------------------------
+-- Projects: named groups of recipes (a development series, a class, a
+-- production line). A recipe belongs to at most one project; NULL means
+-- unfiled. Deleting a project leaves its recipes in place.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS projects (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                TEXT NOT NULL UNIQUE,
+    notes               TEXT NOT NULL DEFAULT '',
+    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 
@@ -343,6 +410,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "parent_recipe_id": "parent_recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL",
         "hero_photo": "hero_photo TEXT NOT NULL DEFAULT ''",
         "mixed_on": "mixed_on TEXT NOT NULL DEFAULT ''",
+        "project_id": "project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL",
     })
     _backfill_inventory_ledger(conn)
     _record_schema_version(conn)

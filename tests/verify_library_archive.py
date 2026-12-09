@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from support import seeded_conn
 
-from core.database import init_db
+from core.database import SCHEMA_VERSION, init_db
 from core.library_archive import (
     ARCHIVE_FORMAT,
     export_archive,
@@ -107,6 +107,27 @@ try:
         "INSERT INTO inventory (material_id, quantity, unit) VALUES (?, 5.0, 'lb')",
         (materials[0].id,),
     )
+    source.execute("INSERT INTO projects (name, notes) VALUES ('Archive project', 'Portable')")
+    project_id = source.execute("SELECT id FROM projects WHERE name = 'Archive project'").fetchone()["id"]
+    source.execute("UPDATE recipes SET project_id = ? WHERE id = ?", (project_id, recipe_id))
+    source.execute(
+        "INSERT INTO limit_sets (name, cone, ranges_json, notes) VALUES ('Archive limits', '6', ?, '')",
+        (json.dumps({"CaO": {"min": 0.1, "max": 0.6}}),),
+    )
+    source.execute(
+        "INSERT INTO kiln_schedules (name, kind, notes, steps_json) VALUES ('Archive firing', 'Glaze', '', ?)",
+        (json.dumps([{"rate_c_per_hour": 120, "target_c": 600, "hold_min": 20}]),),
+    )
+    test_id = source.execute(
+        "SELECT id FROM firing_tests WHERE recipe_id = ? ORDER BY id DESC LIMIT 1", (recipe_id,)
+    ).fetchone()["id"]
+    source.execute(
+        """
+        INSERT INTO test_records (recipe_id, firing_test_id, test_type, date_tested, result, method, notes)
+        VALUES (?, ?, 'leach_acid', '2026-12-02', 'pass', 'Acid soak', '')
+        """,
+        (recipe_id, test_id),
+    )
     source.commit()
 
     print("== export writes a self-describing archive ==")
@@ -121,7 +142,7 @@ try:
         names = archive.namelist()
         manifest = json.loads(archive.read("manifest.json"))
     check("the manifest names the format", manifest["format"] == ARCHIVE_FORMAT, str(manifest.get("format")))
-    check("the manifest records the schema version", manifest.get("schema_version") == 3, str(manifest.get("schema_version")))
+    check("the manifest records the schema version", manifest.get("schema_version") == SCHEMA_VERSION, str(manifest.get("schema_version")))
     check("every export table is in the manifest", "recipe_revisions" in manifest["tables"], str(sorted(manifest["tables"])))
     check("referenced photos travel", any(name.endswith("result.jpg") for name in names), str(names))
     check("orphaned photos do not", not any("orphan" in name for name in names), str(names))
@@ -173,6 +194,30 @@ try:
     check("the firing load was linked", test_row["firing_id"] is not None)
     check("the clay body was linked", test_row["clay_body_id"] is not None)
     check("the clay body kept its COE", target.execute("SELECT coe FROM clay_bodies WHERE name = 'Archive body'").fetchone()["coe"] == 61.0)
+    imported_project = target.execute("SELECT id FROM projects WHERE name = 'Archive project'").fetchone()
+    check("the project came with the recipe", imported_project is not None)
+    check(
+        "the imported recipe keeps its project",
+        imported_project is not None and new_recipe["project_id"] == imported_project["id"],
+        str(new_recipe["project_id"]),
+    )
+    check(
+        "the limit set came along",
+        target.execute("SELECT 1 FROM limit_sets WHERE name = 'Archive limits'").fetchone() is not None,
+    )
+    check(
+        "the saved schedule came along",
+        target.execute("SELECT 1 FROM kiln_schedules WHERE name = 'Archive firing'").fetchone() is not None,
+    )
+    imported_test = target.execute(
+        "SELECT * FROM test_records WHERE recipe_id = ?", (new_recipe_id,)
+    ).fetchone()
+    check("the physical test came with the recipe", imported_test is not None)
+    check(
+        "the physical test kept its firing link",
+        imported_test is not None and imported_test["firing_test_id"] is not None,
+        str(imported_test["firing_test_id"] if imported_test is not None else None),
+    )
     check(
         "the stock quantity came along",
         target.execute(
@@ -208,7 +253,7 @@ try:
     print("== importing the same archive twice adds nothing ==")
     counts_before = {
         table: target.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-        for table in ("materials", "recipes", "recipe_items", "recipe_revisions", "firing_tests", "clay_bodies", "firings", "inventory")
+        for table in ("materials", "recipes", "recipe_items", "recipe_revisions", "firing_tests", "clay_bodies", "firings", "inventory", "projects", "test_records", "limit_sets", "kiln_schedules")
     }
     second = import_archive(target, target_db, archive_path)
     check("the second import adds no recipe", second.recipes_added == 0, str(second.recipes_added))
