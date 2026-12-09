@@ -22,14 +22,13 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QHeaderView,
     QMessageBox,
 )
 
 from core.models import list_clay_bodies, delete_clay_body
 from ui.error_reporting import report_write_failure
 from ui.clay_body_dialog import ClayBodyDialog
-from ui.table_cells import tooltip_cells
+from ui.table_cells import compact_table, tooltip_cells
 
 COL_NAME = 0
 COL_EDIT = 1
@@ -59,7 +58,7 @@ class ClayBodiesScreen(QWidget):
 
         self.table = QTableWidget(0, 6, self)
         self.table.setHorizontalHeaderLabels(["Name", "", "", "Cone range", "COE (x10⁻⁷/°C)", "Notes"])
-        self.table.horizontalHeader().setSectionResizeMode(COL_NAME, QHeaderView.ResizeMode.Stretch)
+        compact_table(self.table, stretch_columns=(COL_NAME,))
         self.table.setColumnWidth(COL_EDIT, 45)
         self.table.setColumnWidth(COL_DELETE, 30)
         self.table.setColumnWidth(COL_CONE_RANGE, 90)
@@ -68,7 +67,6 @@ class ClayBodiesScreen(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.setWordWrap(False)
 
         layout = QVBoxLayout(self)
         layout.addLayout(header_row)
@@ -83,9 +81,7 @@ class ClayBodiesScreen(QWidget):
 
         self.table.setRowCount(len(bodies))
         for row, cb in enumerate(bodies):
-            name_item = QTableWidgetItem(cb.name)
-            name_item.setToolTip(cb.name)
-            self.table.setItem(row, COL_NAME, name_item)
+            self.table.setItem(row, COL_NAME, QTableWidgetItem(cb.name))
 
             edit_btn = QPushButton("Edit", self.table)
             edit_btn.clicked.connect(lambda checked=False, cbid=cb.id: self._on_edit_clicked(cbid))
@@ -98,9 +94,7 @@ class ClayBodiesScreen(QWidget):
 
             self.table.setItem(row, COL_CONE_RANGE, QTableWidgetItem(cb.cone_range or "—"))
             self.table.setItem(row, COL_COE, QTableWidgetItem(f"{cb.coe:g}" if cb.coe is not None else "—"))
-            notes_item = QTableWidgetItem(cb.notes or "")
-            notes_item.setToolTip(cb.notes or "")
-            self.table.setItem(row, COL_NOTES, notes_item)
+            self.table.setItem(row, COL_NOTES, QTableWidgetItem(cb.notes or ""))
         self.table.resizeRowsToContents()
         tooltip_cells(self.table)
 

@@ -177,8 +177,8 @@ class ChemistryPanel(QWidget):
         # -- UMF table -- the main content, now with the room the tabs above used to take
         self.umf_table = QTableWidget(0, 3, self)
         self.umf_table.setHorizontalHeaderLabels(["Group", "Oxide", "UMF"])
-        # Group and oxide names share the width; the UMF number needs little.
-        compact_table(self.umf_table, stretch_columns=(0, 1))
+        # Group and oxide names share the width; the UMF number fits its text.
+        compact_table(self.umf_table, fit_columns=(2,), stretch_columns=(0, 1))
         self.umf_table.verticalHeader().setVisible(False)
 
         layout = QVBoxLayout(self)

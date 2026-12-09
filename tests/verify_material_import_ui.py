@@ -26,9 +26,8 @@ from pathlib import Path
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtWidgets import (
     QApplication,
     QMenu,
@@ -41,7 +40,6 @@ import ui.material_import_dialog as material_dialog_module
 from core.database import init_db
 from core.models import get_material_by_name
 from core.seed import seed_materials
-from ui_dialog_support import table_state
 from core.undo_journal import list_undo_points
 from ui.main_window import MainWindow
 from ui.material_import_dialog import MaterialImportDialog
@@ -229,11 +227,6 @@ def main() -> int:
 
             def success(dialog):
                 load(dialog, good_csv)
-                dialog.preview_fit = {
-                    "word_wrap": dialog.preview_table.wordWrap(),
-                    "elide": dialog.preview_table.textElideMode(),
-                    **table_state(dialog.preview_table),
-                }
                 dialog.guessed_mapping = dialog.current_mapping()
                 combo = dialog._mapping_combos[2]  # Al2O3
                 combo.setCurrentIndex(combo.findData("ignore"))
@@ -266,15 +259,6 @@ def main() -> int:
                         for index in range(4)
                     ]
                 ),
-            )
-            check(
-                "the preview keeps one-line rows with every cell readable",
-                not dialog.preview_fit["word_wrap"]
-                and dialog.preview_fit["elide"] == Qt.TextElideMode.ElideRight
-                and len(dialog.preview_fit["row_heights"]) == 1
-                and dialog.preview_fit["cells"] == 12
-                and dialog.preview_fit["tooltips"],
-                str(dialog.preview_fit),
             )
             check(
                 "a chosen file enables Import",

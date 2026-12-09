@@ -23,7 +23,6 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QPushButton,
@@ -36,7 +35,7 @@ from PySide6.QtWidgets import (
 
 from core.firings import firing_ids_for_tests, firings_by_id, format_load, test_counts_by_firing
 from core.models import list_all_firing_tests, list_clay_bodies
-from ui.table_cells import tooltip_cells
+from ui.table_cells import compact_table, tooltip_cells
 
 COL_DATE = 0
 COL_RECIPE = 1
@@ -181,7 +180,7 @@ class KilnLogScreen(QWidget):
                 "Load",
             ]
         )
-        self.table.horizontalHeader().setSectionResizeMode(COL_RECIPE, QHeaderView.ResizeMode.Stretch)
+        compact_table(self.table, stretch_columns=(COL_RECIPE,))
         self.table.setColumnWidth(COL_DATE, 85)
         self.table.setColumnWidth(COL_RECIPE_CONE, 80)
         self.table.setColumnWidth(COL_CONE, 70)
@@ -197,7 +196,6 @@ class KilnLogScreen(QWidget):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self.table.setWordWrap(False)
         self.table.setAccessibleName("Test firings")
         self.table.setAccessibleDescription(
             "Every logged firing, newest first. Double-click a row, or use "
@@ -367,9 +365,7 @@ class KilnLogScreen(QWidget):
             self.table.setItem(row, COL_SURFACE, QTableWidgetItem(test.surface_result or NOT_RECORDED))
 
             defects_text = ", ".join(test.defects) if test.defects else NOT_RECORDED
-            defects_item = QTableWidgetItem(defects_text)
-            defects_item.setToolTip(defects_text)
-            self.table.setItem(row, COL_DEFECTS, defects_item)
+            self.table.setItem(row, COL_DEFECTS, QTableWidgetItem(defects_text))
 
             sg = f"{test.specific_gravity:g}" if test.specific_gravity else NOT_RECORDED
             self.table.setItem(row, COL_SG, QTableWidgetItem(sg))

@@ -136,7 +136,7 @@ class InventoryPanel(QWidget):
         shopping_box = QGroupBox("Shopping list (shortfall for this batch)", self)
         self.shopping_table = QTableWidget(0, 2, self)
         self.shopping_table.setHorizontalHeaderLabels(["Material", "Need to buy"])
-        compact_table(self.shopping_table, stretch_columns=(0,))
+        compact_table(self.shopping_table, fit_columns=(1,), stretch_columns=(0,))
         self.shopping_table.verticalHeader().setVisible(False)
         self.shopping_empty_label = QLabel("Nothing needed -- inventory covers this batch.", self)
         self.shopping_empty_label.setStyleSheet("color: #2e7d32;")

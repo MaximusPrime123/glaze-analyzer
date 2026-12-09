@@ -27,7 +27,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QHeaderView,
     QMessageBox,
     QTextEdit,
 )
@@ -43,7 +42,7 @@ from core.models import (
     set_recipe_hero_photo,
     update_firing_test,
 )
-from ui.table_cells import tooltip_cells
+from ui.table_cells import compact_table, tooltip_cells
 from core.firings import firing_ids_for_tests, firings_by_id, format_load, test_counts_by_firing
 from core.revisions import diff_snapshots
 from core import recipe_files
@@ -106,7 +105,9 @@ class FiringHistoryPanel(QWidget):
                 "Defects", "Notes", "Shrink %", "Absorb %", "Load",
             ]
         )
-        self.table.horizontalHeader().setSectionResizeMode(COL_NOTES, QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeaderItem(COL_SHRINK).setToolTip("Linear shrinkage of the test tile")
+        self.table.horizontalHeaderItem(COL_ABSORB).setToolTip("Water absorption of the test tile")
+        compact_table(self.table, stretch_columns=(COL_NOTES,))
         self.table.setColumnWidth(COL_DATE, 85)
         self.table.setColumnWidth(COL_CONE, 50)
         self.table.setColumnWidth(COL_EDIT, 45)
@@ -121,7 +122,6 @@ class FiringHistoryPanel(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.setWordWrap(False)
         # Bounded rather than growing to fit every row -- the table gets
         # its own scrollbar for a long firing history, leaving reliable
         # room below for the photo gallery instead of it getting
@@ -405,7 +405,6 @@ class FiringHistoryPanel(QWidget):
                 if part
             ]
             body_item = QTableWidgetItem(" · ".join(details) if details else "—")
-            body_item.setToolTip(body_item.text())
             self.table.setItem(row, COL_BODY, body_item)
 
             self.table.setItem(row, COL_DEFECTS, QTableWidgetItem(", ".join(ft.defects) if ft.defects else "—"))
@@ -416,12 +415,8 @@ class FiringHistoryPanel(QWidget):
 
             shrink = "—" if ft.shrinkage_percent is None else f"{ft.shrinkage_percent:g}%"
             absorb = "—" if ft.water_absorption_percent is None else f"{ft.water_absorption_percent:g}%"
-            shrink_item = QTableWidgetItem(shrink)
-            shrink_item.setToolTip("Linear shrinkage of the test tile")
-            absorb_item = QTableWidgetItem(absorb)
-            absorb_item.setToolTip("Water absorption of the test tile")
-            self.table.setItem(row, COL_SHRINK, shrink_item)
-            self.table.setItem(row, COL_ABSORB, absorb_item)
+            self.table.setItem(row, COL_SHRINK, QTableWidgetItem(shrink))
+            self.table.setItem(row, COL_ABSORB, QTableWidgetItem(absorb))
 
             firing_id = self._test_loads.get(ft.id)
             firing = self._loads.get(firing_id) if firing_id else None

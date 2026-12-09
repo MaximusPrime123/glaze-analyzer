@@ -291,9 +291,7 @@ class VariantsScreen(QWidget):
                 ),
             )
             defects = ", ".join(latest.defects) if latest and latest.defects else PLACEHOLDER
-            defects_item = QTableWidgetItem(defects)
-            defects_item.setToolTip(defects)
-            self.table.setItem(row, COL_LAST_DEFECTS, defects_item)
+            self.table.setItem(row, COL_LAST_DEFECTS, QTableWidgetItem(defects))
 
             open_btn = QPushButton("Open", self.table)
             open_btn.clicked.connect(

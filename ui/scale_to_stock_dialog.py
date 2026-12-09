@@ -33,7 +33,6 @@ from ui.inventory_logic import (
     MaterialNeed,
     ScalePlan,
     limiting_stock_plan,
-    plan_summary,
     scale_to_stock,
 )
 from ui.recipe_editor_logic import PERCENT

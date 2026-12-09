@@ -36,14 +36,13 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QHeaderView,
     QMessageBox,
 )
 
 from core.models import delete_material, get_inventory_item
 from ui.materials_cache import MaterialsCache
 from ui.search_logic import filter_materials
-from ui.table_cells import tooltip_cells
+from ui.table_cells import compact_table, tooltip_cells
 from ui.add_material_dialog import AddMaterialDialog
 
 # Edit/Delete sit right next to Name (not at the far right) so they're
@@ -86,8 +85,9 @@ class MaterialsBrowser(QWidget):
         # stretch columns (Name and Oxide analysis) squeezed both down
         # to unreadable widths. Oxide analysis gets a generous fixed
         # width instead; it's already a truncated summary, so a fixed
-        # width with an ellipsis reads fine.
-        self.table.horizontalHeader().setSectionResizeMode(COL_NAME, QHeaderView.ResizeMode.Stretch)
+        # width with an ellipsis reads fine. Word wrap off keeps every
+        # row one line tall, which a browsing table needs.
+        compact_table(self.table, stretch_columns=(COL_NAME,))
         self.table.setColumnWidth(COL_EDIT, 45)
         self.table.setColumnWidth(COL_DELETE, 30)
         self.table.setColumnWidth(COL_CATEGORY, 75)
@@ -97,11 +97,6 @@ class MaterialsBrowser(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        # Qt's default word-wrap made narrow cells (Name, Oxide analysis)
-        # balloon into multi-line rows of uneven height -- one row per
-        # material reads much better than that in a browsing table.
-        # Overflow just truncates with an ellipsis instead.
-        self.table.setWordWrap(False)
 
         layout = QVBoxLayout(self)
         layout.addLayout(search_row)
@@ -123,9 +118,7 @@ class MaterialsBrowser(QWidget):
 
         self.table.setRowCount(len(results))
         for row, m in enumerate(results):
-            name_item = QTableWidgetItem(m.name)
-            name_item.setToolTip(m.name)
-            self.table.setItem(row, COL_NAME, name_item)
+            self.table.setItem(row, COL_NAME, QTableWidgetItem(m.name))
 
             # Table is fully rebuilt on every refresh (not incrementally
             # edited), so capturing m.id by value in these closures is
@@ -147,9 +140,7 @@ class MaterialsBrowser(QWidget):
                 oxide_summary = ", ".join(f"{ox} {pct:g}%" for ox, pct in m.oxide_analysis.items())
             else:
                 oxide_summary = "— none entered"
-            oxide_item = QTableWidgetItem(oxide_summary)
-            oxide_item.setToolTip(oxide_summary)
-            self.table.setItem(row, COL_OXIDES, oxide_item)
+            self.table.setItem(row, COL_OXIDES, QTableWidgetItem(oxide_summary))
 
             if m.cost_per_unit is not None:
                 cost_text = f"${m.cost_per_unit:g}/{m.cost_unit}"

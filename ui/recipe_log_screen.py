@@ -26,11 +26,10 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QHeaderView,
 )
 
 from core.models import list_recipe_log_entries
-from ui.table_cells import tooltip_cells
+from ui.table_cells import compact_table, tooltip_cells
 from ui.recipe_log_logic import (
     filter_entries,
     distinct_cones,
@@ -85,7 +84,7 @@ class RecipeLogScreen(QWidget):
         self.table.setHorizontalHeaderLabels(
             ["Recipe", "Target Cone", "Firings", "Last Fired Cone", "Last Surface", "Last Defects", ""]
         )
-        self.table.horizontalHeader().setSectionResizeMode(COL_NAME, QHeaderView.ResizeMode.Stretch)
+        compact_table(self.table, stretch_columns=(COL_NAME,))
         self.table.setColumnWidth(COL_TARGET_CONE, 80)
         self.table.setColumnWidth(COL_FIRINGS, 55)
         self.table.setColumnWidth(COL_LAST_FIRED_CONE, 100)
@@ -95,7 +94,6 @@ class RecipeLogScreen(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.setWordWrap(False)
         self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
 
         layout = QVBoxLayout(self)
@@ -157,9 +155,7 @@ class RecipeLogScreen(QWidget):
                 row, COL_LAST_SURFACE, QTableWidgetItem(last.surface_result if last and last.surface_result else "—")
             )
             defects_text = ", ".join(last.defects) if last and last.defects else "—"
-            defects_item = QTableWidgetItem(defects_text)
-            defects_item.setToolTip(defects_text)
-            self.table.setItem(row, COL_LAST_DEFECTS, defects_item)
+            self.table.setItem(row, COL_LAST_DEFECTS, QTableWidgetItem(defects_text))
 
             open_btn = QPushButton("Open", self.table)
             open_btn.clicked.connect(lambda checked=False, rid=entry.recipe.id: self.recipeOpenRequested.emit(rid))
