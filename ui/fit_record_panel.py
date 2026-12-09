@@ -37,11 +37,19 @@ from core.fit_record import (
     agreement_summary,
     firing_warnings,
     fit_history,
+    format_coe_used,
     format_prediction,
     format_summary,
 )
 
-COLUMNS = ("Date fired", "Clay body", "Predicted", "Recorded defects", "Prediction vs result")
+COLUMNS = (
+    "Date fired",
+    "Clay body",
+    "COE used",
+    "Predicted",
+    "Recorded defects",
+    "Prediction vs result",
+)
 PLACEHOLDER = "—"
 EMPTY_MESSAGE = "Select a recipe, then log a firing with its clay body to compare prediction with result."
 CAPTION = (
@@ -97,8 +105,8 @@ class FitRecordPanel(QWidget):
         # list takes the rest of the width and elides.
         compact_table(
             self.table,
-            fit_columns=(0, 1, 2, 4),
-            stretch_columns=(3,),
+            fit_columns=(0, 1, 2, 3, 5),
+            stretch_columns=(4,),
         )
         layout.addWidget(self.table, 1)
 
@@ -155,6 +163,7 @@ class FitRecordPanel(QWidget):
             risk = row.predicted
             date_item = QTableWidgetItem(row.firing.date_fired or PLACEHOLDER)
             body_item = QTableWidgetItem(risk.body_name or PLACEHOLDER)
+            coe_item = QTableWidgetItem(format_coe_used(risk))
             predicted_item = QTableWidgetItem(format_prediction(risk))
             recorded_item = QTableWidgetItem(
                 ", ".join(row.firing.defects) if row.firing.defects else PLACEHOLDER
@@ -167,10 +176,24 @@ class FitRecordPanel(QWidget):
             tooltip = " ".join(risk.warnings)
             if tooltip:
                 predicted_item.setToolTip(tooltip)
+            coe_tooltip: list[str] = []
+            if risk.measured_coe is not None:
+                measured = f"Measured {risk.measured_coe:g}"
+                if risk.measured_unit:
+                    measured += f" {risk.measured_unit}"
+                if risk.measured_date:
+                    measured += f" on {risk.measured_date}"
+                if risk.measured_method:
+                    measured += f" ({risk.measured_method})"
+                coe_tooltip.append(measured)
+            if risk.estimated_coe is not None:
+                coe_tooltip.append(f"Estimated {risk.estimated_coe:g}")
+            if coe_tooltip:
+                coe_item.setToolTip(" · ".join(coe_tooltip))
             if row.firing.notes:
                 recorded_item.setToolTip(row.firing.notes)
             for column, item in enumerate(
-                (date_item, body_item, predicted_item, recorded_item, status_item)
+                (date_item, body_item, coe_item, predicted_item, recorded_item, status_item)
             ):
                 self.table.setItem(index, column, item)
 

@@ -25,6 +25,8 @@ from support import seeded_conn
 
 from core.fit_record import (
     AGREES,
+    BASIS_ESTIMATED,
+    BASIS_MEASURED,
     DISAGREES,
     SOURCE_CURRENT,
     SOURCE_FROZEN,
@@ -32,6 +34,7 @@ from core.fit_record import (
     agreement_summary,
     body_warnings,
     fit_history,
+    format_coe_used,
     format_prediction,
     outcome_matches,
     predicted_risk,
@@ -48,6 +51,7 @@ from core.models import (
     list_recipe_revisions,
     save_recipe,
 )
+from core.test_records import TestRecord, add_record
 from ui.fit_record_panel import FitRecordPanel
 from ui_dialog_support import table_state
 
@@ -227,6 +231,130 @@ try:
         str(legacy_risk.warnings),
     )
 
+    print("== a measured COE takes over the fit check ==")
+    measured_materials = [
+        m for m in list_materials(conn) if m.oxide_analysis and m.loi is not None
+    ][:3]
+    measured_recipe_id = save_recipe(
+        conn,
+        Recipe(
+            id=None,
+            name="Measured COE glaze",
+            target_cone="6",
+            notes="",
+            amount_unit="percent",
+            batch_weight=1000.0,
+            batch_weight_unit="g",
+            tags="fit",
+        ),
+        [
+            (m.id, [60.0, 25.0, 15.0][i], "percent", False)
+            for i, m in enumerate(measured_materials)
+        ],
+    )
+    measured_revision = list_recipe_revisions(conn, measured_recipe_id)[0]
+    estimated = measured_revision.snapshot["chemistry"]["coe_x10_7"]
+    measured_body_id = add_clay_body(
+        conn, ClayBody(id=None, name="Measured COE body", coe=estimated - 5.0)
+    )
+    measured_firing_id = add_firing_test(
+        conn,
+        FiringTest(
+            id=None,
+            recipe_id=measured_recipe_id,
+            date_fired="2026-03-01",
+            cone_fired="6",
+            defects=["Crazing"],
+            clay_body_id=measured_body_id,
+            recipe_revision_id=measured_revision.id,
+        ),
+    )
+    measured_firing = next(
+        ft for ft in list_firing_tests(conn, measured_recipe_id) if ft.id == measured_firing_id
+    )
+    estimate_risk = predicted_risk(conn, measured_firing)
+    check(
+        "without a measurement the estimate is used",
+        estimate_risk.coe_basis == BASIS_ESTIMATED,
+        estimate_risk.coe_basis,
+    )
+    check(
+        "the estimate is the frozen value",
+        estimate_risk.coe == estimated,
+        f"{estimate_risk.coe} vs {estimated}",
+    )
+    check("the estimated pair is low risk", estimate_risk.zone == "low", estimate_risk.zone)
+    warnings_before = body_warnings(conn, measured_recipe_id, measured_body_id)
+    check(
+        "before a measurement, a low-risk failure reads as unexpected",
+        any("even though" in warning for warning in warnings_before),
+        str(warnings_before),
+    )
+
+    measured_value = estimated + 25.0
+    add_record(
+        conn,
+        TestRecord(
+            id=None,
+            recipe_id=measured_recipe_id,
+            test_type="measured_coe",
+            date_tested="2026-03-05",
+            result="measured",
+            value=measured_value,
+            unit="×10⁻⁷/°C",
+            method="dilatometer",
+            firing_test_id=measured_firing_id,
+        ),
+    )
+    measured_risk = predicted_risk(conn, measured_firing)
+    check(
+        "the measured COE replaces the estimate",
+        abs(measured_risk.coe - measured_value) < 1e-9,
+        f"{measured_risk.coe} vs {measured_value}",
+    )
+    check(
+        "the estimate is still kept beside it",
+        measured_risk.estimated_coe == estimated,
+        f"{measured_risk.estimated_coe} vs {estimated}",
+    )
+    check(
+        "the risk says it used the measurement",
+        measured_risk.coe_basis == BASIS_MEASURED,
+        measured_risk.coe_basis,
+    )
+    check(
+        "the measurement changes the risk zone",
+        measured_risk.zone == "high" and measured_risk.direction == "crazing",
+        f"{measured_risk.zone} / {measured_risk.direction}",
+    )
+    check(
+        "the warning names both values",
+        any("measured COE" in warning and "instead" in warning for warning in measured_risk.warnings),
+        str(measured_risk.warnings),
+    )
+    check(
+        "the measured path does not call the glaze COE an estimate",
+        not any("itself an estimate" in warning for warning in measured_risk.warnings),
+        str(measured_risk.warnings),
+    )
+    check(
+        "the table names the measured value",
+        format_coe_used(measured_risk) == f"measured {measured_value:g}",
+        format_coe_used(measured_risk),
+    )
+    check(
+        "the recorded crazing now agrees",
+        outcome_matches(measured_risk, ["Crazing"]) == AGREES,
+        outcome_matches(measured_risk, ["Crazing"]),
+    )
+    warnings_after = body_warnings(conn, measured_recipe_id, measured_body_id)
+    check(
+        "the measured value stops the failure being called unexpected",
+        any("crazed" in warning for warning in warnings_after)
+        and not any("even though" in warning for warning in warnings_after),
+        str(warnings_after),
+    )
+
     print("== the panel renders without a live database ==")
     empty_panel = FitRecordPanel()
     check("an empty panel has no rows", empty_panel.row_count() == 0, str(empty_panel.row_count()))
@@ -241,10 +369,17 @@ try:
         panel.summary_label.text(),
     )
     check(
+        "the table has a COE-used column",
+        panel.table.horizontalHeaderItem(2).text() == "COE used",
+        panel.table.horizontalHeaderItem(2).text()
+        if panel.table.horizontalHeaderItem(2)
+        else "missing",
+    )
+    check(
         "the prediction column names the direction",
-        panel.table.item(0, 2) is not None and "·" in panel.table.item(0, 2).text()
-        or panel.table.item(0, 2).text() == "low",
-        panel.table.item(0, 2).text() if panel.table.item(0, 2) else "missing",
+        panel.table.item(0, 3) is not None and "·" in panel.table.item(0, 3).text()
+        or panel.table.item(0, 3).text() == "low",
+        panel.table.item(0, 3).text() if panel.table.item(0, 3) else "missing",
     )
     check(
         "the newest row is the newest firing",
@@ -261,13 +396,29 @@ try:
         "the fit table keeps one-line rows with every cell readable",
         len(fit_layout["row_heights"]) == 1
         and not panel.table.wordWrap()
-        and fit_layout["cells"] == panel.table.rowCount() * 5
+        and fit_layout["cells"] == panel.table.rowCount() * 6
         and fit_layout["tooltips_present"],
         str(fit_layout),
     )
     panel.set_context(None, None)
     check("clearing the context empties the panel", panel.row_count() == 0, str(panel.row_count()))
     panel.close()
+
+    measured_panel = FitRecordPanel()
+    measured_panel.set_context(conn, measured_recipe_id)
+    check(
+        "the panel shows the measured COE in the used column",
+        measured_panel.table.item(0, 2) is not None
+        and measured_panel.table.item(0, 2).text().startswith("measured"),
+        measured_panel.table.item(0, 2).text() if measured_panel.table.item(0, 2) else "missing",
+    )
+    check(
+        "the panel keeps the estimate in its tooltip",
+        measured_panel.table.item(0, 2) is not None
+        and "Estimated" in measured_panel.table.item(0, 2).toolTip(),
+        measured_panel.table.item(0, 2).toolTip() if measured_panel.table.item(0, 2) else "missing",
+    )
+    measured_panel.close()
     empty_panel.close()
 
     print("== saving a firing warns when this pairing failed before ==")

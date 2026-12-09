@@ -50,7 +50,17 @@ class CompatibilityResult:
     warnings: list[str] = field(default_factory=list)
 
 
-def check_glaze_body_compatibility(glaze_coe: float, body_coe: Optional[float]) -> CompatibilityResult:
+def check_glaze_body_compatibility(
+    glaze_coe: float,
+    body_coe: Optional[float],
+    *,
+    coe_is_estimate: bool = True,
+) -> CompatibilityResult:
+    """Compare glaze and body expansion.
+
+    `coe_is_estimate` is False when the glaze COE is a measured value, so the
+    caveat does not incorrectly call a dilatometer reading an estimate.
+    """
     result = CompatibilityResult(glaze_coe=glaze_coe, body_coe=body_coe)
 
     if body_coe is None:
@@ -88,12 +98,20 @@ def check_glaze_body_compatibility(glaze_coe: float, body_coe: Optional[float]) 
             "concern on functional ware, not just cosmetic."
         )
 
-    result.warnings.append(
-        "This compares two single COE numbers (this recipe's own COE is "
-        "itself an estimate -- see its own caveats) -- real compatibility "
-        "also depends on glaze thickness, body strength, and how "
-        "accurately either number is actually known. Always confirm with "
-        "a real fired test, not this comparison alone."
-    )
+    if coe_is_estimate:
+        result.warnings.append(
+            "This compares two single COE numbers (this recipe's own COE is "
+            "itself an estimate -- see its own caveats) -- real compatibility "
+            "also depends on glaze thickness, body strength, and how "
+            "accurately either number is actually known. Always confirm with "
+            "a real fired test, not this comparison alone."
+        )
+    else:
+        result.warnings.append(
+            "This compares the measured glaze COE with the body's COE -- real "
+            "compatibility also depends on glaze thickness, body strength, and "
+            "how accurately the body's number is known. Always confirm with "
+            "a real fired test, not this comparison alone."
+        )
 
     return result

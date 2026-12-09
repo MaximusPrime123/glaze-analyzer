@@ -44,6 +44,7 @@ from core.models import (
     list_materials,
 )
 from core.revisions import frozen_materials, has_frozen_chemistry
+from core.test_records import latest_measured_coe
 
 # Defect names are free text (the dialog offers Crazing among checkboxes and
 # an "Other" field for everything else, including Shivering), so matching is
@@ -58,6 +59,10 @@ UNKNOWN = "unknown"
 SOURCE_FROZEN = "frozen"
 SOURCE_CURRENT = "current"
 SOURCE_NONE = "none"
+
+BASIS_ESTIMATED = "estimated"
+BASIS_MEASURED = "measured"
+BASIS_NONE = "none"
 
 HISTORY_CAVEAT = (
     "This is your own firing history, not a statistical prediction: samples "
@@ -87,6 +92,12 @@ class PredictedRisk:
     direction: Optional[str] = None  # crazing / shivering / None
     source: str = SOURCE_NONE
     body_name: Optional[str] = None
+    estimated_coe: Optional[float] = None
+    measured_coe: Optional[float] = None
+    measured_date: str = ""
+    measured_unit: str = ""
+    measured_method: str = ""
+    coe_basis: str = BASIS_NONE
     warnings: list[str] = field(default_factory=list)
 
 
@@ -143,7 +154,14 @@ def _coe_from_snapshot(snapshot: dict, target_cone: Optional[str]) -> tuple[Opti
     return None, SOURCE_NONE
 
 
-def _coe_from_current_library(conn: sqlite3.Connection, recipe_id: int) -> Optional[float]:
+def estimated_coe_for_recipe(conn: sqlite3.Connection, recipe_id: int) -> Optional[float]:
+    """The current-library COE estimate for a recipe, or None.
+
+    Used as the fallback when no fired revision carries frozen chemistry, and
+    as the value a physical test's measured COE is shown beside. It is
+    deliberately the current estimate: the physical-tests dialog is about the
+    recipe as it stands now.
+    """
     recipe = get_recipe(conn, recipe_id)
     if recipe is None:
         return None
@@ -189,7 +207,7 @@ def predicted_risk(conn: sqlite3.Connection, firing_test: FiringTest) -> Predict
             if coe is not None:
                 source = SOURCE_CURRENT
     if coe is None:
-        coe = _coe_from_current_library(conn, firing_test.recipe_id)
+        coe = estimated_coe_for_recipe(conn, firing_test.recipe_id)
         if coe is not None:
             source = SOURCE_CURRENT
             if not any("today's material analyses" in warning for warning in risk.warnings):
@@ -197,17 +215,50 @@ def predicted_risk(conn: sqlite3.Connection, firing_test: FiringTest) -> Predict
                     "No recorded revision for this firing -- the prediction "
                     "below is computed from today's material analyses."
                 )
-    if coe is None:
+    risk.estimated_coe = coe
+    measured = latest_measured_coe(conn, firing_test.recipe_id, firing_test.id)
+    used_coe = coe
+    if measured is not None:
+        risk.measured_coe = float(measured.value)
+        risk.measured_date = measured.date_tested
+        risk.measured_unit = measured.unit
+        risk.measured_method = measured.method
+        used_coe = risk.measured_coe
+        risk.coe_basis = BASIS_MEASURED
+        measured_text = f"{risk.measured_coe:g}"
+        if risk.measured_unit:
+            measured_text += f" {risk.measured_unit}"
+        if risk.measured_date:
+            measured_text += f" from {risk.measured_date}"
+        if coe is None:
+            message = (
+                f"This fit check uses the measured COE {measured_text} because "
+                "the app has no chemistry estimate for this formulation."
+            )
+        else:
+            message = (
+                f"This fit check uses the measured COE {measured_text} instead "
+                f"of the {coe:g} estimate."
+            )
+        if measured.firing_test_id is None:
+            message += " The measurement is not linked to a firing."
+        elif measured.firing_test_id != firing_test.id:
+            message += " The measurement was recorded on a different firing."
+        risk.warnings.append(message)
+    elif coe is not None:
+        risk.coe_basis = BASIS_ESTIMATED
+    else:
         risk.warnings.append(
             "No usable COE estimate for this formulation, so crazing/shivering "
             "risk cannot be predicted."
         )
+    risk.coe = used_coe
 
     body: Optional[ClayBody] = None
     if firing_test.clay_body_id is not None:
         body = get_clay_body(conn, firing_test.clay_body_id)
     if body is None:
-        risk.coe = coe
+        risk.coe = used_coe
         risk.source = source
         risk.warnings.append(
             "No clay body recorded for this firing, so there is nothing to "
@@ -216,7 +267,7 @@ def predicted_risk(conn: sqlite3.Connection, firing_test: FiringTest) -> Predict
         return risk
     risk.body_name = body.name
     if body.coe is None:
-        risk.coe = coe
+        risk.coe = used_coe
         risk.body_coe = None
         risk.source = source
         risk.warnings.append(
@@ -224,14 +275,18 @@ def predicted_risk(conn: sqlite3.Connection, firing_test: FiringTest) -> Predict
             "risk cannot be predicted for this pair."
         )
         return risk
-    if coe is None:
+    if used_coe is None:
         risk.body_coe = body.coe
         risk.source = source
         return risk
 
-    result = check_glaze_body_compatibility(coe, body.coe)
+    result = check_glaze_body_compatibility(
+        used_coe,
+        body.coe,
+        coe_is_estimate=risk.coe_basis != BASIS_MEASURED,
+    )
     risk.ok = True
-    risk.coe = coe
+    risk.coe = used_coe
     risk.body_coe = body.coe
     risk.zone = result.risk_zone
     risk.direction = result.direction
@@ -303,6 +358,15 @@ def format_prediction(risk: PredictedRisk) -> str:
     if risk.zone == "low":
         return "low"
     return f"{risk.zone} · {risk.direction}" if risk.direction else risk.zone
+
+
+def format_coe_used(risk: PredictedRisk) -> str:
+    """A short label for the expansion value the fit check used."""
+    if risk.coe_basis == BASIS_MEASURED and risk.measured_coe is not None:
+        return f"measured {risk.measured_coe:g}"
+    if risk.estimated_coe is not None:
+        return f"estimated {risk.estimated_coe:g}"
+    return "—"
 
 
 def format_summary(summary: AgreementSummary) -> str:

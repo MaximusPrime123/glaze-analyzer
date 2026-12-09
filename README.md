@@ -958,7 +958,7 @@ coherent operation on a fixed-batch-weight (Grams) recipe.
 New: `tests/verify_specific_gravity.py` (20 checks, including an exact
 algebraic round-trip: the predicted water amount, mixed back in,
 reproduces the target SG to floating-point precision),
-`tests/verify_compatibility.py` (19 checks -- crazing/shivering
+`tests/verify_compatibility.py` (22 checks -- crazing/shivering
 direction and threshold correctness), `tests/verify_recipe_comparison.py`
 (16 checks), `tests/verify_blends.py` (22 checks, including a collision
 case where the same material is a base ingredient in one parent recipe
@@ -1562,12 +1562,22 @@ The library archive and its manifest now carry projects, limit sets, saved
 schedules and physical test records too, with `project_id` remapped like every
 other foreign key. Schema version is 4.
 
+A physical test record with a measured COE now takes priority over the
+estimated COE in the fit check. The Predicted vs recorded fit table gains a
+"COE used" column: it says "measured 62.5" or "estimated 60" and keeps both
+values, the date and the method in the tooltip. The fit check's warning names
+both values, and the firing-history warning uses the measured value when it
+decides whether a recorded failure was unexpected. The Physical Tests dialog
+shows the latest measured COE beside the current estimate. A
+measurement linked to the firing is preferred; an older or unlinked one is
+still used, with a note that says where it came from.
+
 New suites: `verify_limits` (54 checks), `verify_target_solver_ui` (31),
-`verify_schedule_library` (38), `verify_test_records` (47), `verify_projects`
+`verify_schedule_library` (38), `verify_test_records` (53), `verify_projects`
 (54) and `verify_recipe_card` (37). `verify_library_archive` grew by 6 checks
 for the new archive tables, `verify_archive_ui` by 1 for the new schema number,
 and `verify_main_window_wiring` by 18 for the new menu actions and the project
-filter. All 2873 automated checks pass across 73 suites.
+filter. All 2898 automated checks pass across 73 suites.
 
 ## Not built yet / known limitations
 

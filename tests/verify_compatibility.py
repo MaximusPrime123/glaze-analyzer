@@ -79,6 +79,16 @@ def run():
         any("real fired test" in w for w in r.warnings),
     )
 
+    print("== a measured glaze COE is not called an estimate ==")
+    r = check_glaze_body_compatibility(90.0, 60.0, coe_is_estimate=False)
+    check("the measured value still predicts crazing", r.risk_zone == "high" and r.direction == "crazing")
+    check("the caveat still asks for a fired test", any("real fired test" in w for w in r.warnings))
+    check(
+        "the caveat does not call a measured value an estimate",
+        not any("itself an estimate" in w for w in r.warnings),
+        str(r.warnings),
+    )
+
     print()
     print(f"{len(PASS)} passed, {len(FAIL)} failed")
     if FAIL:

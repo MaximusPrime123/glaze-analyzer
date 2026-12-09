@@ -199,6 +199,36 @@ def list_records(conn: sqlite3.Connection, recipe_id: int) -> list[TestRecord]:
     return [TestRecord.from_row(row) for row in rows]
 
 
+def latest_measured_coe(
+    conn: sqlite3.Connection,
+    recipe_id: int,
+    firing_test_id: Optional[int] = None,
+) -> Optional[TestRecord]:
+    """The newest measured COE for a recipe, preferring one linked to a firing.
+
+    A measurement from the firing being judged is the best evidence: it came
+    from that tile. If none is linked, the newest measurement for the recipe is
+    still better than no measurement, and the caller can say how old it is.
+    """
+    base = """
+        SELECT * FROM test_records
+        WHERE recipe_id = ? AND test_type = 'measured_coe'
+          AND value IS NOT NULL AND value > 0
+    """
+    if firing_test_id is not None:
+        row = conn.execute(
+            base + " AND firing_test_id = ? ORDER BY date_tested DESC, id DESC LIMIT 1",
+            (recipe_id, firing_test_id),
+        ).fetchone()
+        if row is not None:
+            return TestRecord.from_row(row)
+    row = conn.execute(
+        base + " ORDER BY date_tested DESC, id DESC LIMIT 1",
+        (recipe_id,),
+    ).fetchone()
+    return TestRecord.from_row(row) if row else None
+
+
 def update_record(conn: sqlite3.Connection, record: TestRecord) -> None:
     if record.id is None:
         raise ValueError("TestRecord.id is required for update_record")

@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.fit_record import estimated_coe_for_recipe
 from core.models import get_recipe, list_firing_tests
 from core.test_records import (
     TEST_TYPES,
@@ -319,7 +320,13 @@ class TestRecordsDialog(QDialog):
             return
 
         records = list_records(self._conn, self._recipe_id)
-        self.summary_label.setText(summarize_records(records).text())
+        summary = summarize_records(records)
+        summary_text = summary.text()
+        if summary.latest_coe is not None:
+            estimate = estimated_coe_for_recipe(self._conn, self._recipe_id)
+            if estimate is not None:
+                summary_text += f" · current estimate {estimate:g}"
+        self.summary_label.setText(summary_text)
 
         firings = {test.id: _firing_label(test) for test in list_firing_tests(self._conn, self._recipe_id)}
         for row, record in enumerate(records):

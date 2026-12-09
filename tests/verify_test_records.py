@@ -21,6 +21,7 @@ sys.path.insert(0, str(TESTS))
 
 from PySide6.QtWidgets import QApplication, QMessageBox as RealQMessageBox
 
+from core.fit_record import estimated_coe_for_recipe
 from core.models import (
     FiringTest,
     Recipe,
@@ -37,6 +38,7 @@ from core.test_records import (
     delete_record,
     format_record,
     get_record,
+    latest_measured_coe,
     list_records,
     summarize,
     test_type_description,
@@ -232,6 +234,112 @@ def main() -> int:
         summary.text(),
     )
     check("the summary reads in plain language", "1 fail" in summary.text(), summary.text())
+
+    # =====================================================================
+    print("== measured COE lookup ==")
+    # =====================================================================
+    lookup_recipe = make_recipe(conn, "Measured COE Lookup")
+    lookup_firing = add_firing_test(
+        conn,
+        FiringTest(id=None, recipe_id=lookup_recipe, date_fired="2026-04-01"),
+    )
+    add_record(
+        conn,
+        record(
+            lookup_recipe,
+            test_type="measured_coe",
+            result="measured",
+            date_tested="2026-01-01",
+            value=50.0,
+            unit="×10⁻⁷/°C",
+            firing_test_id=lookup_firing,
+        ),
+    )
+    linked_measure = add_record(
+        conn,
+        record(
+            lookup_recipe,
+            test_type="measured_coe",
+            result="measured",
+            date_tested="2026-02-01",
+            value=55.0,
+            unit="×10⁻⁷/°C",
+            firing_test_id=lookup_firing,
+        ),
+    )
+    newer_measure = add_record(
+        conn,
+        record(
+            lookup_recipe,
+            test_type="measured_coe",
+            result="measured",
+            date_tested="2026-03-01",
+            value=60.0,
+            unit="×10⁻⁷/°C",
+        ),
+    )
+    add_record(
+        conn,
+        record(lookup_recipe, date_tested="2026-04-01"),
+    )
+    linked = latest_measured_coe(conn, lookup_recipe, lookup_firing)
+    check(
+        "a measurement linked to the firing wins",
+        linked is not None and linked.id == linked_measure,
+        f"{linked.id if linked else None} vs {linked_measure}",
+    )
+    fallback = latest_measured_coe(conn, lookup_recipe)
+    check(
+        "the newest measurement is the fallback",
+        fallback is not None and fallback.id == newer_measure,
+        f"{fallback.id if fallback else None} vs {newer_measure}",
+    )
+    check(
+        "a non-measured test is not used as a COE",
+        fallback is not None and fallback.test_type == "measured_coe",
+        fallback.test_type if fallback else "None",
+    )
+    check(
+        "a recipe with no measured COE returns none",
+        latest_measured_coe(conn, other_recipe_id) is None,
+        str(latest_measured_coe(conn, other_recipe_id)),
+    )
+
+    # =====================================================================
+    print("== the dialog shows measured beside the estimate ==")
+    # =====================================================================
+    compare_materials = [
+        material
+        for material in list_materials(conn)
+        if material.oxide_analysis and material.loi is not None
+    ][:2]
+    compare_recipe = save_recipe(
+        conn,
+        Recipe(id=None, name="Measured Compare Glaze", target_cone="6"),
+        [(material.id, 50.0, "percent", False) for material in compare_materials],
+    )
+    estimate = estimated_coe_for_recipe(conn, compare_recipe)
+    check("the current estimate is available", estimate is not None, str(estimate))
+    add_record(
+        conn,
+        record(
+            compare_recipe,
+            test_type="measured_coe",
+            result="measured",
+            date_tested="2026-05-01",
+            value=(estimate or 60.0) + 5.0,
+            unit="×10⁻⁷/°C",
+            method="dilatometer",
+        ),
+    )
+    compare_dialog = TestRecordsDialog(conn, compare_recipe)
+    check(
+        "the dialog shows the measured COE beside the estimate",
+        "current estimate" in compare_dialog.summary_label.text()
+        and f"{estimate:g}" in compare_dialog.summary_label.text(),
+        compare_dialog.summary_label.text(),
+    )
+    compare_dialog.close()
 
     # =====================================================================
     print("== links and cascade ==")
