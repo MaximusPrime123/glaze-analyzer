@@ -31,6 +31,7 @@ from core.chemistry.substitution import (  # noqa: E402
 from core.models import Material, list_materials  # noqa: E402
 from ui.recipe_editor_logic import RowState  # noqa: E402
 from ui.substitute_material_dialog import SubstituteMaterialDialog  # noqa: E402
+from ui_dialog_support import table_state  # noqa: E402
 
 passed = 0
 failures: list[str] = []
@@ -167,6 +168,21 @@ def main() -> int:
     dialog = SubstituteMaterialDialog(conn, by_id, rows, replace_material_id=custer.id)
     check("the dialog finds proposals on open", len(dialog.proposals) > 0)
     check("the table has a row per proposal", dialog.table.rowCount() == len(dialog.proposals))
+
+    dialog.resize(980, 520)
+    dialog.show()
+    app.processEvents()
+    substitute_layout = table_state(dialog.table)
+    dialog.hide()
+    check(
+        "the proposal table keeps one-line rows with every cell readable",
+        dialog.table.rowCount() > 0
+        and len(substitute_layout["row_heights"]) == 1
+        and not dialog.table.wordWrap()
+        and substitute_layout["cells"] == dialog.table.rowCount() * 9
+        and substitute_layout["tooltips"],
+        str(substitute_layout),
+    )
     check("the first proposal is selected", dialog.selected_proposal() is not None)
     check("the detail names the candidate", dialog.proposals[0].candidate.name in dialog.detail.text())
     check("the total line says it does not renormalize", "renormalizing" in dialog.totals_label.text())

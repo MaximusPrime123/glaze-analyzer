@@ -24,6 +24,7 @@ from core.undo_journal import list_undo_points, record_undo_point
 from ui import bulk_operation
 from ui.bulk_operation import BulkOperationError, run_bulk_operation
 from ui.undo_journal_dialog import UndoJournalDialog
+from ui_dialog_support import table_state
 
 app = QApplication.instance() or QApplication([])
 
@@ -63,6 +64,16 @@ try:
     dialog = UndoJournalDialog(conn)
     dialog.show()
     check("both points are listed", dialog.table.rowCount() == 2, str(dialog.table.rowCount()))
+    app.processEvents()
+    undo_layout = table_state(dialog.table)
+    check(
+        "the journal table keeps one-line rows with every cell readable",
+        len(undo_layout["row_heights"]) == 1
+        and not dialog.table.wordWrap()
+        and undo_layout["cells"] == dialog.table.rowCount() * 3
+        and undo_layout["tooltips"],
+        str(undo_layout),
+    )
     check("the newest point comes first", dialog.table.item(0, 1).text() == "Second bulk change", dialog.table.item(0, 1).text())
     check("the older point follows", dialog.table.item(1, 1).text() == "First bulk change", dialog.table.item(1, 1).text())
     check("each point reports how many rows it holds", int(dialog.table.item(0, 2).text().replace(",", "")) > 0, dialog.table.item(0, 2).text())

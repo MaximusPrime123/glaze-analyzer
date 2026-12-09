@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -28,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.undo_journal import UndoPoint, list_undo_points, restore_point
+from ui.table_cells import compact_table, tooltip_cells
 
 
 class UndoJournalDialog(QDialog):
@@ -75,15 +75,9 @@ class UndoJournalDialog(QDialog):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.ResizeMode.ResizeToContents
-        )
-        self.table.horizontalHeader().setSectionResizeMode(
-            1, QHeaderView.ResizeMode.Stretch
-        )
-        self.table.horizontalHeader().setSectionResizeMode(
-            2, QHeaderView.ResizeMode.ResizeToContents
-        )
+        # An operation label can be long, so it takes the width and elides;
+        # the timestamp and the row count fit their text.
+        compact_table(self.table, fit_columns=(0, 2), stretch_columns=(1,))
         self.table.itemSelectionChanged.connect(self._update_buttons)
         layout.addWidget(self.table, 1)
 
@@ -114,6 +108,8 @@ class UndoJournalDialog(QDialog):
             rows_item = QTableWidgetItem(f"{point.row_count:,}")
             rows_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.table.setItem(row, 2, rows_item)
+        self.table.resizeRowsToContents()
+        tooltip_cells(self.table)
         self.table.setVisible(bool(self._points))
         self.empty_label.setVisible(not self._points)
         self._update_buttons()

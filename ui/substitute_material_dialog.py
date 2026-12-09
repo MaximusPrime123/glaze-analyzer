@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 from core.chemistry.substitution import propose_material_substitutions, recipe_materials
 from core.models import Material
 from ui.recipe_editor_logic import RowState
+from ui.table_cells import compact_table, tooltip_cells
 
 PLACEHOLDER = "\u2014"
 
@@ -112,7 +113,13 @@ class SubstituteMaterialDialog(QDialog):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setAlternatingRowColors(True)
         self.table.verticalHeader().setVisible(False)
-        self.table.horizontalHeader().setStretchLastSection(True)
+        # The candidate name and the notes take the width and elide; the
+        # numeric columns fit their text so a number never hides.
+        compact_table(
+            self.table,
+            fit_columns=(1, 2, 3, 4, 5, 6, 7),
+            stretch_columns=(0, 8),
+        )
         self.table.itemSelectionChanged.connect(self._update_detail)
         self.table.itemDoubleClicked.connect(lambda _item: self.apply_selected())
         layout.addWidget(self.table, 1)
@@ -221,8 +228,8 @@ class SubstituteMaterialDialog(QDialog):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 self.table.setItem(row_index, column, item)
         self.table.blockSignals(False)
-        self.table.resizeColumnsToContents()
-        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.resizeRowsToContents()
+        tooltip_cells(self.table)
         self.table.selectRow(0)
         self._update_detail()
 
