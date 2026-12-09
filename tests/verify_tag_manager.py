@@ -41,6 +41,7 @@ from core.models import (
 )
 from core.undo_journal import list_undo_points, restore_point, undo_last
 from ui.tag_manager_dialog import COL_COUNT, COL_TAG, EMPTY_TAGS_TEXT, TagManagerDialog
+from ui_dialog_support import table_state
 
 PASS: list[str] = []
 FAIL: list[str] = []
@@ -140,6 +141,20 @@ def run() -> None:
     check("every saved recipe is listed", dialog.recipe_list.count() == 3, str(dialog.recipe_list.count()))
     check("the count line summarises tags and recipes", "tag(s)" in dialog.count_label.text() and "recipe(s)" in dialog.count_label.text())
     check("nothing is checked to begin with", dialog.selected_recipe_ids() == [])
+
+    dialog.resize(820, 520)
+    dialog.show()
+    app.processEvents()
+    tag_layout = table_state(dialog.tag_table)
+    dialog.hide()
+    check(
+        "the tag table keeps one-line rows with every cell readable",
+        len(tag_layout["row_heights"]) == 1
+        and not dialog.tag_table.wordWrap()
+        and tag_layout["cells"] == dialog.tag_table.rowCount() * 2
+        and tag_layout["tooltips"],
+        str(tag_layout),
+    )
 
     dialog.filter_edit.setText("clea")
     check("the recipe filter narrows the list", dialog.recipe_list.count() == 1, str(dialog.recipe_list.count()))

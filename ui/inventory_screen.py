@@ -29,7 +29,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QTableWidget,
     QTableWidgetItem,
-    QHeaderView,
     QDoubleSpinBox,
     QComboBox,
     QCheckBox,
@@ -50,6 +49,7 @@ from ui.inventory_logic import COMMON_UNITS
 from ui.material_search_field import MaterialSearchField
 from ui.add_material_dialog import AddMaterialDialog
 from ui.receive_stock_dialog import ReceiveStockDialog
+from ui.table_cells import compact_table, tooltip_cells
 
 
 class InventoryScreen(QDialog):
@@ -78,12 +78,19 @@ class InventoryScreen(QDialog):
         self.table.setHorizontalHeaderLabels(
             ["Material", "Quantity", "Unit", "Track reorder?", "Reorder threshold", ""]
         )
-        self.table.horizontalHeader().setSectionResizeMode(self.COL_MATERIAL, QHeaderView.ResizeMode.Stretch)
-        self.table.setColumnWidth(self.COL_QUANTITY, 90)
-        self.table.setColumnWidth(self.COL_UNIT, 70)
-        self.table.setColumnWidth(self.COL_THRESHOLD_ENABLED, 100)
-        self.table.setColumnWidth(self.COL_THRESHOLD, 110)
-        self.table.setColumnWidth(self.COL_REMOVE, 32)
+        # The material name takes the width and elides; every other column
+        # holds a widget and takes only the width that widget needs.
+        compact_table(
+            self.table,
+            fit_columns=(
+                self.COL_QUANTITY,
+                self.COL_UNIT,
+                self.COL_THRESHOLD_ENABLED,
+                self.COL_THRESHOLD,
+                self.COL_REMOVE,
+            ),
+            stretch_columns=(self.COL_MATERIAL,),
+        )
         self.table.verticalHeader().setVisible(False)
 
         # -- add-new-material row --------------------------------------------
@@ -140,6 +147,9 @@ class InventoryScreen(QDialog):
         self.table.setRowCount(0)
         for item in list_inventory(self._conn):
             self._add_row(item)
+        # Rows stay at their default height: the spin boxes and buttons set
+        # it, and shrinking to the text would clip them.
+        tooltip_cells(self.table)
         self._loading = False
 
     def _on_cache_changed(self) -> None:

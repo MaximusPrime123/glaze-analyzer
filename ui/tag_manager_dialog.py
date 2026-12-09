@@ -25,7 +25,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QGroupBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -49,6 +48,7 @@ from core.models import (
     tag_counts,
 )
 from ui.bulk_operation import discard_undo_point, run_bulk_operation
+from ui.table_cells import compact_table, tooltip_cells
 
 COL_TAG = 0
 COL_COUNT = 1
@@ -78,10 +78,9 @@ class TagManagerDialog(QDialog):
     def _build_ui(self) -> None:
         self.tag_table = QTableWidget(0, 2, self)
         self.tag_table.setHorizontalHeaderLabels(["Tag", "Recipes"])
-        self.tag_table.horizontalHeader().setSectionResizeMode(
-            COL_TAG, QHeaderView.ResizeMode.Stretch
-        )
-        self.tag_table.setColumnWidth(COL_COUNT, 80)
+        # A tag never contains a line break, but a long one can outgrow the
+        # column; it elides and its tooltip keeps the full name.
+        compact_table(self.tag_table, fit_columns=(COL_COUNT,), stretch_columns=(COL_TAG,))
         self.tag_table.verticalHeader().setVisible(False)
         self.tag_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.tag_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
@@ -184,6 +183,8 @@ class TagManagerDialog(QDialog):
             self.tag_table.setItem(row, COL_COUNT, count_item)
             if tag == select_tag:
                 self.tag_table.selectRow(row)
+        self.tag_table.resizeRowsToContents()
+        tooltip_cells(self.tag_table)
         self.tag_table.blockSignals(False)
         self.empty_tags_label.setVisible(not counts)
         self.tag_table.setVisible(bool(counts))

@@ -29,6 +29,7 @@ from core.models import get_inventory_item, list_inventory, list_materials, upse
 from ui.inventory_history_dialog import InventoryHistoryDialog
 from ui.inventory_logic import history_rows
 from ui.inventory_panel import InventoryPanel
+from ui.inventory_screen import InventoryScreen
 from ui.materials_cache import MaterialsCache
 from ui.purchase_dialog import PurchaseStockDialog
 from ui.recipe_editor_logic import PERCENT, RowState
@@ -272,6 +273,22 @@ try:
         "the stock audit survives an empty recipe",
         not panel.reconcile_label.isHidden(),
         panel.reconcile_label.text(),
+    )
+
+    print("== the inventory screen keeps one line per material ==")
+    screen = InventoryScreen(conn, cache)
+    screen.resize(760, 500)
+    screen.show()
+    app.processEvents()
+    screen_layout = table_state(screen.table)
+    screen.close()
+    check(
+        "the inventory table keeps one-line rows with every material readable",
+        screen.table.rowCount() > 0
+        and len(screen_layout["row_heights"]) == 1
+        and not screen.table.wordWrap()
+        and screen_layout["tooltips"],
+        str(screen_layout),
     )
 finally:
     conn.close()
