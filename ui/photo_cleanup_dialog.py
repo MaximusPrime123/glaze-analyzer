@@ -21,7 +21,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -33,6 +32,7 @@ from PySide6.QtWidgets import (
 
 from core.photo_store import duplicates, orphan_photo_paths, remove_orphans, total_size
 from core.recipe_files import data_dir
+from ui.table_cells import compact_table, tooltip_cells
 
 
 def _human_bytes(size: int) -> str:
@@ -72,8 +72,9 @@ class PhotoCleanupDialog(QDialog):
 
         self.orphan_table = QTableWidget(0, 2, self)
         self.orphan_table.setHorizontalHeaderLabels(["Unreferenced file", "Size"])
-        self.orphan_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.orphan_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        # A relative path is often long, so the path column takes the width
+        # and elides; the size column fits its text.
+        compact_table(self.orphan_table, fit_columns=(1,), stretch_columns=(0,))
         self.orphan_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.orphan_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.orphan_table.setAccessibleName("Unreferenced photo files")
@@ -151,6 +152,9 @@ class PhotoCleanupDialog(QDialog):
             size_item = QTableWidgetItem(_human_bytes(size))
             size_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.orphan_table.setItem(row, 1, size_item)
+
+        self.orphan_table.resizeRowsToContents()
+        tooltip_cells(self.orphan_table)
 
         self.summary_label.setText(
             f"{store_bytes and (_human_bytes(store_bytes)) or '0 B'} of photos on disk. "

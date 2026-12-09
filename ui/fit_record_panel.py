@@ -20,13 +20,14 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QHeaderView,
     QLabel,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
+
+from ui.table_cells import compact_table, tooltip_cells
 
 from core.fit_record import (
     AGREES,
@@ -92,12 +93,13 @@ class FitRecordPanel(QWidget):
             "One row per firing: the predicted COE risk, the defects recorded "
             "on the tile, and whether they agree."
         )
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        # One line per firing: the short columns fit their text and the defect
+        # list takes the rest of the width and elides.
+        compact_table(
+            self.table,
+            fit_columns=(0, 1, 2, 4),
+            stretch_columns=(3,),
+        )
         layout.addWidget(self.table, 1)
 
         self.warnings_label = QLabel("", self)
@@ -171,6 +173,10 @@ class FitRecordPanel(QWidget):
                 (date_item, body_item, predicted_item, recorded_item, status_item)
             ):
                 self.table.setItem(index, column, item)
+
+        self.table.resizeRowsToContents()
+        # The predicted and recorded cells keep their longer tooltips.
+        tooltip_cells(self.table)
 
         if history:
             self.summary_label.setText(format_summary(summary))

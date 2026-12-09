@@ -19,12 +19,14 @@ from unittest.mock import patch
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PySide6.QtWidgets import QApplication, QDialog
 
 from core.database import get_connection
 from core.models import Material, Recipe, RecipeItem, add_material, add_recipe
 from core.recipe_filter import RecipeFilter, filter_recipes
+from ui_dialog_support import table_state
 
 failures: list[str] = []
 passed: list[str] = []
@@ -331,6 +333,20 @@ def test_dialog(conn, ids) -> None:
 
     dialog.reset_conditions()
     check("reset brings the whole library back", dialog.table.rowCount() == 6, str(dialog.table.rowCount()))
+
+    app = QApplication.instance()
+    dialog.show()
+    app.processEvents()
+    filter_layout = table_state(dialog.table)
+    dialog.hide()
+    check(
+        "the results table keeps one-line rows with every cell readable",
+        len(filter_layout["row_heights"]) == 1
+        and not dialog.table.wordWrap()
+        and filter_layout["cells"] == dialog.table.rowCount() * 5
+        and filter_layout["tooltips"],
+        str(filter_layout),
+    )
 
     dialog.require_material(ids["barytes"])
     check(

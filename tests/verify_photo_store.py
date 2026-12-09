@@ -156,10 +156,27 @@ try:
     from ui.photo_cleanup_dialog import PhotoCleanupDialog
 
     app = QApplication.instance() or QApplication([])
+    from ui_dialog_support import table_state
+
     (folder / "dialog-orphan.jpg").write_bytes(b"dialog")
     dialog = PhotoCleanupDialog(conn, data_dir_override=data, confirm=lambda count, size: False)
     check("the dialog counts the orphan", dialog.orphan_count == 1, str(dialog.orphan_count))
     check("the dialog lists it", dialog.orphan_table.rowCount() == 1, str(dialog.orphan_table.rowCount()))
+
+    dialog.resize(720, 460)
+    dialog.show()
+    app.processEvents()
+    orphan_layout = table_state(dialog.orphan_table)
+    dialog.hide()
+    check(
+        "the orphan table keeps one-line rows with every cell readable",
+        len(orphan_layout["row_heights"]) == 1
+        and not dialog.orphan_table.wordWrap()
+        and orphan_layout["cells"] == 2
+        and orphan_layout["tooltips"],
+        str(orphan_layout),
+    )
+
     dialog._on_delete()
     check("refusing the confirmation deletes nothing", (folder / "dialog-orphan.jpg").is_file())
 

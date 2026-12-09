@@ -49,6 +49,7 @@ from core.models import (
     save_recipe,
 )
 from ui.fit_record_panel import FitRecordPanel
+from ui_dialog_support import table_state
 
 failures: list[str] = []
 passed: list[str] = []
@@ -249,6 +250,20 @@ try:
         "the newest row is the newest firing",
         panel.table.item(0, 0).text() == "2026-01-07",
         panel.table.item(0, 0).text() if panel.table.item(0, 0) else "missing",
+    )
+
+    panel.resize(900, 520)
+    panel.show()
+    app.processEvents()
+    fit_layout = table_state(panel.table)
+    panel.hide()
+    check(
+        "the fit table keeps one-line rows with every cell readable",
+        len(fit_layout["row_heights"]) == 1
+        and not panel.table.wordWrap()
+        and fit_layout["cells"] == panel.table.rowCount() * 5
+        and fit_layout["tooltips_present"],
+        str(fit_layout),
     )
     panel.set_context(None, None)
     check("clearing the context empties the panel", panel.row_count() == 0, str(panel.row_count()))

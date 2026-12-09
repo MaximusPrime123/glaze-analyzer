@@ -26,7 +26,6 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QListWidget,
     QListWidgetItem,
@@ -40,6 +39,7 @@ from PySide6.QtWidgets import (
 from core.chemistry.cone_temps import CONE_ORDER
 from core.models import list_materials
 from core.recipe_filter import FilterReport, RecipeFilter, filter_recipes
+from ui.table_cells import compact_table, tooltip_cells
 
 ANY_CONE = "Any"
 ANY_COE = 0.0  # the spins' special-value text; a real COE is never 0
@@ -200,9 +200,9 @@ class ChemistryFilterDialog(QDialog):
         self.table.setAccessibleDescription(
             "Recipe, target cone, estimated COE, Si:Al ratio and durability zone."
         )
-        self.table.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.ResizeMode.Stretch
-        )
+        # The recipe name takes the width and elides; the four short columns
+        # fit their text.
+        compact_table(self.table, fit_columns=(1, 2, 3, 4), stretch_columns=(0,))
         self.table.doubleClicked.connect(lambda _index: self.open_current())
 
         self.open_button = QPushButton("&Open recipe", self)
@@ -355,6 +355,8 @@ class ChemistryFilterDialog(QDialog):
                 if column == 0:
                     item.setData(Qt.ItemDataRole.UserRole, result.recipe_id)
                 self.table.setItem(row, column, item)
+        self.table.resizeRowsToContents()
+        tooltip_cells(self.table)
         self.table.blockSignals(False)
         self.table.clearSelection()
         if report.matches:
