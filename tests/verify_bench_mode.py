@@ -17,6 +17,7 @@ from pathlib import Path
 
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
@@ -32,6 +33,7 @@ from ui.bench_mode_dialog import (
     format_grams_value,
 )
 from ui.recipe_editor_logic import GRAMS, PERCENT, RowState
+from ui_dialog_support import table_state
 
 PASS: list[str] = []
 FAIL: list[str] = []
@@ -139,6 +141,18 @@ def run() -> bool:
     dialog.reset()
     dialog.show()
     app.processEvents()
+    bench_layout = table_state(dialog.table)
+    check(
+        "the bench table keeps one line per material with its text in tooltips",
+        not dialog.table.wordWrap()
+        and dialog.table.textElideMode() == Qt.TextElideMode.ElideRight
+        and dialog.table.rowHeight(0) == 58
+        and dialog.table.item(0, COL_MATERIAL).toolTip()
+        == dialog.table.item(0, COL_MATERIAL).text()
+        and dialog.table.item(0, COL_WEIGHT).toolTip()
+        == dialog.table.item(0, COL_WEIGHT).text(),
+        str(bench_layout),
+    )
     dialog.table.setCurrentCell(0, COL_MATERIAL)
     QTest.keyClick(dialog.table, Qt.Key.Key_Space)
     check("Space ticks the highlighted row", dialog.is_weighed(0))

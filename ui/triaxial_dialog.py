@@ -176,7 +176,10 @@ class TriaxialDialog(QDialog):
 
         self.materials_table = QTableWidget(0, 2, self)
         self.materials_table.setHorizontalHeaderLabels(["Material", "Total needed (g)"])
-        self.materials_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        # The material name takes the width and elides; the total fits.
+        compact_table(
+            self.materials_table, fit_columns=(1,), stretch_columns=(0,)
+        )
         self.materials_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.materials_table.verticalHeader().setVisible(False)
 
@@ -353,6 +356,7 @@ class TriaxialDialog(QDialog):
                 self.materials_table.setItem(row, 0, QTableWidgetItem(name))
                 self.materials_table.setItem(row, 1, QTableWidgetItem(f"{amt.grams:.1f}"))
             self.materials_table.resizeRowsToContents()
+            tooltip_cells(self.materials_table)
 
     # -- save -----------------------------------------------------------------
 

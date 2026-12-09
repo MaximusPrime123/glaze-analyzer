@@ -52,6 +52,7 @@ from core.material_import import (
 )
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
+from ui.table_cells import compact_table, tooltip_cells
 
 MODE_ADD = "add"
 MODE_UPDATE = "update"
@@ -92,6 +93,9 @@ class MaterialImportDialog(QDialog):
         self.preview_table = QTableWidget(0, 0, self)
         self.preview_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.preview_table.setMaximumHeight(150)
+        # The values come from the file and can be any length; keep each row
+        # on one line so six rows stay visible in the short preview.
+        compact_table(self.preview_table)
 
         self.mapping_container = QWidget(self)
         self.mapping_layout = QGridLayout(self.mapping_container)
@@ -169,6 +173,8 @@ class MaterialImportDialog(QDialog):
             for column_index, value in enumerate(row):
                 self.preview_table.setItem(row_index, column_index, QTableWidgetItem(value))
         self.preview_table.resizeColumnsToContents()
+        self.preview_table.resizeRowsToContents()
+        tooltip_cells(self.preview_table)
 
     def _choices(self) -> list[tuple[str, str]]:
         choices = [(IGNORE, "(ignore this column)")]

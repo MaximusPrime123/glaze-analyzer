@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from ui.recipe_editor_logic import GRAMS, RowState, row_weight_grams
+from ui.table_cells import compact_table, tooltip_cells
 
 COL_TICK = 0
 COL_MATERIAL = 1
@@ -165,8 +166,10 @@ class BenchModeDialog(QDialog):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.table.horizontalHeader().setSectionResizeMode(COL_TICK, QHeaderView.ResizeMode.Fixed)
-        self.table.horizontalHeader().setSectionResizeMode(COL_MATERIAL, QHeaderView.ResizeMode.Stretch)
         self.table.horizontalHeader().setSectionResizeMode(COL_WEIGHT, QHeaderView.ResizeMode.Fixed)
+        # The name takes the width; a long name elides rather than wrapping
+        # into a second line, which would push the next material down.
+        compact_table(self.table, stretch_columns=(COL_MATERIAL,))
         self.table.setColumnWidth(COL_TICK, 64)
         self.table.setColumnWidth(COL_WEIGHT, 190)
         self.table.toggleCurrent.connect(self._on_toggle_table_row)
@@ -206,6 +209,7 @@ class BenchModeDialog(QDialog):
         layout.addLayout(button_row)
 
         self._populate(base_rows, addition_rows)
+        tooltip_cells(self.table)
         self._refresh_progress()
         if self.table.rowCount():
             self.table.setCurrentCell(self._first_selectable_row(), COL_MATERIAL)

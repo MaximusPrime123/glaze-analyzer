@@ -327,6 +327,22 @@ def main() -> int:
             dialog.summary_label.text(),
         )
 
+        def materials_fit(dialog):
+            select_triple(dialog, recipe_1, recipe_2, recipe_3)
+            QApplication.processEvents()
+            dialog.materials_fit = table_state(dialog.materials_table)
+
+        dialog = run(materials_fit)
+        check(
+            "the materials breakdown keeps one-line rows with every cell readable",
+            dialog.materials_fit["points"] > 0
+            and len(dialog.materials_fit["row_heights"]) == 1
+            and not dialog.materials_table.wordWrap()
+            and dialog.materials_fit["cells"] == dialog.materials_fit["points"] * 2
+            and dialog.materials_fit["tooltips"],
+            str(dialog.materials_fit),
+        )
+
         def default_grid_fits(dialog):
             select_triple(dialog, recipe_1, recipe_2, recipe_3)
             QApplication.processEvents()
