@@ -44,7 +44,11 @@ from core.models import (
     list_materials,
 )
 from core.revisions import frozen_materials, has_frozen_chemistry
-from core.test_records import latest_measured_coe
+from core.test_records import (
+    COE_UNIT,
+    latest_measured_coe,
+    latest_measured_coe_unit_problem,
+)
 
 # Defect names are free text (the dialog offers Crazing among checkboxes and
 # an "Other" field for everything else, including Shivering), so matching is
@@ -253,6 +257,21 @@ def predicted_risk(conn: sqlite3.Connection, firing_test: FiringTest) -> Predict
             "risk cannot be predicted."
         )
     risk.coe = used_coe
+
+    unit_problem = latest_measured_coe_unit_problem(
+        conn, firing_test.recipe_id, firing_test.id
+    )
+    if unit_problem is not None:
+        shown = (
+            f"'{unit_problem.unit}'"
+            if str(unit_problem.unit or "").strip()
+            else "a blank unit"
+        )
+        when = f" on {unit_problem.date_tested}" if unit_problem.date_tested else ""
+        risk.warnings.append(
+            f"A measured COE recorded{when} uses {shown}, not {COE_UNIT}, so it "
+            "was not used in this fit check."
+        )
 
     body: Optional[ClayBody] = None
     if firing_test.clay_body_id is not None:

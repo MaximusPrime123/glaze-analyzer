@@ -17,7 +17,32 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from typing import Optional
+from typing import Iterator, Optional
+
+# The one unit the fit check understands. A reading in another unit cannot be
+# compared with the engine's COE without a conversion, so it is never used.
+COE_UNIT = "×10⁻⁷/°C"
+_COE_UNIT_NORMALIZED = "10-7/c"
+
+
+def _normalize_coe_unit(unit: str) -> str:
+    """Normalize common spellings of the app's COE unit for comparison."""
+    text = str(unit or "").strip().casefold()
+    text = (
+        text.replace("×", "x")
+        .replace("−", "-")
+        .replace("⁻⁷", "-7")
+        .replace("^", "")
+        .replace(" ", "")
+    )
+    text = text.replace("degc", "c").replace("°c", "c")
+    return text.removeprefix("x")
+
+
+def coe_unit_matches(unit: str) -> bool:
+    """True when `unit` means the same scale as `COE_UNIT`."""
+    return _normalize_coe_unit(unit) == _COE_UNIT_NORMALIZED
+
 
 # Fixed test types, with a plain label and a one-line explanation. Keeping
 # these in one place means the dialog, the summary and any future export all
@@ -51,7 +76,7 @@ TEST_TYPES: tuple[dict[str, str], ...] = (
     {
         "key": "measured_coe",
         "label": "Measured COE",
-        "description": "A dilatometer reading, in the same units as the app's COE estimate (x10^-7/degC).",
+        "description": f"A dilatometer reading in {COE_UNIT}, the app's COE unit.",
     },
     {
         "key": "other",
@@ -138,6 +163,18 @@ def validate_record(conn: sqlite3.Connection, record: TestRecord) -> list[str]:
             problems.append("A measured COE needs a number.")
         elif record.value <= 0:
             problems.append("A measured COE must be greater than 0.")
+        if not coe_unit_matches(record.unit):
+            if str(record.unit or "").strip():
+                problem = (
+                    f"Measured COE must use {COE_UNIT}; the unit '{record.unit}' "
+                    "does not match, so this reading cannot be used in fit checks."
+                )
+            else:
+                problem = (
+                    f"Measured COE must use {COE_UNIT}; the unit is blank, so "
+                    "this reading cannot be used in fit checks."
+                )
+            problems.append(problem)
     elif record.value is not None and record.value < 0:
         problems.append("A measured value cannot be negative.")
     if record.firing_test_id is not None:
@@ -199,34 +236,60 @@ def list_records(conn: sqlite3.Connection, recipe_id: int) -> list[TestRecord]:
     return [TestRecord.from_row(row) for row in rows]
 
 
-def latest_measured_coe(
+def _measured_coe_candidates(
     conn: sqlite3.Connection,
     recipe_id: int,
     firing_test_id: Optional[int] = None,
-) -> Optional[TestRecord]:
-    """The newest measured COE for a recipe, preferring one linked to a firing.
-
-    A measurement from the firing being judged is the best evidence: it came
-    from that tile. If none is linked, the newest measurement for the recipe is
-    still better than no measurement, and the caller can say how old it is.
-    """
+) -> Iterator[TestRecord]:
+    """Measured COE records, exact firing first, then the newest for the recipe."""
     base = """
         SELECT * FROM test_records
         WHERE recipe_id = ? AND test_type = 'measured_coe'
           AND value IS NOT NULL AND value > 0
     """
     if firing_test_id is not None:
-        row = conn.execute(
-            base + " AND firing_test_id = ? ORDER BY date_tested DESC, id DESC LIMIT 1",
+        rows = conn.execute(
+            base + " AND firing_test_id = ? ORDER BY date_tested DESC, id DESC",
             (recipe_id, firing_test_id),
-        ).fetchone()
-        if row is not None:
-            return TestRecord.from_row(row)
-    row = conn.execute(
-        base + " ORDER BY date_tested DESC, id DESC LIMIT 1",
+        )
+        for row in rows:
+            yield TestRecord.from_row(row)
+    rows = conn.execute(
+        base + " ORDER BY date_tested DESC, id DESC",
         (recipe_id,),
-    ).fetchone()
-    return TestRecord.from_row(row) if row else None
+    )
+    for row in rows:
+        yield TestRecord.from_row(row)
+
+
+def latest_measured_coe(
+    conn: sqlite3.Connection,
+    recipe_id: int,
+    firing_test_id: Optional[int] = None,
+) -> Optional[TestRecord]:
+    """The newest usable measured COE, preferring one linked to a firing.
+
+    A measurement from the firing being judged is the best evidence: it came
+    from that tile. If none is linked, the newest measurement for the recipe is
+    still better than no measurement, and the caller can say how old it is.
+    A record in another unit is skipped because it cannot be compared directly.
+    """
+    for record in _measured_coe_candidates(conn, recipe_id, firing_test_id):
+        if coe_unit_matches(record.unit):
+            return record
+    return None
+
+
+def latest_measured_coe_unit_problem(
+    conn: sqlite3.Connection,
+    recipe_id: int,
+    firing_test_id: Optional[int] = None,
+) -> Optional[TestRecord]:
+    """The newest measured COE whose unit the fit check cannot use, or None."""
+    for record in _measured_coe_candidates(conn, recipe_id, firing_test_id):
+        if not coe_unit_matches(record.unit):
+            return record
+    return None
 
 
 def update_record(conn: sqlite3.Connection, record: TestRecord) -> None:

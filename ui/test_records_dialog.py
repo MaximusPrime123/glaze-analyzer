@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from core.fit_record import estimated_coe_for_recipe
 from core.models import get_recipe, list_firing_tests
 from core.test_records import (
+    COE_UNIT,
     TEST_TYPES,
     TestRecord,
     add_record,
@@ -58,9 +59,6 @@ RESULT_CHOICES = (
     ("Inconclusive", "inconclusive"),
     ("Measured", "measured"),
 )
-
-COE_UNIT = "×10⁻⁷/°C"
-
 
 def _firing_label(test) -> str:
     pieces = [test.date_fired or "undated"]
@@ -112,7 +110,10 @@ class TestRecordFormDialog(QDialog):
         self.value_edit.setValidator(QDoubleValidator(-1e9, 1e9, 3, self))
 
         self.unit_edit = QLineEdit(self)
-        self.unit_edit.setPlaceholderText("e.g. cycles, % loss, ×10⁻⁷/°C")
+        self.unit_edit.setPlaceholderText(f"e.g. cycles, % loss, {COE_UNIT}")
+        self.unit_edit.setToolTip(
+            f"For a measured COE, use {COE_UNIT}; another unit is refused."
+        )
 
         self.method_edit = QLineEdit(self)
         self.method_edit.setPlaceholderText("how the test was run")

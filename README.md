@@ -1570,14 +1570,17 @@ both values, and the firing-history warning uses the measured value when it
 decides whether a recorded failure was unexpected. The Physical Tests dialog
 shows the latest measured COE beside the current estimate. A
 measurement linked to the firing is preferred; an older or unlinked one is
-still used, with a note that says where it came from.
+still used, with a note that says where it came from. A measured COE must use
+×10⁻⁷/°C. A record in another unit is refused when it is saved, and a record
+from an older database or an imported archive with another unit is ignored by
+the fit check, which names the rejected unit.
 
 New suites: `verify_limits` (54 checks), `verify_target_solver_ui` (31),
-`verify_schedule_library` (38), `verify_test_records` (53), `verify_projects`
+`verify_schedule_library` (38), `verify_test_records` (63), `verify_projects`
 (54) and `verify_recipe_card` (37). `verify_library_archive` grew by 6 checks
 for the new archive tables, `verify_archive_ui` by 1 for the new schema number,
 and `verify_main_window_wiring` by 18 for the new menu actions and the project
-filter. All 2898 automated checks pass across 73 suites.
+filter. All 2910 automated checks pass across 73 suites.
 
 ## Not built yet / known limitations
 

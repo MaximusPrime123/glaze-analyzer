@@ -306,6 +306,17 @@ try:
             firing_test_id=measured_firing_id,
         ),
     )
+    # A wrong-unit record can still arrive from an older database or an archive
+    # import. It must never be read as if it were in the app's COE unit.
+    conn.execute(
+        """
+        INSERT INTO test_records
+            (recipe_id, test_type, date_tested, result, value, unit, method, notes)
+        VALUES (?, 'measured_coe', ?, 'measured', ?, ?, '', '')
+        """,
+        (measured_recipe_id, "2026-03-06", 200.0, "ppm/°C"),
+    )
+    conn.commit()
     measured_risk = predicted_risk(conn, measured_firing)
     check(
         "the measured COE replaces the estimate",
@@ -346,6 +357,16 @@ try:
         "the recorded crazing now agrees",
         outcome_matches(measured_risk, ["Crazing"]) == AGREES,
         outcome_matches(measured_risk, ["Crazing"]),
+    )
+    check(
+        "a wrong-unit reading leaves the valid measurement in use",
+        abs(measured_risk.coe - measured_value) < 1e-9,
+        f"{measured_risk.coe} vs {measured_value}",
+    )
+    check(
+        "the warning names the ignored unit",
+        any("ppm/°C" in warning and "not used" in warning for warning in measured_risk.warnings),
+        str(measured_risk.warnings),
     )
     warnings_after = body_warnings(conn, measured_recipe_id, measured_body_id)
     check(

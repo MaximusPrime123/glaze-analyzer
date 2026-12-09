@@ -32,13 +32,16 @@ from core.models import (
     save_recipe,
 )
 from core.test_records import (
+    COE_UNIT,
     TEST_TYPES,
     TestRecord,
     add_record,
+    coe_unit_matches,
     delete_record,
     format_record,
     get_record,
     latest_measured_coe,
+    latest_measured_coe_unit_problem,
     list_records,
     summarize,
     test_type_description,
@@ -169,6 +172,44 @@ def main() -> int:
             )
         ),
     )
+    wrong_unit_problems = validate_record(
+        conn,
+        record(
+            recipe_id,
+            test_type="measured_coe",
+            result="measured",
+            value=62.5,
+            unit="ppm/°C",
+        ),
+    )
+    check(
+        "a measured COE in another unit is refused",
+        any("unit" in problem.lower() and COE_UNIT in problem for problem in wrong_unit_problems),
+        str(wrong_unit_problems),
+    )
+    check(
+        "the refusal names the required unit",
+        any(COE_UNIT in problem for problem in wrong_unit_problems),
+        str(wrong_unit_problems),
+    )
+    variant_problems = validate_record(
+        conn,
+        record(
+            recipe_id,
+            test_type="measured_coe",
+            result="measured",
+            value=62.5,
+            unit="x10^-7 / degC",
+        ),
+    )
+    check(
+        "a common spelling of the COE unit is accepted",
+        variant_problems == [],
+        str(variant_problems),
+    )
+    check("the canonical COE unit is recognized", coe_unit_matches(COE_UNIT))
+    check("a common COE unit spelling is recognized", coe_unit_matches("x10^-7/°C"))
+    check("a different expansion unit is not recognized", not coe_unit_matches("ppm/°C"))
     check(
         "a negative measured value is refused",
         any("negative" in problem for problem in validate_record(conn, record(recipe_id, value=-1.0))),
@@ -282,6 +323,17 @@ def main() -> int:
         conn,
         record(lookup_recipe, date_tested="2026-04-01"),
     )
+    # Simulate a record imported before unit validation existed. It must not be
+    # treated as if it were in the app's COE unit.
+    conn.execute(
+        """
+        INSERT INTO test_records
+            (recipe_id, test_type, date_tested, result, value, unit, method, notes)
+        VALUES (?, 'measured_coe', ?, 'measured', ?, ?, '', '')
+        """,
+        (lookup_recipe, "2026-05-01", 70.0, "ppm/°C"),
+    )
+    conn.commit()
     linked = latest_measured_coe(conn, lookup_recipe, lookup_firing)
     check(
         "a measurement linked to the firing wins",
@@ -298,6 +350,17 @@ def main() -> int:
         "a non-measured test is not used as a COE",
         fallback is not None and fallback.test_type == "measured_coe",
         fallback.test_type if fallback else "None",
+    )
+    unit_problem = latest_measured_coe_unit_problem(conn, lookup_recipe)
+    check(
+        "a newer reading in another unit is not used",
+        fallback is not None and fallback.id == newer_measure,
+        f"{fallback.id if fallback else None} vs {newer_measure}",
+    )
+    check(
+        "the ignored reading is reported",
+        unit_problem is not None and unit_problem.unit == "ppm/°C",
+        str(unit_problem),
     )
     check(
         "a recipe with no measured COE returns none",
@@ -445,6 +508,24 @@ def main() -> int:
             FakeBox.warnings and "number" in FakeBox.warnings[-1][1].lower(),
             str(FakeBox.warnings),
         )
+        measured.close()
+
+        wrong_unit = TestRecordFormDialog(conn, empty_recipe)
+        wrong_unit.type_combo.setCurrentIndex(wrong_unit.type_combo.findData("measured_coe"))
+        wrong_unit.value_edit.setText("62.5")
+        wrong_unit.unit_edit.setText("ppm/°C")
+        wrong_unit._on_accept()
+        check(
+            "a measured COE in another unit is not saved by the form",
+            wrong_unit.saved_record is None,
+            str(wrong_unit.saved_record),
+        )
+        check(
+            "the form refusal names the required unit",
+            FakeBox.warnings and COE_UNIT in FakeBox.warnings[-1][1],
+            str(FakeBox.warnings),
+        )
+        wrong_unit.close()
     finally:
         test_records_dialog.QMessageBox = original_box
 
