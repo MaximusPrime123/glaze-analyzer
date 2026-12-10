@@ -1591,7 +1591,7 @@ record in the Physical Tests dialog. The Recipe Log adds **Test** and **Test
 result** filters. The new report builder lives in `core/test_report.py`, so it
 is pure and testable without Qt. `verify_global_search` grew to 66 checks,
 `verify_phase5_logic` to 32, `verify_phase1` to 90, and
-`verify_main_window_wiring` to 201. All 3048 automated checks pass across 74
+`verify_main_window_wiring` to 201. All 3054 automated checks pass across 74
 suites.
 
 ### Layered-glaze tiles
@@ -1636,7 +1636,9 @@ with the recipe name and "page n of N"; the PDF's title and creator are set.
 File → Export recipe book… writes every saved recipe as one PDF: a cover page,
 then one bench sheet per recipe, with page numbers running through the file.
 Each exported PDF opens in a preview window (`ui/pdf_preview.py`) so the user
-can look at it without hunting for the file. A table that runs onto a second
+can look at it without hunting for the file. A PDF is written to a temporary
+file and swapped in only when it is complete, so a failed export leaves the
+earlier file as it was. A table that runs onto a second
 page repeats its column headings at the top of that page. In the PDF the chemistry prints
 below the table, one block
 per tile; as a sixth column it wrapped into a tall stack. The sheet uses pt

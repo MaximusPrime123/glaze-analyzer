@@ -274,9 +274,8 @@ def run_pdf_checks() -> None:
         check("bucket label PDF has a %PDF header", label_target.read_bytes().startswith(b"%PDF"))
 
         print("== PDF failure reporting ==")
-        # A directory where the PDF should go: Qt cannot open it for writing,
-        # so the writer must notice the empty result instead of reporting
-        # success.
+        # A directory where the PDF should go: the finished file cannot be
+        # swapped in, so the writer must report a real failure.
         blocked = Path(tmp) / "not-a-file"
         blocked.mkdir()
         try:
@@ -287,6 +286,49 @@ def run_pdf_checks() -> None:
             check("PDF failures are RuntimeError", False, type(exc).__name__)
         else:
             check("PDF failure was reported", False, "no error raised for an unwritable path")
+
+        print("== PDF writes are swapped in ==")
+        leftovers = [p for p in Path(tmp).rglob("*") if p.name.endswith(".part")]
+        check("a failed write leaves no temporary file", not leftovers, str(leftovers))
+
+        rewrite = Path(tmp) / "rewrite.pdf"
+        write_pdf("<html><body><h1>x</h1></body></html>", rewrite, title="First version")
+        write_pdf("<html><body><h1>x</h1></body></html>", rewrite, title="Second version")
+        check(
+            "a second write replaces the earlier file",
+            b"Second version" in rewrite.read_bytes()
+            and b"First version" not in rewrite.read_bytes(),
+        )
+        check(
+            "a good write leaves no temporary file",
+            not [p for p in Path(tmp).rglob("*") if p.name.endswith(".part")],
+        )
+
+        import ui.pdf_export as pdf_export
+
+        keep = Path(tmp) / "keep.pdf"
+        write_pdf(html_text, keep, footer="Celadon Base")
+        before = keep.read_bytes()
+        original_paint = pdf_export._paint_documents
+
+        def fail(*_args, **_kwargs):
+            raise RuntimeError("paint failed")
+
+        pdf_export._paint_documents = fail
+        try:
+            try:
+                write_pdf("<p>hello</p>", keep)
+            except RuntimeError:
+                check("a failed write raises RuntimeError", True)
+            else:
+                check("a failed write raises RuntimeError", False, "no error raised")
+        finally:
+            pdf_export._paint_documents = original_paint
+        check("a failed write keeps the earlier PDF whole", keep.read_bytes() == before)
+        check(
+            "a failed write leaves no temporary file beside the old PDF",
+            not [p for p in Path(tmp).rglob("*") if p.name.endswith(".part")],
+        )
 
 
 def main() -> int:

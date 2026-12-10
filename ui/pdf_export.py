@@ -14,10 +14,16 @@ prints reliably here.
 The writer validates the result: Qt can report success while producing an
 empty file (a printer that failed to open its output), and handing the user a
 0-byte PDF that "saved" is worse than telling them it failed.
+
+The PDF is written to a temporary file beside the destination and swapped in
+only after Qt has finished and the file has content. A failed export then
+leaves the earlier file as it was, instead of cutting it short or wiping it.
 """
 
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QMarginsF, QRectF, QSizeF, Qt
@@ -99,6 +105,10 @@ def write_pdf_pages(
     which is why the page count is taken after every document is laid out.
     `footers` gives one footer per document; a blank entry leaves that
     document's pages without one.
+
+    Qt writes a temporary file in the destination folder, and that file
+    replaces `path` only when it holds a finished PDF. If anything fails, the
+    temporary file is removed and `path` keeps whatever it held before.
     """
     destination = Path(path)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -113,7 +123,6 @@ def write_pdf_pages(
 
     printer = QPrinter(QPrinter.PrinterMode.HighResolution)
     printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
-    printer.setOutputFileName(str(destination))
     # The viewer's window title, and the PDF's own /Title and /Creator.
     printer.setDocName(title or destination.stem)
     printer.setCreator("Glaze Analyzer")
@@ -126,21 +135,49 @@ def write_pdf_pages(
     )
     printer.setPageMargins(QMarginsF(margin_mm, margin_mm, margin_mm, margin_mm), QPageLayout.Unit.Millimeter)
 
+    scratch = _scratch_path(destination)
     try:
-        _paint_documents(documents, footer_list, printer)
-    except Exception as exc:  # pragma: no cover - depends on the Qt build
+        try:
+            printer.setOutputFileName(str(scratch))
+            _paint_documents(documents, footer_list, printer)
+        finally:
+            # Flushes the output file on some Qt builds; dropping the reference
+            # explicitly is what makes the check below reliable.
+            del printer
+    except Exception as exc:
+        scratch.unlink(missing_ok=True)
         raise RuntimeError(f"Qt could not write the PDF: {exc}") from exc
-    finally:
-        # Flushes the output file on some Qt builds; dropping the reference
-        # explicitly is what makes the check below reliable.
-        del printer
 
-    if not destination.exists() or destination.stat().st_size == 0:
+    if not scratch.exists() or scratch.stat().st_size == 0:
+        scratch.unlink(missing_ok=True)
+        raise RuntimeError("Qt reported no error but wrote an empty PDF.")
+    try:
+        os.replace(scratch, destination)
+    except OSError as exc:
+        # Windows refuses the swap while another program holds the file open.
+        scratch.unlink(missing_ok=True)
         raise RuntimeError(
-            "Qt reported no error but wrote an empty PDF. The file may be open "
-            "in another program."
-        )
+            f"Could not replace {destination.name}; it may be open in another "
+            f"program. ({exc})"
+        ) from exc
     return destination
+
+
+def _scratch_path(destination: Path) -> Path:
+    """An unused file name beside `destination`, on the same drive.
+
+    The name is reserved here and closed again: Qt needs to open the file
+    itself, and on Windows an open handle would block that. Keeping the file
+    next to the destination makes the final `os.replace` a same-drive rename,
+    which is atomic.
+    """
+    handle, name = tempfile.mkstemp(
+        prefix=f".{destination.stem}.{os.getpid()}.",
+        suffix=".part",
+        dir=str(destination.parent),
+    )
+    os.close(handle)
+    return Path(name)
 
 
 def _paint_documents(
