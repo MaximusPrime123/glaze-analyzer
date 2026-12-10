@@ -31,6 +31,11 @@ from core.seed import seed_materials
 _MEDIA_BOX = re.compile(rb"/MediaBox\s*\[\s*0\s+0\s+([0-9.]+)\s+([0-9.]+)\s*\]")
 
 
+def pdf_page_count(pdf_bytes: bytes) -> int:
+    """How many pages a Qt-written PDF has (counts page objects)."""
+    return pdf_bytes.count(b"/Type /Page") - pdf_bytes.count(b"/Type /Pages")
+
+
 def pdf_page_size(pdf_bytes: bytes) -> tuple[float, float]:
     """The first page's width and height in points, read from the PDF bytes.
 

@@ -19,6 +19,7 @@ import csv
 import html
 import io
 from dataclasses import dataclass
+from datetime import date
 from typing import Optional
 
 from core.layering import LAYER_ORDER_LABELS, layer_chemistry_text, layer_coats_text
@@ -111,6 +112,8 @@ def bench_sheet_html(
     firing_tests: Optional[list] = None,
     clay_body_names: Optional[dict] = None,
     layer_details: Optional[dict] = None,
+    chemistry: str = "",
+    photo_path: Optional[str] = None,
 ) -> str:
     """A complete, print-friendly HTML bench sheet for `recipe`.
 
@@ -121,8 +124,10 @@ def bench_sheet_html(
 
     `layer_details` maps a firing test id to a core.layering.LayeredChemistry,
     so a fired layered tile prints its two glazes, coats, order and combined
-    chemistry beside the rest of the recipe. The caller builds it; this module
-    stays free of database access.
+    chemistry beside the rest of the recipe. `chemistry` is one already-
+    formatted line (core.chemistry.summary.summary_line). The caller builds
+    both; this module stays free of database access. `photo_path` is one
+    already-resolved image file for the fired tile, shown below the firings.
     """
     firing_tests = firing_tests or []
     clay_body_names = clay_body_names or {}
@@ -208,6 +213,16 @@ def bench_sheet_html(
 
     notes = html.escape(str(recipe.notes or "")) or "—"
     tags_line = f"<div class='tags'>Tags: {html.escape(tags)}</div>" if tags else ""
+    chemistry_line = (
+        f"<div class='chemistry'>{html.escape(chemistry)}</div>" if chemistry else ""
+    )
+    photo_block = (
+        "<table class='photo'><tr><td>"
+        f"<img src='file:///{html.escape(photo_path)}' width='240'></td></tr>"
+        "<tr><td class='photo-label'>Fired tile</td></tr></table>"
+        if photo_path
+        else ""
+    )
 
     page = f"""<!DOCTYPE html>
 <html lang="en">
@@ -230,7 +245,13 @@ def bench_sheet_html(
   .tags {{ color: #555; font-size: 10pt; }}
   .empty {{ color: #777; font-style: italic; }}
   p.chem {{ color: #333; font-size: 10pt; margin: 6pt 0 0; }}
+  .chemistry {{ color: #333; font-size: 10pt; margin: 6pt 0 0; }}
+  .photo {{ margin: 8pt 0 0; border-spacing: 0; }}
+  .photo td {{ padding: 0; border: none; }}
+  .photo-label {{ color: #555; font-size: 10pt; padding-top: 10pt; }}
+  .photo img {{ width: 240px; }}
   pre.notes {{ white-space: pre-wrap; font-family: inherit; margin: 0; }}
+  /* Qt ignores @media print; these rules apply when a browser prints. */
   @media print {{ body {{ margin: 0; max-width: none; }} h2 {{ page-break-after: avoid; }} }}
 </style>
 </head>
@@ -243,6 +264,7 @@ def bench_sheet_html(
   <tr><td>Total incl. additions</td><td><b>{total_grams(rows):,.2f} g</b></td></tr>
 </table>
 {tags_line}
+{chemistry_line}
 <h2>Materials</h2>
 <table>
   <thead><tr><th>Material</th><th>Amount</th><th>Weigh</th></tr></thead>
@@ -259,6 +281,7 @@ def bench_sheet_html(
     {''.join(firing_rows)}
   </tbody>
 </table>
+{photo_block}
 {layered_section}
 </body>
 </html>
@@ -359,6 +382,37 @@ def recipe_csv(rows: list[BenchSheetRow]) -> str:
 
 def _grams(value: float | None) -> str:
     return "\u2014" if value is None else f"{value:,.0f} g"
+
+
+def recipe_book_cover_html(
+    title: str,
+    names: list[str],
+    generated: Optional[str] = None,
+) -> str:
+    """The first page of a recipe book: title, date, list of recipes.
+
+    Each recipe's bench sheet is a separate document, and the PDF writer starts
+    each one on a fresh page, so no page-break CSS is involved.
+    """
+    listed = "".join(f"<li>{html.escape(name)}</li>" for name in names)
+    return f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>{html.escape(title)}</title>
+<style>
+  body {{ font-family: Georgia, "Times New Roman", serif; color: #111; margin: 0; }}
+  h1 {{ font-size: 26pt; margin: 0 0 6pt; }}
+  .meta {{ font-size: 11pt; color: #444; margin: 0 0 14pt; }}
+  li {{ font-size: 12pt; margin: 2pt 0; }}
+</style>
+</head>
+<body>
+<h1>{html.escape(title)}</h1>
+<p class="meta">{len(names)} recipes \u00b7 {html.escape(generated or date.today().isoformat())}</p>
+<ol>{listed}</ol>
+</body>
+</html>"""
 
 
 def bucket_label_html(

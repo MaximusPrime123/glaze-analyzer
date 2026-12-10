@@ -41,6 +41,9 @@ DEFAULT_DRAFT_AUTOSAVE_SECONDS = 2
 
 AMOUNT_UNITS: tuple[str, ...] = ("percent", "grams")
 
+# PDF paper sizes the exports offer. Letter is the app's default.
+PAPER_SIZES: tuple[str, ...] = ("letter", "a4")
+
 # Every key this module owns, so reset() can clear exactly our scope and
 # nothing else that might share the settings file.
 KEY_GEOMETRY = "window/geometry"
@@ -52,6 +55,7 @@ KEY_DEFAULT_UNIT = "editor/default_amount_unit"
 KEY_BACKUP_KEEP = "backup/keep"
 KEY_BACKUP_STALE_DAYS = "backup/stale_days"
 KEY_DRAFT_AUTOSAVE = "editor/draft_autosave_seconds"
+KEY_PDF_PAPER = "pdf/paper_size"
 
 OWNED_KEYS: tuple[str, ...] = (
     KEY_GEOMETRY,
@@ -63,6 +67,7 @@ OWNED_KEYS: tuple[str, ...] = (
     KEY_BACKUP_KEEP,
     KEY_BACKUP_STALE_DAYS,
     KEY_DRAFT_AUTOSAVE,
+    KEY_PDF_PAPER,
 )
 
 # Bounds are generous but real: a retention of 0 would delete the copy that
@@ -205,6 +210,15 @@ class AppSettings:
 
     def draft_autosave_ms(self) -> int:
         return self.draft_autosave_seconds() * 1000
+
+    # -- PDF paper -----------------------------------------------------------
+    def pdf_paper(self) -> str:
+        raw = str(self._settings.value(KEY_PDF_PAPER, "letter")).strip().lower()
+        return raw if raw in PAPER_SIZES else "letter"
+
+    def set_pdf_paper(self, paper: str) -> None:
+        clean = str(paper).strip().lower()
+        self._settings.setValue(KEY_PDF_PAPER, clean if clean in PAPER_SIZES else "letter")
 
     # -- backups -------------------------------------------------------------
     def backup_keep(self) -> int:

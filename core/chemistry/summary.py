@@ -24,6 +24,18 @@ from typing import Any, Optional
 SUMMARY_VERSION = 1
 
 
+def summary_line(summary: dict[str, Any]) -> str:
+    """One printable line for a bench sheet: Si:Al, COE and durability."""
+    parts: list[str] = []
+    if summary.get("si_al") is not None:
+        parts.append(f"Si:Al {float(summary['si_al']):.2f} : 1")
+    if summary.get("coe_x10_7") is not None:
+        parts.append(f"COE {float(summary['coe_x10_7']):.1f} \u00d710\u207b\u2077/\u00b0C")
+    if summary.get("durability_zone"):
+        parts.append(f"Durability: {summary['durability_zone']}")
+    return " \u00b7 ".join(parts)
+
+
 def summarize_chemistry(items: list[Any], target_cone: Optional[str] = None) -> dict[str, Any]:
     """The storable summary for `items` (a list of (Material, amount) pairs).
 

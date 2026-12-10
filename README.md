@@ -1591,7 +1591,7 @@ record in the Physical Tests dialog. The Recipe Log adds **Test** and **Test
 result** filters. The new report builder lives in `core/test_report.py`, so it
 is pure and testable without Qt. `verify_global_search` grew to 66 checks,
 `verify_phase5_logic` to 32, `verify_phase1` to 90, and
-`verify_main_window_wiring` to 201. All 3025 automated checks pass across 74
+`verify_main_window_wiring` to 201. All 3053 automated checks pass across 74
 suites.
 
 ### Layered-glaze tiles
@@ -1628,8 +1628,16 @@ and the top glaze link is remapped to the imported recipe.
 has a layered firing: date, base glaze, top glaze, coats, order and the
 combined UMF. The recipe card adds a **Layered tile** block for the newest
 layered firing, with the same fields. Both use the same combined chemistry as
-the firing dialog, so the numbers cannot drift apart. Every PDF export uses
-US Letter paper, except the bucket label. In the PDF the chemistry prints
+the firing dialog, so the numbers cannot drift apart. Every page-sized PDF
+uses US Letter paper by default; Preferences → PDF paper size switches to A4,
+and the physical test report prints landscape. A bench sheet also carries the
+recipe's Si:Al, COE and durability line, its newest tile photo and a footer
+with the recipe name and "page n of N"; the PDF's title and creator are set.
+File → Export recipe book… writes every saved recipe as one PDF: a cover page,
+then one bench sheet per recipe, with page numbers running through the file.
+Each exported PDF opens in a preview window (`ui/pdf_preview.py`) so the user
+can look at it without hunting for the file. A table that runs onto a second
+page repeats its column headings at the top of that page. In the PDF the chemistry prints
 below the table, one block
 per tile; as a sixth column it wrapped into a tall stack. The sheet uses pt
 sizes, no `border-collapse` and a trailing no-break space in each cell,

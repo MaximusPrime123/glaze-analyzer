@@ -176,12 +176,99 @@ def run_pdf_checks() -> None:
         check("bench sheet PDF has a %PDF header", payload.startswith(b"%PDF"))
         check("bench sheet PDF is not empty", len(payload) > 1000, f"{len(payload)} bytes")
 
-        from support import pdf_page_size
+        from support import pdf_page_count, pdf_page_size
+
+        footer_target = Path(tmp) / "bench sheet footer.pdf"
+        write_pdf(html_text, footer_target, footer="Celadon Base")
+        check(
+            "a footer leaves a short bench sheet on one page",
+            pdf_page_count(footer_target.read_bytes()) == 1,
+            str(pdf_page_count(footer_target.read_bytes())),
+        )
+        check(
+            "a one-page bench sheet keeps its Letter size with a footer",
+            pdf_page_size(footer_target.read_bytes()) == (612.0, 792.0),
+            str(pdf_page_size(footer_target.read_bytes())),
+        )
+
+        from ui.pdf_preview import PdfPreviewDialog
+
+        preview = PdfPreviewDialog(footer_target.read_bytes(), "Preview")
+        check("the preview dialog loads the PDF", preview.page_count() == 1, str(preview.page_count()))
+        check("the preview dialog counts its pages", "1 page" in preview.page_label.text(), preview.page_label.text())
+        preview.close()
+
+        from PySide6.QtGui import QTextDocument, QTextTable
+
+        from ui.pdf_export import _repeat_table_headers, write_pdf_pages
+
+        table_doc = QTextDocument()
+        table_doc.setHtml(
+            "<table><thead><tr><th>Name</th><th>Note</th></tr></thead>"
+            "<tbody><tr><td>one</td><td>two</td></tr></tbody></table>"
+        )
+        _repeat_table_headers(table_doc)
+        table = next(
+            frame
+            for frame in table_doc.rootFrame().childFrames()
+            if isinstance(frame, QTextTable)
+        )
+        check(
+            "a table header is set to repeat on later pages",
+            table.format().headerRowCount() == 1,
+            str(table.format().headerRowCount()),
+        )
+
+        photo_doc = QTextDocument()
+        photo_doc.setHtml(
+            "<table><tr><td>image</td></tr><tr><td>caption</td></tr></table>"
+        )
+        _repeat_table_headers(photo_doc)
+        photo_table = next(
+            frame
+            for frame in photo_doc.rootFrame().childFrames()
+            if isinstance(frame, QTextTable)
+        )
+        check(
+            "a one-column table gets no repeating row",
+            photo_table.format().headerRowCount() == 0,
+            str(photo_table.format().headerRowCount()),
+        )
+
+        two = write_pdf_pages(
+            ["<html><body><h1>One</h1></body></html>",
+             "<html><body><h1>Two</h1></body></html>"],
+            Path(tmp) / "two.pdf",
+            footers=["", "Book"],
+            title="Two documents",
+        )
+        check(
+            "two documents become two pages",
+            pdf_page_count(two.read_bytes()) == 2,
+            str(pdf_page_count(two.read_bytes())),
+        )
+        check(
+            "the PDF carries its title",
+            b"Two documents" in two.read_bytes(),
+        )
+        check(
+            "the PDF carries the app as creator",
+            b"Glaze Analyzer" in two.read_bytes(),
+        )
 
         width, height = pdf_page_size(payload)
         check(
             "the default PDF page is US Letter",
             round(width) == 612 and round(height) == 792,
+            f"{width:g} x {height:g} pt",
+        )
+
+        a4_target = Path(tmp) / "bench sheet a4.pdf"
+        write_pdf(html_text, a4_target, page_size_mm=(210.0, 297.0))
+        width, height = pdf_page_size(a4_target.read_bytes())
+        check(
+            "an A4 page is 595 x 842 points",
+            round(width) == 595 and round(height) == 842,
             f"{width:g} x {height:g} pt",
         )
 

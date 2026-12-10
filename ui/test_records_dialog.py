@@ -56,7 +56,8 @@ from core.test_records import (
     validate_record,
 )
 from ui.error_reporting import report_write_failure
-from ui.pdf_export import write_pdf
+from ui.pdf_export import paper_size_mm, write_pdf
+from ui.pdf_preview import show_preview
 from ui.table_cells import compact_table, tooltip_cells
 
 RESULT_CHOICES = (
@@ -459,7 +460,10 @@ class TestRecordsDialog(QDialog):
         safe_name = "".join(
             ch if ch.isalnum() or ch in " -_" else "_" for ch in self._recipe.name
         ).strip() or "recipe"
-        suggested = data_dir(self._conn) / f"{safe_name} physical tests.pdf"
+        suggested = (
+            data_dir(self._conn)
+            / f"{safe_name} physical tests {date.today().isoformat()}.pdf"
+        )
         chosen, selected_filter = QFileDialog.getSaveFileName(
             self,
             "Print physical test report",
@@ -474,7 +478,15 @@ class TestRecordsDialog(QDialog):
         wants_pdf = lower.endswith(".pdf") or "pdf" in filter_text
         try:
             if wants_pdf:
-                write_pdf(page, chosen)
+                write_pdf(
+                    page,
+                    chosen,
+                    page_size_mm=paper_size_mm(),
+                    landscape=True,
+                    footer=self._recipe.name,
+                    title=f"{self._recipe.name} physical tests",
+                )
+                show_preview(self, chosen, "Test report preview")
             else:
                 Path(chosen).write_text(page, encoding="utf-8")
         except (OSError, RuntimeError) as exc:

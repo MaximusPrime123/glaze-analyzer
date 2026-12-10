@@ -95,6 +95,7 @@ def physical_test_report_html(
   .meta td {{ border: none; padding: 1.5pt 6pt 1.5pt 0; }}
   .empty {{ color: #777; font-style: italic; }}
   .note {{ color: #555; font-size: 9.5pt; margin-top: 18pt; }}
+  /* Qt ignores @media print; these rules apply when a browser prints. */
   @media print {{ body {{ margin: 0; max-width: none; }} h2 {{ page-break-after: avoid; }} tr {{ page-break-inside: avoid; }} }}
 </style>
 </head>

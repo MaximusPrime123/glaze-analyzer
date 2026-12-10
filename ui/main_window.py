@@ -44,9 +44,11 @@ from core.backup import (
     stale_backup_note,
 )
 from core.chemistry.advice import firing_advice
+from core.chemistry.summary import summarize_chemistry, summary_line
 from core.database import DEFAULT_DB_PATH, get_connection
 from core.layering import layered_details
 from core.export import (
+    recipe_book_cover_html,
     bench_sheet_html,
     bench_sheet_rows,
     bucket_label_html,
@@ -94,7 +96,8 @@ from ui.kiln_log_screen import KilnLogScreen
 from ui.material_import_dialog import MaterialImportDialog
 from ui.material_merge_dialog import MaterialMergeDialog
 from ui.materials_audit_screen import MaterialsAuditScreen
-from ui.pdf_export import write_pdf
+from ui.pdf_export import paper_size_mm, write_pdf, write_pdf_pages
+from ui.pdf_preview import show_preview
 from ui.substitute_material_dialog import SubstituteMaterialDialog
 from ui.tag_manager_dialog import TagManagerDialog
 from ui.variants_screen import VariantsScreen
@@ -389,6 +392,11 @@ class MainWindow(QMainWindow):
             "Printable bench sheet (HTML or PDF) or spreadsheet (CSV) for the loaded recipe"
         )
         export_action.triggered.connect(self._on_export_recipe)
+        book_action = file_menu.addAction("Export recipe book…")
+        book_action.setToolTip(
+            "Every saved recipe as one PDF, a page for each, for the studio shelf"
+        )
+        book_action.triggered.connect(self._on_export_recipe_book)
         card_action = file_menu.addAction("Export recipe card…")
         card_action.setToolTip("A shareable PNG of the recipe with its result photo")
         card_action.triggered.connect(self._on_export_recipe_card)
@@ -1093,11 +1101,11 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Exported text to {Path(chosen).name}", 6000)
 
     def _suggested_export_path(self, recipe, suffix: str) -> Path:
-        """A safe file name for an export, in the database's own folder."""
+        """A safe, dated file name for an export, in the database's folder."""
         stem = "".join(
             ch if ch.isalnum() or ch in " -_" else "_" for ch in recipe.name
         ).strip() or "recipe"
-        return self.db_path.parent / f"{stem}{suffix}"
+        return self.db_path.parent / f"{stem} {date.today().isoformat()}{suffix}"
 
     def _loaded_recipe_for_export(self):
         """The open saved recipe, or a message and None."""
@@ -1138,22 +1146,89 @@ class MainWindow(QMainWindow):
                 text = recipe_csv(rows)
                 Path(chosen).write_text(text, encoding="utf-8")
             else:
-                firing_tests = list_firing_tests(self.conn, recipe.id)
-                page = bench_sheet_html(
-                    recipe,
-                    rows,
-                    firing_tests,
-                    {body.id: body.name for body in list_clay_bodies(self.conn)},
-                    layered_details(self.conn, recipe.id, firing_tests),
-                )
+                page = self._bench_sheet_page(recipe)
                 if wants_pdf:
-                    write_pdf(page, chosen)
+                    write_pdf(
+                        page,
+                        chosen,
+                        page_size_mm=paper_size_mm(),
+                        footer=recipe.name,
+                        title=recipe.name,
+                    )
+                    show_preview(self, chosen, "Bench sheet preview")
                 else:
                     Path(chosen).write_text(page, encoding="utf-8")
         except (OSError, RuntimeError) as exc:
             report_write_failure(self, "Couldn't export the recipe", exc)
             return
         self.statusBar().showMessage(f"Exported to {Path(chosen).name}", 6000)
+
+    def _bench_sheet_page(self, recipe) -> str:
+        """The bench sheet for one recipe, with its chemistry and tile photo."""
+        batch_grams = convert(recipe.batch_weight, recipe.batch_weight_unit, "g")
+        materials = self.cache.as_dict()
+        rows = bench_sheet_rows(recipe, materials, batch_grams)
+        firing_tests = list_firing_tests(self.conn, recipe.id)
+        items = [
+            (materials[item.material_id], item.amount)
+            for item in recipe.items
+            if item.material_id in materials
+        ]
+        chemistry = summary_line(summarize_chemistry(items, recipe.target_cone))
+        photo = None
+        for test in firing_tests:
+            for relative in test.photo_paths or []:
+                candidate = resolve_photo_path(self.conn, relative)
+                if candidate is not None and Path(candidate).is_file():
+                    photo = candidate
+                    break
+            if photo is not None:
+                break
+        return bench_sheet_html(
+            recipe,
+            rows,
+            firing_tests,
+            {body.id: body.name for body in list_clay_bodies(self.conn)},
+            layered_details(self.conn, recipe.id, firing_tests),
+            chemistry,
+            str(photo) if photo is not None else None,
+        )
+
+    def _on_export_recipe_book(self) -> None:
+        """Write every saved recipe as one PDF, a page for each."""
+        recipes = list_recipes(self.conn)
+        if not recipes:
+            QMessageBox.information(
+                self, "No recipes", "There are no saved recipes to put in a book yet."
+            )
+            return
+        chosen, _selected = QFileDialog.getSaveFileName(
+            self,
+            "Export recipe book",
+            str(self.db_path.parent / f"recipe book {date.today().isoformat()}.pdf"),
+            "PDF (*.pdf)",
+        )
+        if not chosen:
+            return
+        try:
+            cover = recipe_book_cover_html(
+                "Recipe book", [recipe.name for recipe in recipes]
+            )
+            pages = [self._bench_sheet_page(recipe) for recipe in recipes]
+            write_pdf_pages(
+                [cover, *pages],
+                chosen,
+                page_size_mm=paper_size_mm(),
+                footers=["", *["Recipe book"] * len(pages)],
+                title="Recipe book",
+            )
+        except (OSError, RuntimeError) as exc:
+            report_write_failure(self, "Couldn't write the recipe book", exc)
+            return
+        show_preview(self, chosen, "Recipe book preview")
+        self.statusBar().showMessage(
+            f"Exported a book of {len(pages)} recipes to {Path(chosen).name}", 6000
+        )
 
     def _on_open_recipe_history(self) -> None:
         """Show every saved version of the loaded recipe, with restore."""

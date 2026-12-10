@@ -1335,6 +1335,16 @@ def run() -> bool:
             csv_text[:80],
         )
 
+        from datetime import date
+
+        check(
+            "the suggested export name carries the date",
+            date.today().isoformat()
+            in library_win._suggested_export_path(
+                get_recipe(conn, rid), " bench sheet.html"
+            ).name,
+        )
+
         pdf_path = tmpdir / "sheet.pdf"
         FakeExportDialog.chosen = str(pdf_path)
         FakeExportDialog.selected = "PDF (*.pdf)"
@@ -1344,6 +1354,21 @@ def run() -> bool:
             "export writes a PDF when that is what was asked for",
             pdf_path.exists() and pdf_path.stat().st_size > 1000,
             f"exists={pdf_path.exists()}",
+        )
+
+        from support import pdf_page_count
+
+        book_path = tmpdir / "recipe book.pdf"
+        FakeExportDialog.chosen = str(book_path)
+        FakeExportDialog.selected = "PDF (*.pdf)"
+        library_win._on_export_recipe_book()
+        saved = len(list_recipes(conn))
+        check(
+            "the recipe book has a cover and a page for each recipe",
+            book_path.exists()
+            and pdf_page_count(book_path.read_bytes()) >= saved + 1,
+            f"pages={pdf_page_count(book_path.read_bytes()) if book_path.exists() else 0} "
+            f"recipes={saved}",
         )
         from support import pdf_page_size
 

@@ -23,6 +23,7 @@ from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication, QWidget
 
 from core.backup import BACKUP_KEEP, BACKUP_STALE_DAYS
+from ui.pdf_export import paper_size_mm
 from ui.preferences_dialog import PreferencesDialog
 from ui.recipe_editor import DRAFT_DEBOUNCE_MS
 from ui.settings import (
@@ -166,6 +167,7 @@ try:
     check("reset restores staleness", reopened.backup_stale_days() == BACKUP_STALE_DAYS, str(reopened.backup_stale_days()))
     check("reset restores the autosave interval", reopened.draft_autosave_seconds() == DEFAULT_DRAFT_AUTOSAVE_SECONDS, "")
     check("reset restores the remember toggle", reopened.remember_last_recipe() is True, "")
+    check("reset restores Letter paper", reopened.pdf_paper() == "letter", reopened.pdf_paper())
     check("reset drops the geometry", reopened.geometry() is None, "")
 
     print("== the preferences dialog edits and saves ==")
@@ -178,6 +180,12 @@ try:
     dialog.stale_days_spin.setValue(21)
     dialog.autosave_spin.setValue(7)
     dialog.remember_check.setChecked(False)
+    check(
+        "the dialog starts on Letter paper",
+        dialog.paper_combo.currentData() == "letter",
+        str(dialog.paper_combo.currentData()),
+    )
+    dialog.paper_combo.setCurrentIndex(dialog.paper_combo.findData("a4"))
     dialog.accept()
     check("accepting emits saved once", saved_count["n"] == 1, str(saved_count["n"]))
     check("the dialog saved the unit", reopened.default_amount_unit() == "grams", reopened.default_amount_unit())
@@ -185,6 +193,17 @@ try:
     check("the dialog saved staleness", reopened.backup_stale_days() == 21, str(reopened.backup_stale_days()))
     check("the dialog saved the autosave interval", reopened.draft_autosave_seconds() == 7, str(reopened.draft_autosave_seconds()))
     check("the dialog saved the remember toggle", reopened.remember_last_recipe() is False, "")
+    check("the dialog saved A4 paper", reopened.pdf_paper() == "a4", reopened.pdf_paper())
+    check(
+        "A4 maps to 210 x 297 mm",
+        paper_size_mm(reopened) == (210.0, 297.0),
+        str(paper_size_mm(reopened)),
+    )
+    check(
+        "Letter maps to 215.9 x 279.4 mm",
+        paper_size_mm(AppSettings(QSettings(str(Path(tmp) / "letter.ini"), QSettings.Format.IniFormat)))
+        == (215.9, 279.4),
+    )
 
     reopened_again = PreferencesDialog(reopened)
     check(
@@ -197,6 +216,11 @@ try:
     reopened_again._restore_defaults()
     check("Restore defaults puts the widgets back", reopened_again.backup_keep_spin.value() == BACKUP_KEEP, str(reopened_again.backup_keep_spin.value()))
     check("Restore defaults restores the unit widget", reopened_again.unit_combo.currentData() == "percent", "")
+    check(
+        "Restore defaults restores Letter paper",
+        reopened_again.paper_combo.currentData() == "letter",
+        str(reopened_again.paper_combo.currentData()),
+    )
     reopened_again.reject()
     check("cancelling does not write", reopened.backup_keep() == 12, str(reopened.backup_keep()))
 

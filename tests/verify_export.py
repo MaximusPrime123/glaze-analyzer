@@ -260,6 +260,53 @@ def run() -> bool:
         "the cell-spacing helper pads every cell",
         pad_cells("<td>a</td><th>b</th>") == "<td>a&nbsp;</td><th>b&nbsp;</th>",
     )
+    from core.chemistry.summary import summary_line
+
+    line = summary_line(
+        {"si_al": 8.551, "coe_x10_7": 62.5, "durability_zone": "Durable"}
+    )
+    check(
+        "the chemistry line names Si:Al, COE and durability",
+        "Si:Al 8.55 : 1" in line and "COE 62.5" in line and "Durable" in line,
+        line,
+    )
+    check("an empty chemistry summary gives no line", summary_line({}) == "")
+    with_chem = bench_sheet_html(
+        make_recipe([make_item(1, 100.0)]), rows, chemistry="Si:Al 8.55 : 1"
+    )
+    check(
+        "the bench sheet prints a chemistry line when given",
+        "class='chemistry'" in with_chem and "Si:Al 8.55" in with_chem,
+    )
+    check(
+        "the bench sheet has no chemistry line without one",
+        "class='chemistry'" not in doc,
+    )
+    with_photo = bench_sheet_html(
+        make_recipe([make_item(1, 100.0)]), rows, photo_path="C:/photos/tile.png"
+    )
+    check(
+        "the bench sheet shows a tile photo when given",
+        "<img" in with_photo and "width='240'" in with_photo and "tile.png" in with_photo,
+    )
+    check(
+        "the tile photo has a caption row of its own",
+        "<table class='photo'" in with_photo and "photo-label" in with_photo,
+    )
+    check("the bench sheet has no photo block without one", "class='photo'" not in doc)
+
+    from core.export import recipe_book_cover_html
+
+    cover = recipe_book_cover_html("Studio book", ["Celadon", "Shino"])
+    check(
+        "the book cover names its title, count and recipes",
+        "Studio book" in cover and "2 recipes" in cover
+        and "Celadon" in cover and "Shino" in cover,
+    )
+    check(
+        "the book cover escapes recipe names",
+        "&lt;Unsafe&gt;" in recipe_book_cover_html("Book", ["<Unsafe>"]),
+    )
     check("a sheet without layer details has no layered section", "Layered tiles" not in doc)
 
     empty_doc = bench_sheet_html(make_recipe([]), [])

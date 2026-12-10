@@ -53,7 +53,7 @@ from core.test_records import (
     update_record,
     validate_record,
 )
-from support import pdf_page_size, seeded_conn
+from support import pdf_page_count, pdf_page_size, seeded_conn
 from ui_dialog_support import Reporter
 
 import ui.test_records_dialog as test_records_dialog
@@ -598,9 +598,36 @@ def main() -> int:
 
         width, height = pdf_page_size(pdf_path.read_bytes())
         check(
-            "the test report PDF is US Letter",
-            round(width) == 612 and round(height) == 792,
+            "the test report PDF is US Letter landscape",
+            round(width) == 792 and round(height) == 612,
             f"{width:g} x {height:g} pt",
+        )
+
+        from ui.pdf_export import write_pdf
+
+        many = [
+            TestRecord(
+                id=None,
+                recipe_id=dialog._recipe.id,
+                test_type="leach_acid",
+                date_tested=f"2026-01-{i % 28 + 1:02d}",
+                result="pass",
+                method="24 h in 4% acetic acid",
+            )
+            for i in range(30)
+        ]
+        long_path = Path(pdf_path.parent) / "long report.pdf"
+        write_pdf(
+            physical_test_report_html(dialog._recipe, many),
+            long_path,
+            page_size_mm=(215.9, 279.4),
+            landscape=True,
+            footer=dialog._recipe.name,
+        )
+        check(
+            "a 30-record report runs past one page",
+            pdf_page_count(long_path.read_bytes()) >= 2,
+            str(pdf_page_count(long_path.read_bytes())),
         )
     check(
         "every text cell has its full text in a tooltip",
