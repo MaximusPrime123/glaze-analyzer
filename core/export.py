@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Optional
 
+from core.buckets import bucket_sheet_label
 from core.layering import LAYER_ORDER_LABELS, layer_chemistry_text, layer_coats_text
 from core.print_html import pad_cells
 
@@ -114,6 +115,7 @@ def bench_sheet_html(
     layer_details: Optional[dict] = None,
     chemistry: str = "",
     photo_path: Optional[str] = None,
+    bucket=None,
 ) -> str:
     """A complete, print-friendly HTML bench sheet for `recipe`.
 
@@ -124,10 +126,14 @@ def bench_sheet_html(
 
     `layer_details` maps a firing test id to a core.layering.LayeredChemistry,
     so a fired layered tile prints its two glazes, coats, order and combined
-    chemistry beside the rest of the recipe. `chemistry` is one already-
-    formatted line (core.chemistry.summary.summary_line). The caller builds
+    chemistry beside the rest of the recipe. `chemistry` is one     already-formatted line (core.chemistry.summary.summary_line). The caller builds
     both; this module stays free of database access. `photo_path` is one
     already-resolved image file for the fired tile, shown below the firings.
+
+    `bucket` is the recipe's newest core.buckets.Bucket, when there is one.
+    Its specific gravity and amount left print in the header block, so the
+    sheet carries the same numbers as the bucket it was mixed for. A missing
+    value prints nothing rather than a zero.
     """
     firing_tests = firing_tests or []
     clay_body_names = clay_body_names or {}
@@ -211,6 +217,25 @@ def bench_sheet_html(
 {''.join(layer_chemistry)}
 """
 
+    bucket_rows = ""
+    if bucket is not None:
+        # Name the bucket first: a glaze can have several, and a sheet that
+        # does not say which one it came from cannot be matched to a bucket.
+        bucket_rows += (
+            "\n  <tr><td>Bucket</td>"
+            f"<td><b>{html.escape(bucket_sheet_label(bucket))}</b></td></tr>"
+        )
+        if bucket.specific_gravity is not None:
+            bucket_rows += (
+                f"\n  <tr><td>Bucket SG</td>"
+                f"<td><b>{float(bucket.specific_gravity):.2f}</b></td></tr>"
+            )
+        if bucket.grams_left is not None:
+            bucket_rows += (
+                f"\n  <tr><td>Left in bucket</td>"
+                f"<td><b>{float(bucket.grams_left):,.0f} g</b></td></tr>"
+            )
+
     notes = html.escape(str(recipe.notes or "")) or "—"
     tags_line = f"<div class='tags'>Tags: {html.escape(tags)}</div>" if tags else ""
     chemistry_line = (
@@ -263,7 +288,7 @@ def bench_sheet_html(
   <tr><td>Target cone</td><td><b>{cone}</b></td></tr>
   <tr><td>Batch</td><td><b>{batch_as_entered}</b></td></tr>
   <tr><td>Base glaze</td><td><b>{base_grams(rows):,.2f} g</b></td></tr>
-  <tr><td>Total incl. additions</td><td><b>{total_grams(rows):,.2f} g</b></td></tr>
+  <tr><td>Total incl. additions</td><td><b>{total_grams(rows):,.2f} g</b></td></tr>{bucket_rows}
 </table>
 {tags_line}
 {chemistry_line}
@@ -463,14 +488,17 @@ def bucket_label_html(
     recipe,
     rows: list[BenchSheetRow],
     mixed_on: str = "",
-    target_sg: float | None = None,
+    specific_gravity: float | None = None,
+    grams_left: float | None = None,
 ) -> str:
     """A small label for the bucket a glaze is stored in.
 
     Studios label buckets by hand; this is the same information a potter
     writes on masking tape -- what it is, what cone, how much, when it was
-    mixed, and the specific gravity to top it up to -- laid out to print at
-    about 4 x 3 inches and taped on.
+    mixed, its specific gravity and how much is left -- laid out to print at
+    about 4 x 3 inches and taped on. `mixed_on`, `specific_gravity` and
+    `grams_left` come from the bucket record the caller chose; a value that
+    was never recorded prints a dash, never a zero.
     """
     name = html.escape(str(getattr(recipe, "name", "") or "Untitled glaze"))
     cone = html.escape(str(getattr(recipe, "target_cone", "") or "cone not set"))
@@ -478,7 +506,8 @@ def bucket_label_html(
     batch_unit = html.escape(str(getattr(recipe, "batch_weight_unit", "g") or "g"))
     batch_text = f"{float(batch):g} {batch_unit}" if batch else "batch not set"
     mixed = html.escape(str(mixed_on or "")) or "\u2014"
-    sg = f"{float(target_sg):.2f}" if target_sg else "\u2014"
+    sg = "\u2014" if specific_gravity is None else f"{float(specific_gravity):.2f}"
+    left = f"{float(grams_left):,.0f} g" if grams_left is not None else "\u2014"
     additions = [row for row in rows if row.is_addition]
     additions_text = (
         ", ".join(f"{html.escape(row.material_name)} {row.amount:g}%" for row in additions)
@@ -498,7 +527,7 @@ def bucket_label_html(
   .cone {{ font-size: 12.5pt; font-weight: 700; margin: 0 0 .06in; }}
   table {{ width: 100%; border-collapse: collapse; font-size: 9pt; }}
   td {{ padding: .02in 0; vertical-align: top; }}
-  td.k {{ color: #555; width: 34%; }}
+  td.k {{ color: #555; width: 34%; padding-right: .06in; }}
   .adds {{ font-size: 8pt; color: #333; margin-top: .06in; }}
   .foot {{ font-size: 7pt; color: #666; margin-top: .05in; }}
 </style>
@@ -509,7 +538,8 @@ def bucket_label_html(
   <table>
     <tr><td class="k">Batch</td><td><b>{batch_text}</b></td></tr>
     <tr><td class="k">Mixed</td><td>{mixed}</td></tr>
-    <tr><td class="k">Target SG</td><td><b>{sg}</b></td></tr>
+    <tr><td class="k">SG</td><td><b>{sg}</b></td></tr>
+    <tr><td class="k">Left</td><td><b>{left}</b></td></tr>
     <tr><td class="k">Base / total</td><td>{base_grams(rows):,.0f} g / {total_grams(rows):,.0f} g</td></tr>
   </table>
   <div class="adds">Additions: {additions_text}</div>

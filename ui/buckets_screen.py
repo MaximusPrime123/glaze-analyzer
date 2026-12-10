@@ -1,0 +1,172 @@
+"""
+Glaze Buckets tab: the buckets of mixed glaze in the studio, with the recipe
+each one holds, its mix date, batch size, specific gravity and how much is
+left. Edit/Delete sit next to the recipe name, the same reachable place the
+Clay Bodies tab uses, and the amount left is an editable field rather than a
+separate "use some" action -- a potter adjusts it after a glaze session.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from typing import Optional
+
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.buckets import Bucket, delete_bucket, list_buckets, remaining_percent
+from core.models import list_recipes
+from ui.bucket_dialog import BucketDialog
+from ui.error_reporting import report_write_failure
+from ui.table_cells import compact_table, tooltip_cells
+
+COL_RECIPE = 0
+COL_EDIT = 1
+COL_DELETE = 2
+COL_MIXED = 3
+COL_BATCH = 4
+COL_SG = 5
+COL_LEFT = 6
+COL_SHARE = 7
+COL_NOTES = 8
+
+
+class BucketsScreen(QWidget):
+    changed = Signal()
+
+    def __init__(self, conn, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._conn = conn
+
+        self.add_button = QPushButton("+ New bucket…", self)
+        self.add_button.clicked.connect(self._on_add_clicked)
+
+        header_row = QHBoxLayout()
+        header_row.addWidget(QLabel("<b>Glaze Buckets</b>", self))
+        header_row.addStretch(1)
+        header_row.addWidget(self.add_button)
+
+        self.count_label = QLabel(self)
+        self.count_label.setStyleSheet("color: #666;")
+
+        self.table = QTableWidget(0, 9, self)
+        self.table.setHorizontalHeaderLabels(
+            ["Recipe", "", "", "Mixed", "Batch (g)", "SG", "Left (g)", "Left %", "Notes"]
+        )
+        compact_table(self.table, stretch_columns=(COL_RECIPE, COL_NOTES))
+        self.table.setColumnWidth(COL_EDIT, 45)
+        self.table.setColumnWidth(COL_DELETE, 30)
+        self.table.setColumnWidth(COL_MIXED, 85)
+        self.table.setColumnWidth(COL_BATCH, 75)
+        self.table.setColumnWidth(COL_SG, 55)
+        self.table.setColumnWidth(COL_LEFT, 75)
+        self.table.setColumnWidth(COL_SHARE, 60)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(header_row)
+        layout.addWidget(self.count_label)
+        layout.addWidget(self.table)
+
+        self.refresh()
+
+    def refresh(self) -> None:
+        buckets = list_buckets(self._conn)
+        names = {recipe.id: recipe.name for recipe in list_recipes(self._conn)}
+        self.count_label.setText(
+            f"{len(buckets)} bucket{'s' if len(buckets) != 1 else ''}"
+        )
+        has_recipes = bool(names)
+        self.add_button.setEnabled(has_recipes)
+        self.add_button.setToolTip(
+            "" if has_recipes else "Save a recipe first: a bucket holds one."
+        )
+
+        self.table.setRowCount(len(buckets))
+        for row, bucket in enumerate(buckets):
+            self.table.setItem(
+                row, COL_RECIPE, QTableWidgetItem(names.get(bucket.recipe_id, "Unknown recipe"))
+            )
+
+            edit_btn = QPushButton("Edit", self.table)
+            edit_btn.clicked.connect(
+                lambda checked=False, bucket_id=bucket.id: self._on_edit_clicked(bucket_id)
+            )
+            self.table.setCellWidget(row, COL_EDIT, edit_btn)
+
+            delete_btn = QPushButton("✕", self.table)
+            delete_btn.setToolTip("Delete this bucket record")
+            delete_btn.clicked.connect(
+                lambda checked=False, bucket_id=bucket.id, name=names.get(bucket.recipe_id, "this bucket"): self._on_delete_clicked(bucket_id, name)
+            )
+            self.table.setCellWidget(row, COL_DELETE, delete_btn)
+
+            self.table.setItem(row, COL_MIXED, QTableWidgetItem(bucket.mixed_on or "—"))
+            self.table.setItem(
+                row, COL_BATCH, QTableWidgetItem(_grams(bucket.batch_grams))
+            )
+            self.table.setItem(
+                row,
+                COL_SG,
+                QTableWidgetItem(
+                    f"{bucket.specific_gravity:.2f}"
+                    if bucket.specific_gravity is not None
+                    else "—"
+                ),
+            )
+            self.table.setItem(row, COL_LEFT, QTableWidgetItem(_grams(bucket.grams_left)))
+            share = remaining_percent(bucket)
+            self.table.setItem(
+                row, COL_SHARE, QTableWidgetItem("—" if share is None else f"{share:g}%")
+            )
+            self.table.setItem(row, COL_NOTES, QTableWidgetItem(bucket.notes or ""))
+        self.table.resizeRowsToContents()
+        tooltip_cells(self.table)
+
+    def _on_add_clicked(self) -> None:
+        dialog = BucketDialog(self._conn, parent=self)
+        if dialog.exec() and dialog.saved_bucket is not None:
+            self.refresh()
+            self.changed.emit()
+
+    def _on_edit_clicked(self, bucket_id: int) -> None:
+        existing = next((b for b in list_buckets(self._conn) if b.id == bucket_id), None)
+        if existing is None:
+            return  # deleted from under us -- nothing to edit
+        dialog = BucketDialog(self._conn, existing_bucket=existing, parent=self)
+        if dialog.exec() and dialog.saved_bucket is not None:
+            self.refresh()
+            self.changed.emit()
+
+    def _on_delete_clicked(self, bucket_id: int, recipe_name: str) -> None:
+        confirm = QMessageBox.question(
+            self,
+            "Delete bucket",
+            f"Remove the {recipe_name} bucket from the list? The recipe is not touched.",
+        )
+        if confirm != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            delete_bucket(self._conn, bucket_id)
+        except sqlite3.Error as exc:
+            report_write_failure(
+                self, "Couldn't delete the bucket", exc, summary="The bucket is still listed."
+            )
+            return
+        self.refresh()
+        self.changed.emit()
+
+
+def _grams(value: Optional[float]) -> str:
+    return "—" if value is None else f"{value:,.0f}"

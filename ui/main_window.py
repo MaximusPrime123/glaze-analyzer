@@ -82,6 +82,14 @@ from ui.materials_browser import MaterialsBrowser
 from ui.firing_history_panel import FiringHistoryPanel
 from ui.recipe_log_screen import RecipeLogScreen
 from ui.clay_bodies_screen import ClayBodiesScreen
+from ui.buckets_screen import BucketsScreen
+from core.buckets import (
+    Bucket,
+    bucket_choice_label,
+    latest_bucket,
+    list_buckets_for_recipe,
+    update_bucket,
+)
 from ui.recipe_comparison_screen import RecipeComparisonScreen
 from ui.line_blend_dialog import LineBlendDialog
 from ui.triaxial_dialog import TriaxialDialog
@@ -329,6 +337,11 @@ class MainWindow(QMainWindow):
         # same way the firing-tests -> recipe-log wiring above does.
         self.clay_bodies_screen.changed.connect(self.chem_panel.refresh_clay_bodies)
 
+        # Buckets of mixed glaze: what is in them and how much is left. They
+        # follow the recipe list (a bucket names a recipe), so a save or delete
+        # refreshes this tab with the rest (see _refresh_library_views).
+        self.buckets_screen = BucketsScreen(self.conn, self)
+
         self.recipe_comparison_screen = RecipeComparisonScreen(self.conn, self.cache, self)
 
         self.kiln_log_screen = KilnLogScreen(self.conn, self)
@@ -346,6 +359,7 @@ class MainWindow(QMainWindow):
         side_tabs.addTab(self.materials_browser, "Materials Database")
         side_tabs.addTab(self.materials_audit_screen, "Materials Audit")
         side_tabs.addTab(self.clay_bodies_screen, "Clay Bodies")
+        side_tabs.addTab(self.buckets_screen, "Glaze Buckets")
         side_tabs.addTab(firing_history_scroll, "Firing History")
         side_tabs.addTab(self.kiln_log_screen, "Kiln Log")
         side_tabs.addTab(self.recipe_log_screen, "Recipe Log")
@@ -405,7 +419,10 @@ class MainWindow(QMainWindow):
         text_action.setToolTip("Plain text that can be pasted into Glazy, Insight or HyperGlaze")
         text_action.triggered.connect(self._on_export_recipe_text)
         label_action = file_menu.addAction("Print bucket label…")
-        label_action.setToolTip("A 4x3 in label for the bucket: name, cone, batch, date mixed, target SG")
+        label_action.setToolTip(
+            "A 4x3 in label for the bucket: name, cone, batch, date mixed, "
+            "specific gravity and amount left from its Glaze Buckets record"
+        )
         label_action.triggered.connect(self._on_print_bucket_label)
         shopping_action = file_menu.addAction("Export shopping list…")
         shopping_action.setToolTip("What this batch is short of, as a printable page or plain text")
@@ -758,6 +775,7 @@ class MainWindow(QMainWindow):
         self.recipe_comparison_screen.refresh_recipe_list()
         self.kiln_log_screen.refresh()
         self.materials_audit_screen.refresh()
+        self.buckets_screen.refresh()
         # Variants follows whichever recipe its picker is showing; refresh()
         # reloads the picker, so put that recipe back afterwards.
         shown = self.variants_screen.current_recipe_id()
@@ -1119,6 +1137,32 @@ class MainWindow(QMainWindow):
             return None
         return recipe
 
+    def _choose_bucket(self, recipe) -> tuple[Optional[Bucket], bool]:
+        """Which bucket a label or sheet describes: (bucket, may_continue).
+
+        No record means None and the page prints as it always did. One record
+        is used without asking. Several records are a real choice -- "the
+        newest" is a guess when two buckets of one glaze are in the studio --
+        so the user picks, and cancelling stops the print.
+        """
+        buckets = list_buckets_for_recipe(self.conn, recipe.id)
+        if not buckets:
+            return None, True
+        if len(buckets) == 1:
+            return buckets[0], True
+        labels = [bucket_choice_label(bucket) for bucket in buckets]
+        choice, ok = QInputDialog.getItem(
+            self,
+            "Which bucket?",
+            f"{recipe.name} is in {len(buckets)} buckets. Print for which one?",
+            labels,
+            0,
+            False,
+        )
+        if not ok or not choice:
+            return None, False
+        return buckets[labels.index(choice)], True
+
     def _on_export_recipe(self) -> None:
         """Write a printable bench sheet (HTML) or a CSV of the loaded recipe."""
         if self.current_recipe_id is None:
@@ -1147,7 +1191,10 @@ class MainWindow(QMainWindow):
                 text = recipe_csv(rows)
                 Path(chosen).write_text(text, encoding="utf-8")
             else:
-                page = self._bench_sheet_page(recipe)
+                bucket, ok = self._choose_bucket(recipe)
+                if not ok:
+                    return
+                page = self._bench_sheet_page(recipe, bucket)
                 if wants_pdf:
                     write_pdf(
                         page,
@@ -1163,8 +1210,15 @@ class MainWindow(QMainWindow):
             return
         self.statusBar().showMessage(f"Exported to {Path(chosen).name}", 6000)
 
-    def _bench_sheet_page(self, recipe) -> str:
-        """The bench sheet for one recipe, with its chemistry and tile photo."""
+    def _bench_sheet_page(self, recipe, bucket=None) -> str:
+        """The bench sheet for one recipe, with its chemistry and tile photo.
+
+        `bucket` is the record the sheet should describe; None means the newest
+        one, which is what the recipe book uses -- one page per recipe cannot
+        stop to ask per page.
+        """
+        if bucket is None:
+            bucket = latest_bucket(self.conn, recipe.id)
         batch_grams = convert(recipe.batch_weight, recipe.batch_weight_unit, "g")
         materials = self.cache.as_dict()
         rows = bench_sheet_rows(recipe, materials, batch_grams)
@@ -1192,6 +1246,7 @@ class MainWindow(QMainWindow):
             layered_details(self.conn, recipe.id, firing_tests),
             chemistry,
             str(photo) if photo is not None else None,
+            bucket,
         )
 
     def _on_export_recipe_book(self) -> None:
@@ -1662,20 +1717,45 @@ class MainWindow(QMainWindow):
         recipe = get_recipe(self.conn, self.current_recipe_id)
         if recipe is None:
             return
-        default_date = recipe.mixed_on or date.today().isoformat()
+        # The chosen bucket supplies the specific gravity and the amount left,
+        # so the label and the Glaze Buckets tab cannot disagree. Without a
+        # record the label prints dashes, as before.
+        bucket, ok = self._choose_bucket(recipe)
+        if not ok:
+            return
+        default_date = (
+            (bucket.mixed_on if bucket is not None else "")
+            or recipe.mixed_on
+            or date.today().isoformat()
+        )
         mixed_on, ok = QInputDialog.getText(
             self, "Bucket label", "Date mixed (shown on the label):", text=default_date
         )
         if not ok:
             return
+        mixed_on = mixed_on.strip()
         try:
-            set_recipe_mixed_on(self.conn, recipe.id, mixed_on.strip())
+            if bucket is not None:
+                # The typed date belongs to the bucket, not only the recipe:
+                # the tab lists buckets by mix date.
+                bucket.mixed_on = mixed_on
+                update_bucket(self.conn, bucket)
+            set_recipe_mixed_on(self.conn, recipe.id, mixed_on)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Date not saved", str(exc))
+            return
         except sqlite3.Error as exc:
             report_write_failure(self, "Couldn't remember the mix date", exc)
             return
         batch_grams = convert(recipe.batch_weight, recipe.batch_weight_unit, "g")
         rows = bench_sheet_rows(recipe, self.cache.as_dict(), batch_grams)
-        page = bucket_label_html(recipe, rows, mixed_on=mixed_on.strip())
+        page = bucket_label_html(
+            recipe,
+            rows,
+            mixed_on=mixed_on,
+            specific_gravity=bucket.specific_gravity if bucket is not None else None,
+            grams_left=bucket.grams_left if bucket is not None else None,
+        )
         safe_name = "".join(
             ch if ch.isalnum() or ch in " -_" else "_" for ch in recipe.name
         ).strip() or "recipe"
@@ -1692,7 +1772,14 @@ class MainWindow(QMainWindow):
         except (OSError, RuntimeError) as exc:
             report_write_failure(self, "Couldn't write the label", exc)
             return
-        self.statusBar().showMessage(f"Label written to {Path(chosen).name}", 6000)
+        if bucket is None:
+            message = (
+                f"Label written to {Path(chosen).name}; no Glaze Buckets record, "
+                "so SG and amount left are blank."
+            )
+        else:
+            message = f"Label written to {Path(chosen).name}"
+        self.statusBar().showMessage(message, 6000)
 
     def _on_export_shopping_list(self) -> None:
         entries = shopping_list_items(self.inventory_panel.current_needs())

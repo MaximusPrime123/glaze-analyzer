@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -353,6 +353,27 @@ CREATE TABLE IF NOT EXISTS projects (
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- ---------------------------------------------------------------------
+-- Buckets: a batch of glaze that was mixed and is sitting in a bucket.
+-- The recipe says what it is; this row says when it was mixed, how big the
+-- batch was, what it measured and how much is left. Deleting a recipe takes
+-- its buckets with it: a bucket whose glaze is gone cannot be weighed,
+-- topped up or reprinted.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS buckets (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipe_id           INTEGER REFERENCES recipes(id) ON DELETE CASCADE,
+    mixed_on            TEXT NOT NULL DEFAULT '',    -- YYYY-MM-DD, '' = not recorded
+    batch_grams         REAL,                        -- NULL = not recorded
+    specific_gravity    REAL,                        -- NULL = not measured
+    grams_left          REAL,                        -- NULL = not measured
+    notes               TEXT NOT NULL DEFAULT '',
+    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_buckets_recipe ON buckets(recipe_id);
 """
 
 

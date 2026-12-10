@@ -1667,6 +1667,50 @@ columns from the text alone.
 
 New suite: `verify_layering` (38 checks).
 
+### Glaze buckets
+
+A recipe says what a glaze is; a bucket says what is actually in the studio.
+The new **Glaze Buckets** tab has one row per mixed batch: its recipe, mix
+date, batch weight, specific gravity and amount left (`core/buckets.py`,
+`ui/buckets_screen.py`, `ui/bucket_dialog.py`). A bucket points at a recipe
+through `buckets.recipe_id`; deleting the recipe deletes its buckets, because
+a bucket whose glaze is gone cannot be weighed or topped up.
+
+The dialog treats a blank number as "not recorded", and the table shows it as
+an em dash, so an unmeasured specific gravity cannot be read as 1.00. Values
+that cannot be true -- a negative amount, more left than was mixed, an SG
+outside 0.5-3.0, a date that is not a date -- are refused on the form with a
+message, and nothing is saved. The table also shows how much of the batch is
+left as a percentage when both weights are known. Every field can be edited
+later, since a bucket is often entered from the label on the side.
+
+The tab follows the recipe list: a save, delete, duplicate, blend or restore
+refreshes it with the other library views. Schema version is 6; an older
+database gains the empty table when it opens.
+
+**On the printed pages.** *File → Print bucket label…* and the bench sheet
+take the specific gravity and the amount left from the recipe's newest bucket
+record (`latest_bucket`), so a label and the tab cannot disagree. The label's
+SG row is now labelled "SG", not "Target SG", because the number is what the
+bucket recorded. The date typed for the label is saved on the bucket too.
+A missing value prints a dash on the label and is left out of the bench
+sheet's header, never printed as a zero. With no bucket record both pages
+behave as before, and the status bar says why. A bench sheet also uses it in
+the recipe book and both PDF exports, since they share one page builder.
+
+**Choosing the bucket.** A glaze can be in more than one bucket at once. When
+it is, *Print bucket label…* and the bench-sheet export ask which bucket the
+page is for (`_choose_bucket`), listing each one by mix date, batch, SG and
+amount left (`bucket_choice_label`). One record is used without asking;
+cancelling the picker prints nothing. The sheet's header names the bucket it
+used ("mixed 2026-11-01 · 500 g batch") above its SG and amount-left rows, so
+two sheets for one recipe can be told apart. The recipe book still uses each
+recipe's newest bucket: one page per recipe cannot stop and ask per page.
+
+New suite: `verify_buckets` (37 checks); `verify_print_export` and
+`verify_main_window_wiring` grew for the label, sheet and picker checks. All
+3135 automated checks pass across 75 suites.
+
 ## Not built yet / known limitations
 
 The web-search material-analysis prefill is the one stretch goal still
@@ -1693,6 +1737,7 @@ importable but is still kept as reference rather than imported automatically.
 The firing-time fit warning covers the body recorded on the test; a
 firing saved without a body cannot be checked against the pairing's history.
 The unified archive deliberately leaves out
-`inventory_movements` and `undo_journal` (both are local working history) and
-orphan photos. And the accessibility pass covered the previous pass's dialogs,
+`inventory_movements` and `undo_journal` (both are local working history), the
+`buckets` table (a bucket is a local stock record, and its amounts change
+every session) and orphan photos. And the accessibility pass covered the previous pass's dialogs,
 not Preferences or Stock history.

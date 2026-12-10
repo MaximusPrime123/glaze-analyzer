@@ -1,0 +1,151 @@
+"""
+Add/Edit Bucket dialog: the recipe, the mix date, the batch size, the
+specific gravity and how much is left.
+
+The three numbers are optional and typed as text, because a blank field means
+"not recorded" and a spin box would have to invent a zero for that. Blank is
+shown as an em dash in the table, never as 0 g or 1.00 SG.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from datetime import date
+from typing import Optional
+
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFormLayout,
+    QLabel,
+    QLineEdit,
+    QTextEdit,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.buckets import Bucket, add_bucket, update_bucket
+from core.models import list_recipes
+from ui.error_reporting import report_write_failure
+
+
+def _number(text: str) -> Optional[float]:
+    """A typed number, or None for a blank field. A comma is ignored."""
+    cleaned = text.strip().replace(",", "")
+    if not cleaned:
+        return None
+    return float(cleaned)
+
+
+def _text_from(value: Optional[float]) -> str:
+    return "" if value is None else f"{value:g}"
+
+
+class BucketDialog(QDialog):
+    def __init__(self, conn, existing_bucket: Optional[Bucket] = None, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        self._conn = conn
+        self._existing = existing_bucket
+        self.saved_bucket: Optional[Bucket] = None
+
+        self.setWindowTitle("Edit Bucket" if existing_bucket else "New Bucket")
+        self.resize(400, 330)
+
+        self.recipe_combo = QComboBox(self)
+        for recipe in list_recipes(conn):
+            self.recipe_combo.addItem(recipe.name, recipe.id)
+        if existing_bucket is not None and existing_bucket.recipe_id is not None:
+            index = self.recipe_combo.findData(existing_bucket.recipe_id)
+            if index >= 0:
+                self.recipe_combo.setCurrentIndex(index)
+
+        self.mixed_edit = QLineEdit(
+            existing_bucket.mixed_on if existing_bucket else date.today().isoformat(), self
+        )
+        self.mixed_edit.setPlaceholderText("YYYY-MM-DD")
+
+        self.batch_edit = QLineEdit(
+            _text_from(existing_bucket.batch_grams) if existing_bucket else "", self
+        )
+        self.batch_edit.setPlaceholderText("e.g. 4000 (blank = not recorded)")
+
+        self.sg_edit = QLineEdit(
+            _text_from(existing_bucket.specific_gravity) if existing_bucket else "", self
+        )
+        self.sg_edit.setPlaceholderText("e.g. 1.42 (blank = not measured)")
+
+        self.left_edit = QLineEdit(
+            _text_from(existing_bucket.grams_left) if existing_bucket else "", self
+        )
+        self.left_edit.setPlaceholderText("e.g. 1200 (blank = not measured)")
+
+        self.notes_edit = QTextEdit(self)
+        self.notes_edit.setFixedHeight(60)
+        self.notes_edit.setPlaceholderText("Notes (bucket size, water added, where it lives)")
+        if existing_bucket is not None:
+            self.notes_edit.setPlainText(existing_bucket.notes)
+
+        self.error_label = QLabel(self)
+        self.error_label.setStyleSheet("color: #c62828;")
+        self.error_label.setWordWrap(True)
+        self.error_label.setVisible(False)
+
+        form = QFormLayout()
+        form.addRow("Recipe *", self.recipe_combo)
+        form.addRow("Mixed on", self.mixed_edit)
+        form.addRow("Batch (g)", self.batch_edit)
+        form.addRow("Specific gravity", self.sg_edit)
+        form.addRow("Amount left (g)", self.left_edit)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
+        )
+        if existing_bucket is not None:
+            buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Save changes")
+        buttons.accepted.connect(self._on_accept)
+        buttons.rejected.connect(self.reject)
+
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(QLabel("Notes", self))
+        layout.addWidget(self.notes_edit)
+        layout.addWidget(self.error_label)
+        layout.addWidget(buttons)
+
+    def _show_error(self, message: str) -> None:
+        self.error_label.setText(message)
+        self.error_label.setVisible(True)
+
+    def _on_accept(self) -> None:
+        self.error_label.setVisible(False)
+        try:
+            bucket = Bucket(
+                id=self._existing.id if self._existing else None,
+                recipe_id=self.recipe_combo.currentData(),
+                mixed_on=self.mixed_edit.text().strip(),
+                batch_grams=_number(self.batch_edit.text()),
+                specific_gravity=_number(self.sg_edit.text()),
+                grams_left=_number(self.left_edit.text()),
+                notes=self.notes_edit.toPlainText().strip(),
+            )
+        except ValueError:
+            self._show_error("Amounts and specific gravity must be numbers, without units.")
+            return
+
+        try:
+            if self._existing:
+                update_bucket(self._conn, bucket)
+            else:
+                add_bucket(self._conn, bucket)
+        except ValueError as exc:
+            # A rule about what was typed (an impossible amount, a bad date):
+            # show it on the form and leave everything in place.
+            self._show_error(str(exc))
+            return
+        except sqlite3.Error as exc:
+            report_write_failure(self, "Couldn't save the bucket", exc)
+            return
+
+        self.saved_bucket = bucket
+        self.accept()

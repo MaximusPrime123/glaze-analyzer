@@ -95,12 +95,15 @@ def run_html_checks() -> None:
         name="Cone 6 Clear",
     )
     rows = make_rows()
-    label = bucket_label_html(recipe, rows, mixed_on="2026-12-06", target_sg=1.45)
+    label = bucket_label_html(
+        recipe, rows, mixed_on="2026-12-06", specific_gravity=1.45, grams_left=1250
+    )
     check("label carries the recipe name", "Cone 6 Clear" in label)
     check("label carries the cone", "cone 6" in label)
     check("label carries the batch as entered", "2000 g" in label)
     check("label carries the mix date", "2026-12-06" in label)
-    check("label carries the target SG", "1.45" in label)
+    check("label carries the specific gravity", '<td class="k">SG</td><td><b>1.45' in label)
+    check("label carries the amount left", '<td class="k">Left</td><td><b>1,250 g' in label)
     check("label names the additions", "Cobalt Oxide 2%" in label)
     check("label is sized for a 4x3 sheet", "size: 4in 3in" in label)
     check("label shows base and total grams", "2,000 g" in label and "2,040 g" in label)
@@ -117,7 +120,8 @@ def run_html_checks() -> None:
     plain = bucket_label_html(recipe_with([item(1, 100)]), [BenchSheetRow("Silica", 100.0, "percent", 1000.0, False)])
     check("no additions reads 'none'", "Additions: none" in plain)
     check("missing mix date shows a dash", "\u2014" in plain)
-    check("missing SG shows a dash", "Target SG</td><td><b>\u2014" in plain)
+    check("missing SG shows a dash", '<td class="k">SG</td><td><b>\u2014' in plain)
+    check("missing amount left shows a dash", '<td class="k">Left</td><td><b>\u2014' in plain)
 
     print("== shopping list HTML ==")
     entries = sample_entries()
@@ -265,7 +269,7 @@ def run_pdf_checks() -> None:
 
         label_target = Path(tmp) / "label.pdf"
         write_pdf(
-            bucket_label_html(recipe, rows, mixed_on="2026-12-06", target_sg=1.4),
+            bucket_label_html(recipe, rows, mixed_on="2026-12-06", specific_gravity=1.4),
             label_target,
             page_size_mm=(101.6, 76.2),  # 4 x 3 inches
             margin_mm=4.0,

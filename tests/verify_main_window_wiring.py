@@ -27,7 +27,7 @@ import sqlite3
 import sys
 import tempfile
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
 
 import ui.main_window as main_window_module
 import ui.recipe_editor as recipe_editor
+from core.buckets import Bucket, add_bucket, bucket_choice_label, list_buckets_for_recipe
 from core.database import init_db
 from ui_dialog_support import table_state
 from core.material_merge import merge_materials
@@ -105,6 +106,26 @@ def main() -> int:
     recipe_id = add_recipe(conn, Recipe(id=None, name="Wiring clear", target_cone="cone 6"))
     add_recipe(conn, Recipe(id=None, name="Never fired matte", target_cone="cone 6"))
     add_firing_test(conn, FiringTest(id=None, recipe_id=recipe_id, date_fired="2026-08-20"))
+    add_bucket(
+        conn,
+        Bucket(
+            recipe_id=recipe_id,
+            mixed_on="2026-08-19",
+            batch_grams=2000,
+            specific_gravity=1.43,
+            grams_left=800,
+        ),
+    )
+    add_bucket(
+        conn,
+        Bucket(
+            recipe_id=recipe_id,
+            mixed_on="2026-08-01",
+            batch_grams=1000,
+            specific_gravity=1.30,
+            grams_left=500,
+        ),
+    )
     conn.close()
 
     app = QApplication.instance() or QApplication([])
@@ -117,8 +138,57 @@ def main() -> int:
     try:
         print("== tabs ==")
         labels = [window.side_tabs.tabText(i) for i in range(window.side_tabs.count())]
-        for label in ("Kiln Log", "Variants", "Materials Audit", "Firing History"):
+        for label in (
+            "Kiln Log",
+            "Variants",
+            "Materials Audit",
+            "Firing History",
+            "Glaze Buckets",
+        ):
             check(f"tab present: {label}", label in labels, str(labels))
+
+        print("== bucket numbers reach the bench sheet ==")
+        # The one seam between the new tab and the printed sheet: the sheet
+        # reads the recipe's newest bucket record, not the editor's fields.
+        page = window._bench_sheet_page(get_recipe(window.conn, recipe_id))
+        check(
+            "the bench sheet carries the bucket's specific gravity",
+            "Bucket SG" in page and "1.43" in page,
+            "Bucket SG missing",
+        )
+        check(
+            "the bench sheet carries the amount left",
+            "Left in bucket" in page and "800 g" in page,
+            "amount left missing",
+        )
+
+        print("== choosing which bucket to print ==")
+        buckets = list_buckets_for_recipe(window.conn, recipe_id)
+        check("the recipe has two buckets", len(buckets) == 2, str(len(buckets)))
+        older = buckets[-1]
+        with patch(
+            "ui.main_window.QInputDialog.getItem",
+            return_value=(bucket_choice_label(older), True),
+        ):
+            picked, proceed = window._choose_bucket(get_recipe(window.conn, recipe_id))
+        check(
+            "the picker returns the bucket the user chose",
+            proceed and picked is not None and picked.id == older.id,
+            "None" if picked is None else str(picked.id),
+        )
+        with patch("ui.main_window.QInputDialog.getItem", return_value=("", False)):
+            picked, proceed = window._choose_bucket(get_recipe(window.conn, recipe_id))
+        check(
+            "cancelling the picker does not print",
+            not proceed and picked is None,
+            f"proceed={proceed}, picked={picked}",
+        )
+        older_page = window._bench_sheet_page(get_recipe(window.conn, recipe_id), older)
+        check(
+            "the sheet names the chosen bucket, not the newest",
+            "2026-08-01" in older_page and "1.30" in older_page and "2026-08-19" not in older_page,
+            "chosen bucket not named",
+        )
 
         print("== menus ==")
         menus = [action.text().replace("&", "") for action in window.menuBar().actions()]
