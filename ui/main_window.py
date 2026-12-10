@@ -46,6 +46,7 @@ from core.backup import (
 from core.chemistry.advice import firing_advice
 from core.chemistry.summary import summarize_chemistry, summary_line
 from core.database import DEFAULT_DB_PATH, get_connection
+from core.glazy import glazy_text
 from core.hazards import flag_materials
 from core.layering import layered_details
 from core.export import (
@@ -420,6 +421,11 @@ class MainWindow(QMainWindow):
         text_action = file_menu.addAction("Export recipe as text…")
         text_action.setToolTip("Plain text that can be pasted into Glazy, Insight or HyperGlaze")
         text_action.triggered.connect(self._on_export_recipe_text)
+        glazy_action = file_menu.addAction("Export for Glazy…")
+        glazy_action.setToolTip(
+            "Text for Glazy's recipe import box: name, cone and one material per line"
+        )
+        glazy_action.triggered.connect(self._on_export_for_glazy)
         label_action = file_menu.addAction("Print bucket label…")
         label_action.setToolTip(
             "A 4x3 in label for the bucket: name, cone, batch, date mixed, "
@@ -1130,6 +1136,28 @@ class MainWindow(QMainWindow):
             report_write_failure(self, "Couldn't export the recipe", exc)
             return
         self.statusBar().showMessage(f"Exported text to {Path(chosen).name}", 6000)
+
+    def _on_export_for_glazy(self) -> None:
+        """Write text for Glazy's recipe import box (File -> Export for Glazy)."""
+        recipe = self._loaded_recipe_for_export()
+        if recipe is None:
+            return
+        suggested = self._suggested_export_path(recipe, " glazy.txt")
+        chosen, _selected_filter = QFileDialog.getSaveFileName(
+            self, "Export for Glazy", str(suggested), "Text file (*.txt)"
+        )
+        if not chosen:
+            return
+        batch_grams = convert(recipe.batch_weight, recipe.batch_weight_unit, "g")
+        rows = bench_sheet_rows(recipe, self.cache.as_dict(), batch_grams)
+        try:
+            Path(chosen).write_text(glazy_text(recipe, rows), encoding="utf-8")
+        except OSError as exc:
+            report_write_failure(self, "Couldn't export the recipe", exc)
+            return
+        self.statusBar().showMessage(
+            f"Exported Glazy text to {Path(chosen).name}", 6000
+        )
 
     def _suggested_export_path(self, recipe, suffix: str) -> Path:
         """A safe, dated file name for an export, in the database's folder."""

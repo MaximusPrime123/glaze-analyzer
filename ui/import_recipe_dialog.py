@@ -16,6 +16,7 @@ starts a new recipe with them.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QTimer
@@ -24,17 +25,21 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
+    QFileDialog,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
     QMessageBox,
     QPlainTextEdit,
+    QPushButton,
     QTableWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from core.glazy import parse_glazy
 from core.models import Material
-from core.recipe_import import GRAMS, PERCENT, parse_recipe_text
+from core.recipe_import import GRAMS, PERCENT
 from ui.add_material_dialog import AddMaterialDialog
 from ui.material_search_field import MaterialSearchField
 from ui.materials_cache import MaterialsCache
@@ -66,8 +71,10 @@ class ImportRecipeDialog(QDialog):
             "Whiting 20\n"
             "+ Cobalt Oxide 2\n\n"
             "Weights work too (\"Silica 250 g\"), and a \"Colorants\" line switches "
-            "the rows below it to additions."
+            "the rows below it to additions. A file saved from Glazy (YAML or "
+            "GlazeChem text) can be opened instead of pasted."
         )
+
 
         self.preview = QTableWidget(0, 3, self)
         self.preview.setHorizontalHeaderLabels(["Material", "Amount", "Section"])
@@ -100,8 +107,16 @@ class ImportRecipeDialog(QDialog):
         self._parse_timer.timeout.connect(self._rebuild_preview)
         self.text_edit.textChanged.connect(self._parse_timer.start)
 
+        open_button = QPushButton("Open a file…", self)
+        open_button.setToolTip("Read a Glazy YAML or GlazeChem text file into the box")
+        open_button.clicked.connect(self._on_open_file)
+        heading = QHBoxLayout()
+        heading.addWidget(QLabel("Paste recipe text:", self))
+        heading.addStretch(1)
+        heading.addWidget(open_button)
+
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel("Paste recipe text:", self))
+        layout.addLayout(heading)
         layout.addWidget(self.text_edit, 1)
         layout.addWidget(
             QLabel("Preview -- correct any material that matched wrongly:", self)
@@ -112,8 +127,26 @@ class ImportRecipeDialog(QDialog):
 
     # -- preview -------------------------------------------------------------
 
+    def _on_open_file(self) -> None:
+        """Load a saved Glazy export into the paste box."""
+        chosen, _selected_filter = QFileDialog.getOpenFileName(
+            self,
+            "Open a recipe file",
+            "",
+            "Glazy or text files (*.yaml *.yml *.txt);;All files (*)",
+        )
+        if not chosen:
+            return
+        try:
+            text = Path(chosen).read_text(encoding="utf-8", errors="replace")
+        except OSError as exc:
+            QMessageBox.warning(self, "Couldn't open the file", str(exc))
+            return
+        self.text_edit.setPlainText(text)
+
     def _rebuild_preview(self) -> None:
-        parsed = parse_recipe_text(self.text_edit.toPlainText())
+        recipes = parse_glazy(self.text_edit.toPlainText())
+        parsed = recipes[0]
         self.suggested_name = parsed.name
         self.suggested_cone = parsed.cone
 
@@ -172,7 +205,9 @@ class ImportRecipeDialog(QDialog):
             self.preview.setCellWidget(index, 2, section)
 
         self.preview.resizeRowsToContents()
-        self._update_summary(parsed, mode, unmatched, mixed_units, left_out_weights)
+        self._update_summary(
+            parsed, mode, unmatched, mixed_units, left_out_weights, len(recipes) - 1
+        )
 
     def _update_summary(
         self,
@@ -181,6 +216,7 @@ class ImportRecipeDialog(QDialog):
         unmatched: int,
         mixed_units: bool,
         left_out_weights: int,
+        extra_recipes: int,
     ) -> None:
         parts = [f"{len(parsed.rows)} row(s) found"]
         if parsed.rows:
@@ -208,6 +244,10 @@ class ImportRecipeDialog(QDialog):
             parts.append(f"cone: {parsed.cone}")
         if parsed.name:
             parts.append(f'name: "{parsed.name}"')
+        if extra_recipes:
+            parts.append(
+                f"{extra_recipes} more recipe(s) in this file -- import them one at a time"
+            )
         if not parsed.rows:
             parts.append("nothing recognized yet")
         self.summary_label.setText(" · ".join(parts))

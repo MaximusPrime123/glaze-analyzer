@@ -1793,6 +1793,39 @@ Suppliers are local to this database, like buckets: the library archive does
 not carry them. New suite: `verify_suppliers` (48 checks).
 All 3258 automated checks pass across 78 suites.
 
+### Glazy import and export
+
+Glazy (glazy.org) is the public recipe database. A recipe page can export
+YAML or GlazeChem text, and Glazy can build a recipe from pasted text. Both
+directions now work (`core/glazy.py`).
+
+**Import.** *File → Import recipe from text…* reads all three shapes:
+
+* Glazy YAML (`Ingredients:` with `Name`, `Percentage` and `Additional`).
+  Materials and analyses in the same file are skipped; only `Type: Recipe`
+  objects with ingredients become recipes.
+* GlazeChem text (`component =` / `amount =` pairs, `name =`, `range =` for
+  the cone). A component that starts with `+` is an addition.
+* Pasted text, as before.
+
+The dialog has a new **Open a file…** button, so a saved export goes straight
+into the preview. A YAML file can hold many recipes; the preview shows the
+first and the summary says how many more are in the file, because a recipe
+import fills one new recipe at a time.
+
+**Export.** *File → Export for Glazy…* writes the text Glazy's import box
+expects: `Recipe: <name>`, `Cone <n>`, then one material per line with its
+stored amount, and `+` before each addition. The name is marked `Recipe:` so a
+name that ends in a number ("Leach 4321") is not read back as a material row.
+No batch line and no notes: Glazy reads every line as a material. The older
+*Export recipe as text…* is unchanged and still carries the batch and notes.
+
+A round trip is checked in the suite: exported text is parsed again and must
+give the same name, cone, amounts and additions.
+
+New suite: `verify_glazy` (57 checks).
+All 3315 automated checks pass across 79 suites.
+
 ## Not built yet / known limitations
 
 The web-search material-analysis prefill is the one stretch goal still
