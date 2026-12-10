@@ -1,0 +1,949 @@
+# Ceramic Glaze Analyzer — User Guide
+
+For a new user. Read Part 1 first. It takes about half an hour and gives you a
+working recipe. Parts 2 and later are reference: open the part you need when
+you need it.
+
+The program is a desktop app for one potter or one small studio. You keep your
+recipes, your material stock, your firings and your tests in one place, on
+your own computer. It does not use the internet.
+
+---
+
+## Contents
+
+**Part 1 — Getting started**
+
+1. What the program does
+2. Install and first start
+3. The window at a glance
+4. Your first recipe, step by step
+
+**Part 2 — The recipe**
+
+5. The recipe editor
+6. Reading the Chemistry tab
+7. Weighing out a batch
+8. Specific gravity and buckets
+
+**Part 3 — Stock and shopping**
+
+9. Inventory
+10. Suppliers, reorder points and the buy list
+11. Shopping list and cost
+
+**Part 4 — Firings and results**
+
+12. Firing history
+13. Kiln log and kiln loads
+14. Hazards and safety
+
+**Part 5 — Finding and comparing**
+
+15. The recipe list, search and tags
+16. Recipe Log, Compare Recipes, Variants
+17. Projects
+18. Recipe history and undo
+
+**Part 6 — Testing and design tools**
+
+19. Line blends and triaxial blends
+20. Physical tests and test curves
+21. Glaze limits
+22. Solve from a target formula
+23. Substitute a material
+24. Prediction vs outcome, and the defect guide
+25. Cone and temperature
+
+**Part 7 — Materials**
+
+26. Materials Database
+27. Materials Audit
+28. Clay bodies
+
+**Part 8 — Getting data in and out**
+
+29. Printable sheets, cards and books
+30. Moving recipes to and from Glazy
+31. Import a recipe from text or a file
+32. Library archive
+
+**Part 9 — Protecting your work**
+
+33. Backups
+34. Verify and restore
+35. Moving to a new computer
+
+**Part 10 — Reference**
+
+36. Preferences
+37. Keyboard shortcuts
+38. Troubleshooting
+39. Words used in this guide
+40. What the numbers can and cannot tell you
+
+---
+
+# Part 1 — Getting started
+
+## 1. What the program does
+
+You type a glaze recipe as percentages. The program tells you:
+
+- the **chemistry** of that recipe, as a unity formula (UMF), a silica-to-alumina
+  ratio, an estimated coefficient of expansion (COE) and an estimated cone;
+- whether the recipe is **short of any material** in your stock;
+- how the recipe **behaved in real firings** that you recorded;
+- whether a **glaze fits a clay body** you also keep in the program.
+
+You can print a bench sheet to weigh from, a bucket label, a recipe card, or a
+shopping list. You can move a recipe to and from [Glazy](https://glazy.org), the
+public recipe site.
+
+What it does not do:
+
+- It does not fire a test for you. Every chemistry number is an **estimate**
+  from the oxide analyses in your material records. The fired result is the
+  only proof.
+- It does not add water, mix, or measure. It only does the arithmetic and keeps
+  the record.
+
+Rule of thumb: use the numbers to choose what to test. Use the kiln to decide.
+
+## 2. Install and first start
+
+There is a ready-made copy. You do not install Python.
+
+1. Copy the whole folder `GlazeAnalyzer` (the one with `GlazeAnalyzer.exe`
+   inside) to a place you can find, for example `Documents\GlazeAnalyzer`.
+   Copy the **whole folder**, not just the `.exe`. The folder holds the program
+   files and your data.
+2. Double-click `GlazeAnalyzer.exe`.
+   If the person who set this up made a desktop shortcut called
+   **Glaze Analyzer**, use that.
+3. The first start creates your database in `data\glaze_analyzer.db` next to
+   the program. It also fills it with about 87 common studio materials, each
+   with an oxide analysis.
+4. Windows may warn about an unknown publisher. Choose **More info → Run
+   anyway**. The program is not signed.
+
+To work on a different computer, copy the whole folder. Your data travels with
+it. See Part 9 for a safer way to move or back up.
+
+If you run it from the source code instead (`python main.py`), that is for
+development. This guide describes the app, and the two run the same way.
+
+## 3. The window at a glance
+
+The window has three columns.
+
+**Left column — your recipes.**
+- **Search name or tag…** box at the top.
+- The project filter under it (All recipes, Unfiled, or one project).
+- The list of saved recipes.
+- Buttons: **New recipe**, **Duplicate**, **Delete**.
+- **Line Blend…** and **Triaxial Blend…** buttons.
+- **Inventory…** button, which opens the stock window.
+- **Save recipe** button at the bottom of this column.
+
+**Middle column — the recipe editor.**
+Name, cone, unit (Percent or Grams), batch weight, specific gravity button,
+tags, notes, and the material tables. Details in Part 2.
+
+**Right column — tabs.**
+Eleven tabs, in this order:
+
+| Tab | What it is for |
+| --- | --- |
+| Chemistry | The numbers for the open recipe |
+| Inventory & Shopping List | What this batch needs against your stock |
+| Materials Database | Every material, with add, edit and delete |
+| Materials Audit | Materials whose analysis cannot be trusted |
+| Clay Bodies | Your clay bodies, for the fit check |
+| Glaze Buckets | The buckets of mixed glaze you have |
+| Firing History | Every firing of the open recipe |
+| Kiln Log | Every firing in the library |
+| Recipe Log | Every saved recipe, as a table |
+| Compare Recipes | Two recipes side by side |
+| Variants | One recipe and its whole family |
+
+The window remembers which tab you used last, and, if the preference is on,
+which recipe you had open.
+
+The **status bar** at the bottom shows short messages: saved, exported, how
+many materials are low, how old your newest backup is. Read it. It is where the
+program tells you what just happened.
+
+## 4. Your first recipe, step by step
+
+We will make a simple cone 6 clear and look at its chemistry.
+
+1. Click **New recipe**. The editor clears.
+2. In **Name**, type `Cone 6 Clear`.
+3. In **Cone**, type `cone 6`. This field is free text. `6`, `cone 6` and
+   `Cone 6 reduction` are all accepted.
+4. Leave the unit on **Percent**. A new recipe starts at a 1000 g batch weight.
+5. In the **Glaze Materials** table, click the first row's material box and type
+   `custer`. Pick **Custer Feldspar** from the list. Type `35` in the amount.
+6. Press Tab or click the next row's material box. Type `silica`, pick
+   **Silica**, amount `25`.
+7. Next row: `whiting`, **Whiting**, amount `20`.
+8. Next row: `epk`, **EPK Kaolin**, amount `20`.
+9. Watch the **Chemistry** tab on the right while you type. It fills in as you
+   go. With these four rows the base total is 100%.
+10. Look at the **Weight (g)** column. At a 1000 g batch, Custer Feldspar shows
+    350 g, Silica 250 g, and so on. That is what you weigh.
+11. Click **Save recipe**. The recipe appears in the left list.
+
+Now add a colorant:
+
+12. In the **Colorants** table, add **Cobalt Oxide** with amount `1`.
+13. The base stays at 100%. Colorants sit on top, the way they do on a recipe
+    card. The batch weight still refers to the base.
+14. Click **Save recipe** again.
+
+Two things to try next:
+
+- **Inventory & Shopping List** tab: it now says what this batch needs and how
+  much you have. If you have not entered stock yet, every row shows as short.
+  Part 3 fixes that.
+- **File → Print bucket label…** if you want to see the printing. Part 8 covers
+  all the exports.
+
+That is the whole loop: type, read, weigh, record. The rest of the guide adds
+detail and the other tabs.
+
+---
+
+# Part 2 — The recipe
+
+## 5. The recipe editor
+
+**Name.** Free text. Make it unique enough to find later: "Cone 6 Clear" and
+"Cone 6 Clear (Jane's)" are two different recipes.
+
+**Cone.** Free text, because real recipes say `6`, `cone 6`, `9-10`,
+`Cone 10 reduction`. It is used for labels, sheets and filtering. It does not
+change any calculation.
+
+**Unit: Percent or Grams.**
+- **Percent** is the normal glaze recipe: the base rows add to 100 and you pick
+  a batch weight to weigh from.
+- **Grams** is a fixed batch: each row is an absolute weight, usually because
+  the recipe is written that way or because it is a small test. The batch-weight
+  field is disabled in this mode.
+
+You can change the unit of a saved recipe. The program converts and keeps the
+proportions. Check the result once after such a change.
+
+**Batch weight.** Type a number and pick g, kg, lb or oz. The **Weight (g)**
+column on both tables then shows what to weigh. Colorants scale off the base
+100, not off the combined total, which matches how recipes are written.
+
+**Specific gravity button** (next to the batch weight). See section 8.
+
+**Tags.** Free text, comma separated: `matte, food safe, customer name`. Tags
+are used by the search box and the Tag manager. They are lower-cased on save.
+
+**Notes.** Anything you want to remember: where the recipe came from, what to
+change next, a firing comment. Notes print on the bench sheet.
+
+**The two tables.**
+- **Glaze Materials** — the base recipe.
+- **Colorants** — additions on top of the base. They do not count toward 100%.
+
+Each row has a material box with search, an amount, and a weight column. Type a
+few letters and pick from the list. If a material is not there, the box offers
+**Add new material…** so you can create it without leaving the recipe.
+
+**Save recipe.** Nothing is written until you press it. If you try to switch
+recipes with unsaved changes, the program asks first. If the program closes
+unexpectedly, it offers to recover the last unsaved draft at the next start.
+
+**Duplicate** copies the recipe and nothing else: no firing history, no photos.
+The copy gets a name ending in `(copy)`.
+
+**Delete** asks first, and removes the recipe's firing tests and revisions with
+it. Photos stay on disk; **Tools → Photo cleanup…** finds those later.
+
+**Undo and Redo** in the Edit menu cover edits inside the editor, not saves.
+For bulk work there is **Edit → Undo bulk change…**, which rolls back the last
+material merge or material import.
+
+## 6. Reading the Chemistry tab
+
+The tab has two halves: a list of oxide values on the left, and detail tabs on
+the right (**Summary**, **Boron Chart**, **Warnings**).
+
+**UMF (unity formula).** The recipe recalculated so the fluxes total 1.0. This
+is the standard way to compare glazes. A row of numbers looks like
+`SiO2 3.2, Al2O3 0.35, CaO 0.6 …`.
+
+**Si:Al ratio.** Silica divided by alumina. Rough zones for cone 6-10 glazes:
+below 3 is stiff and matte-leaning, 3 to 5 is the common glossy range, above 8
+is very fluid or under-fired in look. Treat it as one clue, not a rule.
+
+**COE (coefficient of expansion).** An **estimate** from the oxide analysis,
+using the English & Turner factors. It is used to compare a glaze with a clay
+body. It is not a measured expansion and it is not comparable to a dilatometer
+reading.
+
+**Estimated cone.** From the flux content. It says where the recipe is likely
+to melt, not what your kiln did.
+
+**Stull chart.** Silica against alumina, with the classic zones drawn: glossy,
+matte, satin and the "highest gloss" line. Useful to see quickly where a recipe
+sits and which way to move it.
+
+**Durability triangle.** Flux, alumina and silica on a three-way plot, with the
+safe zone for food-contact use shaded. Outside the zone the program says which
+way the recipe is weak.
+
+**Boron Chart tab.** Boron against the target for the recipe's cone, after the
+Katz / Ceramic Materials Workshop approach. Useful for mid-range glazes where
+boron does most of the fluxing.
+
+**Warnings tab.** Plain-language notes: missing analysis, an untrusted material,
+a value that looks impossible, a colorant with no oxide data.
+
+**Limits…** button. Checks the recipe against a saved set of low/high oxide
+ranges. See section 21.
+
+**Compare to clay body.** Pick one of your clay bodies and the panel shows the
+COE difference, the direction (crazing or shivering) and a low, moderate or
+high risk. This is the standard physics: glaze expands more than the body and
+the glaze crazes; it expands less and the glaze shivers. It compares two
+estimates, so treat it as a warning light.
+
+## 7. Weighing out a batch
+
+Three ways, depending on where you are:
+
+1. **The editor's Weight (g) column.** Set the batch weight and read the grams.
+   This is the everyday way.
+2. **Tools → Bench mode…** A large, high-contrast weigh-out view for standing at
+   the scale. It has a tick-off for each material, **Next unweighed** to jump to
+   the next one, and **Reset** for the next batch. It is a separate window, so
+   you can leave it open on a second screen. If a hazard material is in the
+   recipe, bench mode shows an amber block at the top. If the recipe has several
+   buckets, it asks which one you are weighing for.
+3. **The bench sheet printed from File → Export recipe sheet…** A paper list
+   with the same numbers, plus tags, notes and the firing history.
+
+**Subtract this batch from inventory** (Inventory & Shopping List tab). When you
+have actually mixed, this button takes the grams out of stock and writes a stock
+history entry. It asks before it writes. Use it so the stock figures stay true.
+
+**Scale batch to stock…** works the other way: it sets the batch weight so the
+material you are shortest of is used up. Good for "I have 400 g of frit left,
+how big a batch can I make?"
+
+## 8. Specific gravity and buckets
+
+**Specific gravity button.** Two modes:
+
+- **Measure SG**: weigh a known volume of mixed glaze and get the exact SG.
+  No assumptions.
+- **Water for target SG**: enter the dry batch weight and the SG you want, and
+  it predicts the water to add. This one assumes an average dry-material
+  density of about 2.5, which is stated on screen. Confirm with a weighed
+  sample.
+
+**Glaze Buckets tab** keeps the buckets you have mixed. One row per bucket:
+recipe, date mixed, batch size, specific gravity, amount left. **+ New bucket…**
+adds one. **Edit** changes it. The amount left is a plain editable field,
+because you adjust it after a glaze session.
+
+Buckets matter in two places:
+- **File → Print bucket label…** puts name, cone, batch, date mixed, SG and
+  amount left on a 4x3 inch label.
+- The bench sheet names the bucket when the recipe has a current one.
+
+If a recipe has more than one bucket, printing asks which one.
+
+---
+
+# Part 3 — Stock and shopping
+
+## 9. Inventory
+
+Click **Inventory…** in the left column. The window is a table of everything
+you have on hand.
+
+Columns: **Material**, **Quantity**, **Unit**, **Track reorder?**, **Reorder
+threshold**, **Supplier**, and a remove button.
+
+- **+ Add to inventory**: search a material, type the quantity and unit, add.
+- **Quantity and threshold** save as soon as you change them. There is no save
+  button and no draft to lose.
+- **Unit**: g, kg, lb or oz. Only these four can be compared with recipe
+  amounts. Another unit is flagged as "can't compare" rather than guessed.
+- **Track reorder?** turns the low-stock flag on for that row. The threshold is
+  the level at which you want to buy more.
+- **×** removes the row. If the material is used by a saved recipe, the material
+  itself cannot be deleted; only the stock row goes.
+- **Receive stock…**: record a delivery. It adds to on-hand, converts into the
+  row's unit, and keeps the threshold. An unknown unit is refused.
+- **Stock history…** (on the Inventory & Shopping List tab, per material): every
+  added and subtracted amount, with dates.
+- **What isn't explained?** compares the stock history total with the current
+  figure and lists anything it cannot account for, for example a manual edit.
+- **Scale batch to stock…** as described in section 7.
+
+The status bar at startup tells you how many materials are at or below their
+reorder point.
+
+## 10. Suppliers, reorder points and the buy list
+
+**Suppliers…** opens the shop list: name and notes (phone, account number,
+delivery day). **Add supplier**, **Edit**, **×**. Deleting a supplier never
+deletes stock. The stock row keeps its quantity and loses only the link.
+
+Each inventory row has a **Supplier** combo. Pick one and it saves at once. One
+supplier per material: the shop you normally order that material from.
+
+**Buy list…** answers "what do I need to order?" It lists every stock row at or
+below its reorder point, with:
+
+- on hand,
+- the reorder point,
+- the amount that brings it back to that point,
+- the supplier.
+
+The line at the top counts the rows that have no supplier set, so a gap is
+named instead of hidden.
+
+## 11. Shopping list and cost
+
+**Inventory & Shopping List tab** is for the recipe you have open.
+
+- Enter the batch weight. Each material shows needed grams against on hand.
+- The status is a tick (enough), a warning (short) or a question mark (cannot
+  compare: no stock record, or an unconvertible unit).
+- A material with no stock record counts as zero on hand, so it shows as fully
+  short. That is deliberate: silence would look like "fine".
+- **Shopping list** names what to buy and how much, and shows the supplier when
+  one is set.
+- **Cost estimate** prices what it can. If a material has a cost per unit in its
+  record, the needed amount is priced and added to a total. Materials it cannot
+  price are named, not silently dropped.
+
+**File → Export shopping list…** writes the same list as a printable page or as
+plain text.
+
+---
+
+# Part 4 — Firings and results
+
+## 12. Firing history
+
+Open a recipe, then the **Firing History** tab. One row per firing of that
+recipe, newest first.
+
+**+ Add firing test** records:
+
+- date fired;
+- cone actually reached;
+- atmosphere (oxidation, reduction, and so on);
+- surface result (glossy, matte, satin, and the rest);
+- defect tags (crazing, pinholing, crawling, shivering and others);
+- notes;
+- photos, added with **+ Add photo…** from your computer;
+- which saved version of the recipe was fired, when the recipe has revisions.
+
+**Repeat last firing** fills the form from the last test, for a re-fire.
+
+The program blocks a pairing that has failed before and asks whether you really
+mean it. That is a typo guard, not a rule.
+
+**Advice.** Select a row and the panel shows ranked suggestions. For example,
+crazing on a glaze whose COE is above the body's points at lowering expansion;
+pinholing points at bisque, hold or a thinner application; crawling points at
+application and bisque. Contradictory defects produce a data-entry warning
+instead of a made-up fix. Every suggestion says it is a starting point.
+
+**What changed since this firing.** When a firing is linked to a recipe
+version, the panel can show the difference between that version and the current
+one: amounts, added or removed materials, unit and batch. That answers "did my
+change help?" without guessing.
+
+**Link to current version** links an older test to the version now on screen.
+
+**Hero photo.** One firing per recipe can be the hero. It is used on the recipe
+card export.
+
+**Photo gallery** under the table shows all photos across the recipe's firings,
+with previous and next.
+
+## 13. Kiln log and kiln loads
+
+**Kiln Log tab** is the other view of the same data: every firing test in the
+library, newest first, with the recipe named in each row. Read-only. **Open
+recipe** jumps to the recipe.
+
+**Tools → New kiln load…** (and **Edit Kiln Load**) records one firing that
+holds several test recipes: the load name, date, cone, atmosphere and what was
+in it. Use it when you fire a kiln full of tests and want the load recorded as
+one event.
+
+## 14. Hazards and safety
+
+The program flags four common hazards in a recipe: **silica, lead, barium and
+cobalt**. The match is on whole words, so "Cobalt Oxide" is flagged and
+"Cobalt-Free Stain" is not. A lead-free claim is recognized and not flagged.
+
+Where it shows: an amber block in bench mode, and a Safety section on the bench
+sheet. Read it before you mix or spray. The flag tells you the material is
+there, not how much risk it carries. Follow your own studio rules and the
+supplier's safety data sheet.
+
+---
+
+# Part 5 — Finding and comparing
+
+## 15. The recipe list, search and tags
+
+- The **search box** filters the left list as you type. It matches names and
+  tags.
+- The **project filter** shows all recipes, unfiled recipes, or one project.
+- Tags are edited in the recipe editor. **Tools → Tag manager…** renames or
+  deletes a tag across the library in one step, and adds or removes a tag from
+  checked recipes.
+- **Ctrl+F** jumps to the search box. **Ctrl+K** opens **Search everything…**,
+  which searches recipes, materials and more from one box.
+
+## 16. Recipe Log, Compare Recipes, Variants
+
+**Recipe Log tab** is a table of every saved recipe with its chemistry summary
+and last firing result. Sort and scroll to scan the library. **Open** loads a
+recipe.
+
+**Compare Recipes tab** puts two saved recipes side by side: Si:Al, COE, cone,
+Stull region, durability risk, boron against target, plus both Stull charts and
+both durability triangles. Use it when you have two near-identical recipes and
+one behaved better.
+
+**Variants tab** shows one recipe and every recipe descended from it: line-blend
+and triaxial children, and anything you linked with **Set parent…**. Each row
+shows chemistry and the last firing, so a family of tests reads as one story.
+
+## 17. Projects
+
+**Tools → Projects…** groups recipes into a series: a class, a product line, a
+customer order. Create a project, add recipes to it, then use the project
+filter in the left column to work on just that set.
+
+## 18. Recipe history and undo
+
+**File → Recipe history…** lists every saved version of the open recipe, newest
+first, with what changed in each: amounts, materials added or removed, unit,
+batch weight, tags, notes. **Restore** puts an old version back. A restore is a
+normal save, so it is itself recorded and can be undone.
+
+History is written only when a save actually changes the formulation. Saving
+without changes does not add a version.
+
+**Edit → Undo bulk change…** covers the bulk operations: material merges and
+material imports. It lists recent ones and rolls back the one you pick.
+
+---
+
+# Part 6 — Testing and design tools
+
+## 19. Line blends and triaxial blends
+
+**Line Blend…** (left column). Pick two saved recipes and a step count. The
+dialog previews each step's chemistry. **Generate & Save** creates the series as
+new recipes, named and noted with their parents.
+
+Example: 5 steps between "Cone 6 Clear" and "Gerstley Heavy" gives 25/75, 50/50
+and 75/25 mixes plus the ends, ready to fire.
+
+**Triaxial Blend…** does the same in two dimensions: three recipes and a row
+count produce a grid of blend points. The preview shows the chemistry and the
+raw-material breakdown: how many grams of each material and how much water each
+test cup needs, plus the shopping total for the whole grid. **Generate & Save**
+creates every point as a recipe.
+
+Both need Percent recipes. A ratio blend of a fixed-gram recipe has no clear
+meaning, so the program refuses and says why.
+
+## 20. Physical tests and test curves
+
+**Tools → Physical tests…** records tests that are not a firing result: leach
+tests, thermal shock cycles, dishwasher cycles, and whatever else you define.
+**Add test…**, **Edit…**, **Delete**, and **Save report…** to write the table
+out. Use it for the slow evidence that a glaze is food safe or durable in
+service.
+
+**Tools → Test curves…** plots shrinkage and absorption against cone, for a
+recipe or a clay body, from your recorded tests. Use it to see a trend rather
+than a single number.
+
+## 21. Glaze limits
+
+**Tools → Glaze limits…** (or the **Limits…** button on the Chemistry tab)
+checks a recipe against a set of low/high oxide ranges: for example a limit set
+for a durable cone 6 liner glaze.
+
+- **New** makes a set, **Duplicate** copies one, **Delete** removes one.
+- **Add oxide** adds a range; **Remove** takes one out.
+- **Save set** stores it.
+- With a set chosen, the recipe's oxides outside the range are marked.
+
+A limit set is a checklist written by a person, often from published guidance.
+It is not a guarantee. Keep the source with the set name.
+
+## 22. Solve from a target formula
+
+**Tools → Solve from target UMF…** builds a recipe from a target unity formula.
+
+1. Enter the target oxides, or load a limit set's targets.
+2. Pick which materials the solver may use.
+3. **Solve**. The dialog shows the recipe it found and how close it gets.
+4. **Save as recipe** keeps it.
+
+The result is a starting point for testing, not a finished glaze. The solver
+matches the formula; it cannot know how the glaze looks or behaves.
+
+## 23. Substitute a material
+
+**Tools → Substitute a material…** previews a swap: choose a material in the
+recipe and a replacement. The dialog shows the chemistry before and after, so
+you can see the change before you commit. **Use selected material** applies it
+to the editor.
+
+This is the fast way to answer "what happens if I use neph sy instead of
+Custer?" without making a copy first.
+
+## 24. Prediction vs outcome, and the defect guide
+
+**Tools → Prediction vs outcome…** puts the chemistry prediction next to what
+your firings recorded for the same recipe, firing by firing. Over time this
+tells you how much to trust the estimates for your materials and your kiln.
+
+**Tools → Defect guide…** lists common defects with likely causes and one check
+to run for each. It is a reference, and it works from the defects you have
+recorded, so it stays short.
+
+## 25. Cone and temperature
+
+**Tools → Cone and temperature…** converts between Orton cones, temperatures
+and the common pyrometric equivalents. Use it when a supplier sheet gives a
+temperature and your kiln works in cones.
+
+---
+
+# Part 7 — Materials
+
+## 26. Materials Database
+
+The **Materials Database** tab is every material in the library, searchable and
+not limited to the open recipe or to stock.
+
+Columns: name, aliases, category, verified flag, oxide analysis, cost.
+
+- **Add material…**: name, aliases, category, oxide analysis (one row per
+  oxide), LOI, optional cost, source notes, and a verified flag. **+ Add oxide
+  row** adds a line. **Add to analysis** adds a compound such as a frit or a
+  stain's declared breakdown.
+- **Edit** on a row opens the same form, filled in. Editing a seeded material
+  keeps its verified flag and its usage count, so a typo fix does not demote it.
+- **Delete** checks first whether a recipe uses the material, and names the
+  recipes that do. A material used by a recipe cannot be deleted.
+
+New hand-entered materials are saved as **unverified** until someone confirms
+the analysis. That flag is what the audit screen looks at.
+
+**Tools → Import materials from a file…** brings in a list of materials from a
+spreadsheet or CSV. It previews what it will add and what it will skip.
+
+**Tools → Merge duplicate materials…** combines two records for the same real
+material: the recipes that use one are pointed at the other. This is a bulk
+change, so it can be undone with **Edit → Undo bulk change…**.
+
+## 27. Materials Audit
+
+The **Materials Audit** tab lists the materials whose oxide analysis cannot be
+trusted, and which recipes each one affects: a missing oxide, a missing LOI, a
+figure never confirmed against a supplier sheet, or an analysis that does not
+add up.
+
+Every row can be opened in the edit form. Fix the analysis and the recipes that
+use it recalculate at once. This is the tab that makes the chemistry
+trustworthy, so check it when the numbers look strange.
+
+## 28. Clay bodies
+
+The **Clay Bodies** tab stores your clay bodies: name, COE, firing range, notes.
+
+**+ Add clay body…**, **Edit**, **×**.
+
+The Chemistry tab's **Compare to clay body** uses this list for the
+crazing/shivering check. A clay body with no COE cannot be compared; enter one
+from the supplier or from your own measurement.
+
+---
+
+# Part 8 — Getting data in and out
+
+## 29. Printable sheets, cards and books
+
+All under **File**.
+
+- **Export recipe sheet…** — a printable bench sheet as HTML or PDF, or the
+  same rows as a spreadsheet (CSV). The sheet holds the cone, batch and total
+  grams, each material's weigh-out, tags, notes, the firing history and the
+  hazard section.
+- **Export recipe book…** — every saved recipe as one PDF, one page each, for
+  the studio shelf.
+- **Export recipe card…** — a PNG with the recipe and its hero photo, for
+  sharing.
+- **Export recipe as text…** — plain text for pasting into Glazy, Insight or
+  HyperGlaze. It carries the batch line and the notes.
+- **Export for Glazy…** — the shorter text Glazy's import box expects. See
+  section 30.
+- **Print bucket label…** — the 4x3 inch label described in section 8.
+- **Export shopping list…** — a printable page or plain text for the open
+  recipe.
+
+Exports go where you point the save dialog. The suggested name is the recipe
+name plus today's date, in the folder that holds the database.
+
+## 30. Moving recipes to and from Glazy
+
+Glazy is the public recipe site at glazy.org. There is no login and no internet
+connection inside this program: you copy text between the two by hand.
+
+**Out: File → Export for Glazy…** writes:
+
+```
+Recipe: Floating Blue
+Cone 6
+Nepheline Syenite 47.3
+Gerstley Borate 27
+Silica 20.3
+EPK Kaolin 5.4
++ Rutile 4
++ Cobalt Oxide 1
+```
+
+The first line is the name, then the cone, then one material per line. A `+`
+marks a colorant. Paste it into Glazy's **Show Recipe Import** box.
+
+Two things to know:
+- The `Recipe:` prefix keeps a name that ends in a number ("Leach 4321") from
+  being read as a material row. If Glazy shows the name wrongly, type the name
+  in Glazy by hand; the materials and amounts still import.
+- Glazy only knows materials in its own list. A local name such as
+  "CMC (Gum Solution)" may not match there. Glazy will say which rows it could
+  not read.
+
+**In: File → Import recipe from text…** reads three things:
+- text pasted from a book, a handout or a Glazy page;
+- a **Glazy YAML file** (from a recipe page's export);
+- a **GlazeChem text file** (another Glazy export).
+
+Press **Open a file…** for a saved file, or paste into the box. A YAML file can
+hold many recipes; the preview shows the first and the summary says how many
+more are in the file, because an import fills one new recipe at a time.
+
+Nothing is written until you save. The import fills a new recipe, so the recipe
+you had open is not touched.
+
+## 31. Import a recipe from text or a file
+
+**File → Import recipe from text…** or **Ctrl+I**.
+
+1. Paste the recipe, or press **Open a file…**.
+2. The preview shows every row with a guessed material, an amount and a section
+   choice: **Glaze material**, **Colorant** or **Skip**.
+3. Fix any material the program guessed wrongly. Rows it could not match are
+   marked and can be created with **Add new material…**.
+4. The summary line shows the row count, the base total, the cone and the name
+   it found.
+5. **Add as new recipe** puts the rows in a fresh recipe. Review, then **Save**.
+
+Text it understands includes `Silica 25`, `Silica: 25`, `Silica 25%`,
+`Silica 250 g`, `25 Silica`, `+ Cobalt Oxide 2`, and a `Colorants` heading.
+
+## 32. Library archive
+
+**Tools → Library archive…** moves the whole library as one file.
+
+- **Export**: choose a path, press **Export**. The file holds recipes, materials,
+  firings, clay bodies, projects and tests.
+- **Inspect**: check a file before importing it.
+- **Import**: choose the file, press **Import**. It reports what it added and
+  what it skipped.
+
+Some things are deliberately not in the archive because they describe this
+computer, not the library: the stock movement history, the undo journal, buckets
+and their amounts, suppliers, and photo files themselves. To move those, copy
+the whole folder (Part 9).
+
+---
+
+# Part 9 — Protecting your work
+
+## 33. Backups
+
+Your data is one SQLite file: `data\glaze_analyzer.db`.
+
+- **File → Back up database now** (**Ctrl+B**) writes a dated copy into
+  `data\backups`. It is safe to do this while the program is open.
+- **File → Copy latest backup to…** writes a copy wherever you point it: a USB
+  stick, a synced folder, another drive. This is the one that survives losing
+  the computer.
+- Backups rotate. **Edit → Preferences…** sets how many to keep.
+
+The status bar tells you when the newest backup is missing or older than the
+number of days set in Preferences. Do not ignore that line.
+
+## 34. Verify and restore
+
+**File → Verify backups…** checks a backup file: its integrity, its hashes and
+its photo references. It can also restore the file into a scratch folder so you
+can look before you trust it. Buttons: **Verify**, **Restore to a scratch
+folder…**, **Restore this backup…**.
+
+**File → Restore from backup…** replaces the open database with a backup. It
+asks first. The program keeps a copy of the current file before it replaces it,
+so a wrong choice is recoverable.
+
+If the database fails its integrity check at startup, the program says so and
+points you at Restore. Do that before saving more work.
+
+## 35. Moving to a new computer
+
+1. On the old computer: **Ctrl+B** to make a fresh backup, then **File → Copy
+   latest backup to…** and point it at the USB stick.
+2. Copy the whole program folder as well, or install a fresh copy of it.
+3. On the new computer: start the program once so it makes its data folder.
+   Close it.
+4. Replace `data\glaze_analyzer.db` in the new folder with your backup file.
+   Rename it to `glaze_analyzer.db`.
+5. Copy the `data\photos` folder across too if you want the firing photos.
+6. Start the program and check that the recipe count looks right.
+
+Alternative for the recipes alone: **Tools → Library archive…**, export on the
+old machine, import on the new one.
+
+---
+
+# Part 10 — Reference
+
+## 36. Preferences
+
+**Edit → Preferences…**
+
+- **New recipes use**: Percent or Grams as the starting unit.
+- **Keep this many backups**: how many rotating backups stay.
+- **Warn after**: days before the status bar warns that the newest backup is
+  stale.
+- **Autosave drafts every**: seconds between recovery-draft saves for an edited
+  recipe that is not saved yet.
+- **Reopen the recipe that was open last time**: on or off.
+
+## 37. Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+B | Back up the database now |
+| Ctrl+I | Import a recipe from text |
+| Ctrl+F | Jump to the recipe search box |
+| Ctrl+K | Search everything |
+
+Inside a text field, the usual Windows keys apply: Ctrl+Z undo, Ctrl+Y redo,
+Ctrl+A select all, Ctrl+C and Ctrl+V.
+
+## 38. Troubleshooting
+
+**A material is not in the list.**
+Type its name in the material box; the dropdown offers **Add new material…**.
+Or use **Materials Database → Add material…**.
+
+**The chemistry numbers are blank or strange.**
+Open **Materials Audit**. A material with a missing oxide or a missing LOI
+cannot be calculated properly. Fix the analysis, or replace the material.
+
+**Every row says I am short.**
+You have not entered stock for those materials. Open **Inventory…** and add
+them, or accept the shopping list.
+
+**A stock row says "can't compare".**
+Its unit is not g, kg, lb or oz. Change the unit, or move the amount into one of
+those.
+
+**The recipe's weight column shows nothing.**
+The recipe is in Grams mode, where each row is already a weight, or the batch
+weight is zero. Set the batch weight.
+
+**Glazy does not import my text correctly.**
+Check the name line and any local material names. See section 30. The materials
+and amounts are the reliable part.
+
+**I lost a recipe.**
+Check **File → Recipe history…** on that recipe (if it still exists), then
+**File → Restore from backup…**. The backup folder keeps several days.
+
+**The program says the database failed its integrity check.**
+Restore from backup before doing more work. Do not keep saving.
+
+**The window opened on a tab I do not want, or the wrong size.**
+It remembers the last tab and the window position. Change the tab; the size and
+position are saved when you close it.
+
+**I want a clean library.**
+Back up first. Then delete the recipes you do not want, or use
+**Tools → Library archive…** to export what you want to keep and start a fresh
+database.
+
+## 39. Words used in this guide
+
+**Batch weight** — the total grams of base materials you are going to mix.
+Colorants sit on top of it.
+
+**COE** — coefficient of expansion. How much a material grows when it is hot.
+Here it is estimated from the oxide analysis, not measured.
+
+**Cone** — a numbered temperature marker used by potters. Cone 6 is roughly
+1220 °C.
+
+**Limit set** — a list of low and high oxide ranges used as a checklist.
+
+**LOI** — loss on ignition. The part of a material that burns away or leaves as
+gas when fired.
+
+**Percent recipe** — the base materials add to 100, and you choose a batch
+weight to weigh from.
+
+**Grams recipe** — each row is an absolute weight, for a fixed batch.
+
+**SG** — specific gravity. The density of a mixed glaze compared with water.
+
+**Stull chart** — a plot of silica against alumina with the classic glaze
+zones.
+
+**UMF** — unity formula. The recipe's oxides recalculated so the fluxes total
+1.0. The standard way to compare glazes.
+
+**Verified material** — an analysis that someone checked against a supplier
+sheet or a reliable source.
+
+## 40. What the numbers can and cannot tell you
+
+The program is honest about its limits, and you should be too when you use it.
+
+- **Oxide analyses are averages.** Real materials vary by supplier, mine and
+  batch. Gerstley borate and ball clays vary a lot. The seeded figures are
+  typical published values, not certificates.
+- **COE and cone are estimates**, made from those averages. Two glazes a tenth
+  apart in COE are not meaningfully different.
+- **The Stull chart, the durability triangle and the boron chart are maps, not
+  laws.** They tell you which direction to move and what to test next.
+- **The solver matches a formula.** It cannot tell you how the glaze looks,
+  feels, or holds up in a dishwasher.
+- **Only a fired test, repeated, tells you what a glaze does.** Record those
+  tests. The program gets more useful each time you do, because the advice and
+  the comparisons are built on your own results.

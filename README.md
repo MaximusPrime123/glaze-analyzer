@@ -13,6 +13,10 @@ log of every saved recipe, and opening a logged recipe shows its
 formulation, chemistry, inventory status, and firing history together.
 All built on Phases 1 & 2 without those layers ever importing from the UI.
 
+New to the program? Read **[USER_GUIDE.md](USER_GUIDE.md)**. It is written for
+someone who has never seen the tool: a first-recipe walkthrough, then one
+chapter per tab and menu.
+
 ## What's here
 
 ```
