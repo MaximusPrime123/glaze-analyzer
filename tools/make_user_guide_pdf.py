@@ -128,6 +128,32 @@ def parts_leaving_short_page(
     return found
 
 
+def choose_breaks(writer: QPdfWriter, text: str, page: QSizeF, height: float) -> QTextDocument:
+    """Lay the guide out until every Part heading sits clear of a page foot.
+
+    A break is added for a Part that would start at the foot of a page. If that
+    break leaves a page with a line or two on it, the break is dropped again,
+    because a nearly empty page looks worse. Two passes are enough for most
+    text; the loop also stops if a pass returns to a layout it has already
+    tried, which is how those two rules settle when they disagree.
+    """
+    breaks: set[int] = set()
+    tried: list[set[int]] = []
+    while True:
+        doc = build_document(writer, text, page, breaks)
+        tried.append(set(breaks))
+        foot = parts_at_foot(doc, height) - breaks
+        if foot:
+            breaks |= foot
+        else:
+            loose = parts_leaving_short_page(doc, height, breaks)
+            if not loose:
+                return doc
+            breaks -= loose
+        if breaks in tried:
+            return build_document(writer, text, page, breaks)
+
+
 def draw_footer(painter: QPainter, width: float, height: float, page: int, pages: int) -> None:
     painter.setFont(QFont(FONT, FOOTER_POINT))
     painter.setPen(QColor("#666666"))
@@ -155,17 +181,7 @@ def make_pdf(source: Path, target: Path) -> int:
     height = writer.height() - top - bottom
     page = QSizeF(width, height)
 
-    text = source.read_text(encoding="utf-8")
-    doc = build_document(writer, text, page, set())
-    breaks = parts_at_foot(doc, height)
-    if breaks:
-        doc = build_document(writer, text, page, breaks)
-        # A break that leaves a page with two lines on it looks worse than a
-        # Part heading low on the page, so give those breaks back.
-        loose = parts_leaving_short_page(doc, height, breaks)
-        if loose:
-            doc = build_document(writer, text, page, breaks - loose)
-
+    doc = choose_breaks(writer, source.read_text(encoding="utf-8"), page, height)
     pages = doc.pageCount()
     painter = QPainter(writer)
     try:
