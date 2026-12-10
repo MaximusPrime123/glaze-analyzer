@@ -1829,15 +1829,20 @@ give the same name, cone, amounts and additions.
 
 New suite: `verify_glazy` (60 checks).
 
-### Help → User Guide
+### The Help menu
 
 *Help → User Guide* opens the guide (`core/user_guide.py`): the PDF beside
 the exe in a packaged copy, the Markdown in the project folder when running
 from source. A copy without the file says so instead of opening nothing.
 
-New suite: `verify_user_guide` (18 checks), which also triggers the menu
-entry with the file opener swapped for a recorder.
-All 3337 automated checks pass across 80 suites.
+*Help → About* (`core/about.py`) names the app and its version, and says which
+folder holds the data. It names the open database's folder, so a packaged copy
+points at the one beside the exe.
+
+New suites: `verify_user_guide` (18 checks), which triggers the menu entry
+with the file opener swapped for a recorder, and `verify_about` (12 checks),
+which does the same with the message box.
+All 3349 automated checks pass across 81 suites.
 
 ## Not built yet / known limitations
 

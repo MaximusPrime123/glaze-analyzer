@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
     QComboBox,
 )
 
+from core.about import APP_NAME, about_text
 from core.backup import (
     create_backup,
     export_backup,
@@ -541,6 +542,11 @@ class MainWindow(QMainWindow):
             "The whole guide: USER_GUIDE.pdf beside the program, or USER_GUIDE.md in the source folder"
         )
         guide_action.triggered.connect(self._on_open_user_guide)
+
+        help_menu.addSeparator()
+        about_action = help_menu.addAction("About")
+        about_action.setToolTip("The version of this copy, and the folder that holds your data")
+        about_action.triggered.connect(self._on_about)
 
         self.statusBar().showMessage("Ready", 3000)
 
@@ -1762,6 +1768,10 @@ class MainWindow(QMainWindow):
             return
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
             QMessageBox.warning(self, "User Guide", f"Could not open the guide:\n\n{path}")
+
+    def _on_about(self) -> None:
+        """Name this copy and say where it keeps its data."""
+        QMessageBox.about(self, f"About {APP_NAME}", about_text(self.db_path.parent))
 
     def _on_hero_photo_changed(self, _recipe_id: int) -> None:
         self._refresh_library_views(self.current_recipe_id)
