@@ -166,6 +166,11 @@ def main() -> int:
     action = help_action(window)
     check("the window has Help → User Guide", action is not None)
     if action is not None:
+        check(
+            "the entry carries the F1 shortcut",
+            action.shortcut().toString() == "F1",
+            action.shortcut().toString(),
+        )
         guide = workdir / "USER_GUIDE.md"
         guide.write_text("# Guide\n", encoding="utf-8")
         opener = Opener()
