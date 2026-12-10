@@ -1591,7 +1591,7 @@ record in the Physical Tests dialog. The Recipe Log adds **Test** and **Test
 result** filters. The new report builder lives in `core/test_report.py`, so it
 is pure and testable without Qt. `verify_global_search` grew to 66 checks,
 `verify_phase5_logic` to 32, `verify_phase1` to 90, and
-`verify_main_window_wiring` to 201. All 3022 automated checks pass across 74
+`verify_main_window_wiring` to 201. All 3025 automated checks pass across 74
 suites.
 
 ### Layered-glaze tiles

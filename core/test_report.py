@@ -17,6 +17,7 @@ import html
 from datetime import date
 from typing import Optional
 
+from core.print_html import pad_cells
 from core.test_records import summarize_records, test_type_label
 
 
@@ -56,12 +57,15 @@ def physical_test_report_html(
         firing = "—"
         if record.firing_test_id is not None:
             firing = _text(firing_labels.get(record.firing_test_id))
+        result = _text(record.result.capitalize() if record.result else "")
+        value = _value_text(record)
+        if value != "—":
+            result = f"{result} \u00b7 {value}"
         rows.append(
             "<tr>"
-            f"<td>{_text(record.date_tested)}</td>"
+            f"<td class='date'>{_text(record.date_tested)}</td>"
             f"<td>{html.escape(test_type_label(record.test_type))}</td>"
-            f"<td>{_text(record.result.capitalize() if record.result else '')}</td>"
-            f"<td class='num'>{_value_text(record)}</td>"
+            f"<td>{result}</td>"
             f"<td>{_text(record.method)}</td>"
             f"<td>{firing}</td>"
             f"<td>{_text(record.notes)}</td>"
@@ -72,22 +76,25 @@ def physical_test_report_html(
             "<tr><td colspan='7' class='empty'>No physical tests recorded yet.</td></tr>"
         )
 
-    return f"""<!DOCTYPE html>
+    page = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <title>{name} — physical test report</title>
 <style>
-  body {{ font-family: Georgia, "Times New Roman", serif; color: #222; margin: 2rem auto; max-width: 48rem; }}
-  h1 {{ font-size: 1.6rem; margin: 0 0 .25rem; }}
-  h2 {{ font-size: 1rem; text-transform: uppercase; letter-spacing: .08em; margin: 1.6rem 0 .4rem; color: #555; }}
-  table {{ width: 100%; border-collapse: collapse; }}
-  th, td {{ text-align: left; padding: .3rem .35rem; border-bottom: 1px solid #ddd; font-size: .9rem; vertical-align: top; }}
-  th {{ border-bottom: 2px solid #888; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; }}
+  /* pt sizes and no border-collapse: Qt's HTML subset ignores rem and drops
+     cell padding from collapsed tables, which jams the PDF's columns. */
+  body {{ font-family: Georgia, "Times New Roman", serif; color: #222; margin: 24pt auto; max-width: 552pt; }}
+  h1 {{ font-size: 19pt; margin: 0 0 3pt; }}
+  h2 {{ font-size: 11pt; text-transform: uppercase; letter-spacing: .08em; margin: 18pt 0 5pt; color: #555; }}
+  table {{ width: 100%; border-spacing: 0; }}
+  th, td {{ text-align: left; padding: 3pt 4pt; border-bottom: 1px solid #ddd; font-size: 9.5pt; vertical-align: top; }}
+  th {{ border-bottom: 2px solid #888; font-size: 8pt; text-transform: uppercase; letter-spacing: .05em; }}
   td.num {{ text-align: right; white-space: nowrap; }}
-  .meta td {{ border: none; padding: .1rem .4rem .1rem 0; }}
+  td.date {{ white-space: nowrap; }}
+  .meta td {{ border: none; padding: 1.5pt 6pt 1.5pt 0; }}
   .empty {{ color: #777; font-style: italic; }}
-  .note {{ color: #555; font-size: .85rem; margin-top: 1.6rem; }}
+  .note {{ color: #555; font-size: 9.5pt; margin-top: 18pt; }}
   @media print {{ body {{ margin: 0; max-width: none; }} h2 {{ page-break-after: avoid; }} tr {{ page-break-inside: avoid; }} }}
 </style>
 </head>
@@ -99,8 +106,8 @@ def physical_test_report_html(
   <tr><td>Summary</td><td><b>{summary_text}</b></td></tr>
 </table>
 <h2>Physical tests</h2>
-<table>
-  <thead><tr><th>Date</th><th>Test</th><th>Result</th><th>Value</th><th>Method</th><th>Firing</th><th>Notes</th></tr></thead>
+<table width="100%">
+  <thead><tr><th width="11%">Date</th><th width="14%">Test</th><th width="14%">Result</th><th width="23%">Method</th><th width="20%">Firing</th><th width="18%">Notes</th></tr></thead>
   <tbody>
     {''.join(rows)}
   </tbody>
@@ -109,3 +116,4 @@ def physical_test_report_html(
 </body>
 </html>
 """
+    return pad_cells(page)

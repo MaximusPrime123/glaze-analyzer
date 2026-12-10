@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from core.chemistry.umf import compute_umf
 from core.export import bench_sheet_html, bench_sheet_rows, base_grams, recipe_csv, total_grams
 from core.layering import TOP_FIRST, LayeredChemistry, layer_shares
+from core.print_html import pad_cells
 from core.models import FiringTest, Material, Recipe, RecipeItem
 
 PASS: list[str] = []
@@ -254,6 +255,10 @@ def run() -> bool:
     check(
         "the sheet uses no rem sizes, which Qt ignores",
         not re.search(r"\d(?:\.\d+)?rem\b", layered_doc),
+    )
+    check(
+        "the cell-spacing helper pads every cell",
+        pad_cells("<td>a</td><th>b</th>") == "<td>a&nbsp;</td><th>b&nbsp;</th>",
     )
     check("a sheet without layer details has no layered section", "Layered tiles" not in doc)
 

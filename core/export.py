@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from core.layering import LAYER_ORDER_LABELS, layer_chemistry_text, layer_coats_text
+from core.print_html import pad_cells
 
 # Amount units are the same two the schema allows (recipe_items.amount_unit).
 PERCENT = "percent"
@@ -262,12 +263,7 @@ def bench_sheet_html(
 </body>
 </html>
 """
-    # Qt sizes columns from the text alone, so a cell's text runs into the next
-    # column even with padding set. A trailing no-break space widens each
-    # cell's content and keeps the columns apart in the PDF; in a browser it
-    # is invisible.
-    page = page.replace("</td>", "&nbsp;</td>").replace("</th>", "&nbsp;</th>")
-    return page
+    return pad_cells(page)
 
 
 def amount_text(row: BenchSheetRow) -> str:

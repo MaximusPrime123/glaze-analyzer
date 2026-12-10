@@ -8,6 +8,7 @@ Run: python tests/verify_test_records.py
 from __future__ import annotations
 
 import os
+import re
 import sys
 import tempfile
 from datetime import date
@@ -502,6 +503,32 @@ def main() -> int:
         "not a certification" in report,
     )
     check("the report has a generated date", date.today().isoformat() in report)
+    valued_report = physical_test_report_html(
+        dialog._recipe,
+        [
+            TestRecord(
+                id=None,
+                recipe_id=empty_recipe,
+                test_type="leach_acid",
+                date_tested="2026-12-10",
+                result="pass",
+                value=0.4,
+                unit="mg/L",
+                method="24 h soak",
+            )
+        ],
+    )
+    check(
+        "a measured value prints with its result",
+        "Pass \u00b7 0.4 mg/L" in valued_report,
+        valued_report[valued_report.find("Pass") :][:40],
+    )
+    check(
+        "the report uses print sizes and spaced cells",
+        "border-collapse: collapse" not in report
+        and "&nbsp;</td>" in report
+        and not re.search(r"\d(?:\.\d+)?rem\b", report),
+    )
     empty_report = physical_test_report_html(dialog._recipe, [])
     check(
         "an empty report says no tests are recorded",
