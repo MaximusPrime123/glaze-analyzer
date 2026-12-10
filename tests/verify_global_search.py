@@ -102,6 +102,7 @@ def build_library(conn) -> dict:
         conn,
         Recipe(id=None, name="Long Notes", target_cone=None, notes=("x" * 200) + " needletest"),
     )
+    top = add_recipe(conn, Recipe(id=None, name="Iron Tenmoku", target_cone="cone 6"))
 
     firing = add_firing_test(
         conn,
@@ -115,6 +116,7 @@ def build_library(conn) -> dict:
             defects=["Pinholing"],
             notes="held 20 min",
             photo_paths=[],
+            top_recipe_id=top,
         ),
     )
     body = add_clay_body(
@@ -251,6 +253,19 @@ def test_core(conn, ids: dict) -> None:
         "typing a recipe name also surfaces its firing",
         [hit.kind for hit in search_all(conn, "Cone 6 Clear")][:2] == [KIND_RECIPE, KIND_FIRING],
         [hit.kind for hit in search_all(conn, "Cone 6 Clear")],
+    )
+    top_hits = search_all(conn, "Iron Tenmoku")
+    check(
+        "a top glaze name surfaces the firing that used it as a layer",
+        [hit.kind for hit in top_hits][:2] == [KIND_RECIPE, KIND_FIRING]
+        and top_hits[1].id == ids["firing"]
+        and top_hits[1].extra_id == ids["clear"],
+        [(hit.kind, hit.label) for hit in top_hits],
+    )
+    check(
+        "the layered firing's detail names the top glaze",
+        len(top_hits) > 1 and "over Iron Tenmoku" in top_hits[1].detail,
+        top_hits[1].detail if len(top_hits) > 1 else "no firing hit",
     )
 
     body_hits = search_all(conn, "B-Mix 5")

@@ -160,14 +160,18 @@ def _firing_hits(conn: sqlite3.Connection, needle: str) -> list[SearchHit]:
     A firing has no name of its own, so the recipe name and date are what makes
     a hit recognizable; the recipe name also counts towards the score, since
     typing a recipe's name and jumping to its latest firing is the common case.
+    A layered tile's top glaze counts too, so searching for a glaze shows every
+    firing that used it as a layer.
     """
     hits = []
     rows = conn.execute(
         """
         SELECT ft.id, ft.recipe_id, ft.date_fired, ft.cone_fired, ft.atmosphere,
-               ft.surface_result, ft.defects, ft.notes, r.name AS recipe_name
+               ft.surface_result, ft.defects, ft.notes, r.name AS recipe_name,
+               top.name AS top_recipe_name
         FROM firing_tests ft
         JOIN recipes r ON r.id = ft.recipe_id
+        LEFT JOIN recipes top ON top.id = ft.top_recipe_id
         """
     ).fetchall()
     for row in rows:
@@ -184,6 +188,7 @@ def _firing_hits(conn: sqlite3.Connection, needle: str) -> list[SearchHit]:
                 row["surface_result"] or "",
                 row["atmosphere"] or "",
                 row["cone_fired"] or "",
+                row["top_recipe_name"] or "",
             ],
             needle,
         )
@@ -199,6 +204,7 @@ def _firing_hits(conn: sqlite3.Connection, needle: str) -> list[SearchHit]:
                     row["atmosphere"] or "",
                     row["surface_result"] or "",
                     defect_text,
+                    f"over {row['top_recipe_name']}" if row["top_recipe_name"] else "",
                     _snippet(row["notes"]),
                 ),
                 score=score,
