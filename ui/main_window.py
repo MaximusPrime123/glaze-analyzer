@@ -46,6 +46,7 @@ from core.backup import (
 from core.chemistry.advice import firing_advice
 from core.chemistry.summary import summarize_chemistry, summary_line
 from core.database import DEFAULT_DB_PATH, get_connection
+from core.hazards import flag_materials
 from core.layering import layered_details
 from core.export import (
     recipe_book_cover_html,
@@ -1258,6 +1259,7 @@ class MainWindow(QMainWindow):
             chemistry,
             str(photo) if photo is not None else None,
             bucket,
+            flag_materials(row.material_name for row in rows),
         )
 
     def _on_export_recipe_book(self) -> None:

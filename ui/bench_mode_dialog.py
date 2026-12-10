@@ -40,6 +40,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.hazards import flag_materials, hazards_present
 from ui.recipe_editor_logic import GRAMS, RowState, row_weight_grams
 from ui.table_cells import compact_table, tooltip_cells
 
@@ -181,6 +182,26 @@ class BenchModeDialog(QDialog):
             "highlighted row; R resets every tick."
         )
 
+        # Hazard flags stand beside the weigh-out, not in a menu: this screen
+        # exists to stand at the scale, and the warning is for that moment.
+        self.hazard_label = QLabel(self)
+        self.hazard_label.setWordWrap(True)
+        self.hazard_label.setStyleSheet(
+            "font-size:11pt; color:#7a3d00; background:#fff4e6; "
+            "border-radius:4px; padding:6px;"
+        )
+        self.hazard_label.setAccessibleName("Hazard warnings")
+        shown = hazards_present(
+            flag_materials(row.material_name for row in rows if row.amount > 0)
+        )
+        if shown:
+            lines = [f"<b>Hazards: {_escape(', '.join(h.label for h in shown))}.</b>"]
+            lines.extend(_escape(h.care) for h in shown)
+            self.hazard_label.setText("<br>".join(lines))
+        else:
+            self.hazard_label.setText("")
+            self.hazard_label.setVisible(False)
+
         next_btn = QPushButton("&Next unweighed", self)
         next_btn.setMinimumHeight(40)
         next_btn.clicked.connect(self.next_unweighed)
@@ -206,6 +227,7 @@ class BenchModeDialog(QDialog):
         layout.addWidget(header)
         layout.addWidget(self.progress_label)
         layout.addWidget(self.table, stretch=1)
+        layout.addWidget(self.hazard_label)
         layout.addLayout(button_row)
 
         self._populate(base_rows, addition_rows)

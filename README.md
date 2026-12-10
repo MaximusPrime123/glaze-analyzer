@@ -1739,6 +1739,33 @@ recorded" when a measurement has never been entered for that owner.
 New suite: `verify_test_curves` (38 checks). All 3173 automated checks pass across
 76 suites.
 
+### Hazard flags
+
+Four material families now carry a warning wherever a glaze is weighed
+(`core/hazards.py`): silica, lead, barium and cobalt. Names are matched as
+whole words, so `Silica`, `Quartz`, `Flint`, `Cristobalite` and `Tridymite`
+all flag silica; `Lead`, `Litharge`, `Galena` and `Massicot` flag lead;
+`Barium ...` and `Cobalt ...` flag the other two. Whole words matter: the
+silicate in `Lead Bisilicate` is not free silica, so that material flags lead
+only. A name saying `lead-free`, `lead free`, `no lead` or `non-lead` raises
+nothing, because a frit that advertises the absence of lead must not train
+people to ignore the line.
+
+Each hazard carries one short care line. *Tools → Bench mode…* shows them in
+an amber block under the weigh-out table -- the screen is for standing at the
+scale, so the warning belongs there -- and only when a material with an
+amount is flagged. The printed bench sheet gains a **Safety** table before
+the notes: material, hazard, care. Both say the flags come from names, not
+from a safety data sheet, and the sheet prints that line under the table.
+This is a prompt, not an SDS: a material missing from the four lists is not
+thereby safe, and the SDS is still the authority.
+
+New suite: `verify_hazards` (37 checks). `verify_bench_mode`'s "no database"
+check now reads the module's imports from its syntax tree instead of
+searching the source text, so a pure helper may be imported and a docstring
+mentioning `core.models` cannot trip it. All 3210 automated checks pass across
+77 suites.
+
 ## Not built yet / known limitations
 
 The web-search material-analysis prefill is the one stretch goal still

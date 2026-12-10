@@ -116,6 +116,7 @@ def bench_sheet_html(
     chemistry: str = "",
     photo_path: Optional[str] = None,
     bucket=None,
+    hazards=None,
 ) -> str:
     """A complete, print-friendly HTML bench sheet for `recipe`.
 
@@ -134,6 +135,10 @@ def bench_sheet_html(
     Its specific gravity and amount left print in the header block, so the
     sheet carries the same numbers as the bucket it was mixed for. A missing
     value prints nothing rather than a zero.
+
+    `hazards` is a list of core.hazards.FlaggedMaterial. Each one prints in a
+    Safety table with its care line, and the table says the flags come from
+    names, not from an SDS.
     """
     firing_tests = firing_tests or []
     clay_body_names = clay_body_names or {}
@@ -236,6 +241,28 @@ def bench_sheet_html(
                 f"<td><b>{float(bucket.grams_left):,.0f} g</b></td></tr>"
             )
 
+    hazard_rows = []
+    for flag in hazards or []:
+        hazard_rows.append(
+            "<tr>"
+            f"<td>{html.escape(flag.material_name)}</td>"
+            f"<td>{html.escape(flag.hazard.label)}</td>"
+            f"<td>{html.escape(flag.hazard.care)}</td>"
+            "</tr>"
+        )
+    hazard_section = ""
+    if hazard_rows:
+        hazard_section = f"""
+<h2>Safety</h2>
+<table>
+  <thead><tr><th>Material</th><th>Hazard</th><th>Care</th></tr></thead>
+  <tbody>
+    {''.join(hazard_rows)}
+  </tbody>
+</table>
+<p class='chem'>Flags come from material names, not from a safety data sheet. Check the SDS for each material.</p>
+"""
+
     notes = html.escape(str(recipe.notes or "")) or "—"
     tags_line = f"<div class='tags'>Tags: {html.escape(tags)}</div>" if tags else ""
     chemistry_line = (
@@ -299,6 +326,7 @@ def bench_sheet_html(
     {''.join(material_rows)}
   </tbody>
 </table>
+{hazard_section}
 <h2>Notes</h2>
 <pre class="notes">{notes}</pre>
 <h2>Test firings</h2>
