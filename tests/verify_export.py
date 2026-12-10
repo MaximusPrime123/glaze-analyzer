@@ -11,6 +11,7 @@ Run: python tests/verify_export.py
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -236,6 +237,22 @@ def run() -> bool:
     check(
         "it prints the combined chemistry",
         "Si:Al" in layered_doc and "SiO2" in layered_doc,
+    )
+    check(
+        "the chemistry is a full-width line under its tile",
+        "<td colspan='5'>" in layered_doc and "<th>Combined chemistry</th>" not in layered_doc,
+    )
+    check(
+        "the tables do not collapse their cell borders",
+        "border-collapse:" not in layered_doc and "border-spacing: 0" in layered_doc,
+    )
+    check(
+        "each cell ends with a no-break space for column spacing",
+        "</td>" not in layered_doc.replace("&nbsp;</td>", "") and "&nbsp;</th>" in layered_doc,
+    )
+    check(
+        "the sheet uses no rem sizes, which Qt ignores",
+        not re.search(r"\d(?:\.\d+)?rem\b", layered_doc),
     )
     check("a sheet without layer details has no layered section", "Layered tiles" not in doc)
 

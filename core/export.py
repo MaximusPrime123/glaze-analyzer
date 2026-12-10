@@ -175,6 +175,8 @@ def bench_sheet_html(
         layered = layer_details.get(getattr(test, "id", None))
         if layered is None:
             continue
+        # Two rows per tile: the chemistry gets the full width under its
+        # tile. As a sixth column it printed as a tall stack of oxide names.
         layer_rows.append(
             "<tr>"
             f"<td>{_firing_cell(getattr(test, 'date_fired', None))}</td>"
@@ -182,15 +184,18 @@ def bench_sheet_html(
             f"<td>{html.escape(layered.top_name)}</td>"
             f"<td>{html.escape(layer_coats_text(layered))}</td>"
             f"<td>{html.escape(LAYER_ORDER_LABELS[layered.order])}</td>"
-            f"<td>{html.escape(layer_chemistry_text(layered.umf))}</td>"
             "</tr>"
+            "<tr class='chem'><td colspan='5'>"
+            "<b>Combined chemistry</b> \u00b7 "
+            f"{html.escape(layer_chemistry_text(layered.umf))}"
+            "</td></tr>"
         )
     layered_section = ""
     if layer_rows:
         layered_section = f"""
 <h2>Layered tiles</h2>
 <table>
-  <thead><tr><th>Date</th><th>Base glaze</th><th>Top glaze</th><th>Coats</th><th>Order</th><th>Combined chemistry</th></tr></thead>
+  <thead><tr><th>Date</th><th>Base glaze</th><th>Top glaze</th><th>Coats</th><th>Order</th></tr></thead>
   <tbody>
     {''.join(layer_rows)}
   </tbody>
@@ -200,23 +205,27 @@ def bench_sheet_html(
     notes = html.escape(str(recipe.notes or "")) or "—"
     tags_line = f"<div class='tags'>Tags: {html.escape(tags)}</div>" if tags else ""
 
-    return f"""<!DOCTYPE html>
+    page = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <title>{name} — bench sheet</title>
 <style>
-  body {{ font-family: Georgia, "Times New Roman", serif; color: #222; margin: 2rem auto; max-width: 46rem; }}
-  h1 {{ font-size: 1.6rem; margin: 0 0 .25rem; }}
-  h2 {{ font-size: 1rem; text-transform: uppercase; letter-spacing: .08em; margin: 1.6rem 0 .4rem; color: #555; }}
-  table {{ width: 100%; border-collapse: collapse; }}
-  th, td {{ text-align: left; padding: .3rem .4rem; border-bottom: 1px solid #ddd; font-size: .95rem; }}
-  th {{ border-bottom: 2px solid #888; font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; }}
+  /* Sizes and spacing in pt, not rem: Qt's HTML subset ignores rem, which
+     is why the PDF's table cells used to touch. No border-collapse either:
+     Qt lays collapsed cells out with no padding, so the columns run together. */
+  body {{ font-family: Georgia, "Times New Roman", serif; color: #222; margin: 24pt auto; max-width: 552pt; }}
+  h1 {{ font-size: 19pt; margin: 0 0 3pt; }}
+  h2 {{ font-size: 11pt; text-transform: uppercase; letter-spacing: .08em; margin: 18pt 0 5pt; color: #555; }}
+  table {{ width: 100%; border-spacing: 0; }}
+  th, td {{ text-align: left; padding: 3pt 5pt; border-bottom: 1px solid #ddd; font-size: 10.5pt; }}
+  th {{ border-bottom: 2px solid #888; font-size: 8.5pt; text-transform: uppercase; letter-spacing: .05em; }}
   td.num {{ text-align: right; white-space: nowrap; }}
-  .meta td {{ border: none; padding: .1rem .4rem .1rem 0; }}
-  .tag {{ background: #eee; border-radius: .5rem; padding: 0 .35rem; font-size: .7rem; text-transform: uppercase; }}
-  .tags {{ color: #555; font-size: .9rem; }}
+  .meta td {{ border: none; padding: 1.5pt 6pt 1.5pt 0; }}
+  .tag {{ background: #eee; border-radius: 6pt; padding: 0 4pt; font-size: 8pt; text-transform: uppercase; }}
+  .tags {{ color: #555; font-size: 10pt; }}
   .empty {{ color: #777; font-style: italic; }}
+  tr.chem td {{ color: #333; font-size: 10pt; padding-top: 0; }}
   pre.notes {{ white-space: pre-wrap; font-family: inherit; margin: 0; }}
   @media print {{ body {{ margin: 0; max-width: none; }} h2 {{ page-break-after: avoid; }} }}
 </style>
@@ -250,6 +259,12 @@ def bench_sheet_html(
 </body>
 </html>
 """
+    # Qt sizes columns from the text alone, so a cell's text runs into the next
+    # column even with padding set. A trailing no-break space widens each
+    # cell's content and keeps the columns apart in the PDF; in a browser it
+    # is invisible.
+    page = page.replace("</td>", "&nbsp;</td>").replace("</th>", "&nbsp;</th>")
+    return page
 
 
 def amount_text(row: BenchSheetRow) -> str:
