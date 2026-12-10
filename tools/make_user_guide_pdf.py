@@ -40,6 +40,9 @@ FONT = "Segoe UI"
 BODY_POINT = 10
 FOOTER_POINT = 8
 HEADING_POINT = {1: 22, 2: 15}
+PARAGRAPH_POINT = 5  # space above and below a paragraph, in points
+FOOT_OF_PAGE = 0.75  # a Part heading may not start below this line of a page
+SHORT_PAGE = 0.5  # a page less full than this needs no page break before it
 MARGINS_MM = (18, 15, 18, 18)  # left, top, right, bottom
 
 
@@ -47,13 +50,13 @@ def px(mm: float) -> float:
     return mm / 25.4 * DPI
 
 
-def style_headings(doc: QTextDocument) -> None:
-    """Set heading sizes, and start each Part on a new page."""
+def style_blocks(doc: QTextDocument, part_breaks: set[int]) -> None:
+    """Set heading sizes, tighten paragraphs, and break before chosen Parts."""
     block = doc.begin()
     while block.isValid():
         level = block.blockFormat().headingLevel()
+        cursor = QTextCursor(block)
         if level:
-            cursor = QTextCursor(block)
             cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock)
             cursor.movePosition(
                 QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor
@@ -63,13 +66,66 @@ def style_headings(doc: QTextDocument) -> None:
             char_format.setFontPointSize(HEADING_POINT.get(level, BODY_POINT))
             char_format.setFontWeight(QFont.Weight.Bold)
             cursor.mergeCharFormat(char_format)
-            if level == 1 and block.blockNumber():
-                block_format = QTextBlockFormat(block.blockFormat())
-                block_format.setPageBreakPolicy(
-                    QTextBlockFormat.PageBreakFlag.PageBreak_AlwaysBefore
-                )
-                cursor.setBlockFormat(block_format)
+        block_format = QTextBlockFormat(block.blockFormat())
+        if level == 1 and block.blockNumber() in part_breaks:
+            block_format.setPageBreakPolicy(
+                QTextBlockFormat.PageBreakFlag.PageBreak_AlwaysBefore
+            )
+            cursor.setBlockFormat(block_format)
+        elif not level:
+            block_format.setTopMargin(PARAGRAPH_POINT)
+            block_format.setBottomMargin(PARAGRAPH_POINT)
+            cursor.setBlockFormat(block_format)
         block = block.next()
+
+
+def build_document(
+    writer: QPdfWriter, text: str, page: QSizeF, part_breaks: set[int]
+) -> QTextDocument:
+    doc = QTextDocument()
+    # Lay the text out at the writer's dpi, not the 96 dpi a document uses
+    # by default, or every glyph comes out the wrong size.
+    doc.documentLayout().setPaintDevice(writer)
+    doc.setDefaultFont(QFont(FONT, BODY_POINT))
+    doc.setMarkdown(text, QTextDocument.MarkdownFeature.MarkdownDialectGitHub)
+    style_blocks(doc, part_breaks)
+    doc.setDocumentMargin(0)
+    doc.setPageSize(page)
+    doc.documentLayout().documentSize()  # finish the layout
+    return doc
+
+
+def parts_at_foot(doc: QTextDocument, height: float) -> set[int]:
+    """Return the Part headings that start too near the foot of their page."""
+    layout = doc.documentLayout()
+    found = set()
+    block = doc.begin()
+    while block.isValid():
+        if block.blockFormat().headingLevel() == 1 and block.blockNumber():
+            if layout.blockBoundingRect(block).top() % height > FOOT_OF_PAGE * height:
+                found.add(block.blockNumber())
+        block = block.next()
+    return found
+
+
+def parts_leaving_short_page(
+    doc: QTextDocument, height: float, breaks: set[int]
+) -> set[int]:
+    """Return the Parts whose break leaves a nearly empty page before it."""
+    layout = doc.documentLayout()
+    found = set()
+    block = doc.begin()
+    while block.isValid():
+        if block.blockFormat().headingLevel() == 1 and block.blockNumber() in breaks:
+            previous = block.previous()
+            while previous.isValid() and not previous.text().strip():
+                previous = previous.previous()
+            rect = layout.blockBoundingRect(previous)
+            top = (rect.top() // height) * height
+            if rect.bottom() - top < height * SHORT_PAGE:
+                found.add(block.blockNumber())
+        block = block.next()
+    return found
 
 
 def draw_footer(painter: QPainter, width: float, height: float, page: int, pages: int) -> None:
@@ -97,33 +153,32 @@ def make_pdf(source: Path, target: Path) -> int:
     left, top, right, bottom = (px(size) for size in MARGINS_MM)
     width = writer.width() - left - right
     height = writer.height() - top - bottom
+    page = QSizeF(width, height)
 
-    doc = QTextDocument()
-    # Lay the text out at the writer's dpi, not the 96 dpi a document uses
-    # by default, or every glyph comes out the wrong size.
-    doc.documentLayout().setPaintDevice(writer)
-    doc.setDefaultFont(QFont(FONT, BODY_POINT))
-    doc.setMarkdown(
-        source.read_text(encoding="utf-8"),
-        QTextDocument.MarkdownFeature.MarkdownDialectGitHub,
-    )
-    style_headings(doc)
-    doc.setDocumentMargin(0)
-    doc.setPageSize(QSizeF(width, height))
+    text = source.read_text(encoding="utf-8")
+    doc = build_document(writer, text, page, set())
+    breaks = parts_at_foot(doc, height)
+    if breaks:
+        doc = build_document(writer, text, page, breaks)
+        # A break that leaves a page with two lines on it looks worse than a
+        # Part heading low on the page, so give those breaks back.
+        loose = parts_leaving_short_page(doc, height, breaks)
+        if loose:
+            doc = build_document(writer, text, page, breaks - loose)
+
     pages = doc.pageCount()
-
     painter = QPainter(writer)
     try:
         painter.translate(left, top)
-        for page in range(pages):
-            if page:
+        for number in range(pages):
+            if number:
                 writer.newPage()
             painter.save()
-            painter.translate(0, -page * height)
-            painter.setClipRect(QRectF(0, page * height, width, height))
+            painter.translate(0, -number * height)
+            painter.setClipRect(QRectF(0, number * height, width, height))
             doc.drawContents(painter)
             painter.restore()
-            draw_footer(painter, width, height, page + 1, pages)
+            draw_footer(painter, width, height, number + 1, pages)
     finally:
         painter.end()
 
