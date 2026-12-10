@@ -78,6 +78,11 @@ try:
         ),
         [(m.id, 50.0, "percent", False) for m in materials],
     )
+    top_recipe_id = save_recipe(
+        source,
+        Recipe(id=None, name="Archive top", target_cone="6"),
+        [(materials[1].id, 100.0, "percent", False)],
+    )
     folder = source_dir / "recipe_files" / str(recipe_id)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "result.jpg").write_bytes(b"photo-one")
@@ -97,11 +102,11 @@ try:
     source.execute(
         """
         INSERT INTO firing_tests
-            (recipe_id, firing_id, date_fired, cone_fired, clay_body_id, recipe_revision_id,
-             defects, photo_paths)
-        VALUES (?, ?, '2026-12-01', '6', ?, ?, ?, ?)
+            (recipe_id, top_recipe_id, base_coats, top_coats, layer_order, firing_id,
+             date_fired, cone_fired, clay_body_id, recipe_revision_id, defects, photo_paths)
+        VALUES (?, ?, 2, 1, 'top_first', ?, '2026-12-01', '6', ?, ?, ?, ?)
         """,
-        (recipe_id, firing_id, body_id, revision_id, json.dumps(["Pinholing"]), json.dumps([result_rel])),
+        (recipe_id, top_recipe_id, firing_id, body_id, revision_id, json.dumps(["Pinholing"]), json.dumps([result_rel])),
     )
     source.execute(
         "INSERT INTO inventory (material_id, quantity, unit) VALUES (?, 5.0, 'lb')",
@@ -134,7 +139,7 @@ try:
     archive_path = workdir / "library.zip"
     exported = export_archive(source, source_dir / "glaze.db", archive_path)
     check("the archive exists", archive_path.is_file())
-    check("the export counted rows", exported.row_counts.get("recipes") == 1, str(exported.row_counts))
+    check("the export counted rows", exported.row_counts.get("recipes") == 2, str(exported.row_counts))
     check("it exported both referenced photos", exported.photos_written == 2, str(exported.photos_written))
     check("it had nothing missing to report", exported.missing_photos == [], str(exported.missing_photos))
 
@@ -148,7 +153,7 @@ try:
     check("orphaned photos do not", not any("orphan" in name for name in names), str(names))
 
     info = inspect_archive(archive_path)
-    check("inspect reads the manifest without the library", info.row_counts.get("recipes") == 1, str(info.row_counts))
+    check("inspect reads the manifest without the library", info.row_counts.get("recipes") == 2, str(info.row_counts))
     check("inspect counts the photos", info.photo_count == 2, str(info.photo_count))
     check("inspect reports the total rows", info.total_rows > 5, str(info.total_rows))
 
@@ -161,9 +166,12 @@ try:
         target,
         Material(id=None, name="Existing kaolin", oxide_analysis={"SiO2": 46.0, "Al2O3": 39.0}),
     )
+    # A recipe here first, so the imported recipe ids cannot match the source's
+    # by luck -- a copied top_recipe_id would then point at the wrong recipe.
+    save_recipe(target, Recipe(id=None, name="Local glaze", target_cone="6"), [])
     source_silica_id = materials[0].id
     imported = import_archive(target, target_db, archive_path)
-    check("one recipe is imported", imported.recipes_added == 1, str(imported.recipes_added))
+    check("both recipes are imported", imported.recipes_added == 2, str(imported.recipes_added))
     check("its materials came with it", imported.materials_added >= 2, str(imported.materials_added))
     check("its firing test came with it", imported.tests_added == 1, str(imported.tests_added))
     check("its revision came with it", imported.revisions_added >= 1, str(imported.revisions_added))
@@ -191,6 +199,32 @@ try:
     test_row = target.execute("SELECT * FROM firing_tests WHERE recipe_id = ?", (new_recipe_id,)).fetchone()
     check("the test's photo points at the imported folder", json.loads(test_row["photo_paths"]) == [f"recipe_files/{new_recipe_id}/result.jpg"], str(test_row["photo_paths"]))
     check("the test's photo file exists", (target_dir / json.loads(test_row["photo_paths"])[0]).is_file())
+    imported_top = target.execute(
+        "SELECT * FROM recipes WHERE name LIKE 'Archive top%'"
+    ).fetchone()
+    check("the top glaze recipe came with the archive", imported_top is not None)
+    check(
+        "the imported recipe ids differ from the source ids",
+        imported_top is not None and imported_top["id"] != top_recipe_id,
+        f"source={top_recipe_id} imported={imported_top['id'] if imported_top else None}",
+    )
+    check(
+        "the firing's top glaze points at the imported top recipe",
+        imported_top is not None
+        and test_row["top_recipe_id"] == imported_top["id"]
+        and test_row["top_recipe_id"] != new_recipe_id,
+        f"top={test_row['top_recipe_id']} imported_top={imported_top['id'] if imported_top else None} base={new_recipe_id}",
+    )
+    check(
+        "the coat counts survived the move",
+        (test_row["base_coats"], test_row["top_coats"]) == (2, 1),
+        str((test_row["base_coats"], test_row["top_coats"])),
+    )
+    check(
+        "the layer order survived the move",
+        test_row["layer_order"] == "top_first",
+        str(test_row["layer_order"]),
+    )
     check("the firing load was linked", test_row["firing_id"] is not None)
     check("the clay body was linked", test_row["clay_body_id"] is not None)
     check("the clay body kept its COE", target.execute("SELECT coe FROM clay_bodies WHERE name = 'Archive body'").fetchone()["coe"] == 61.0)
@@ -257,7 +291,7 @@ try:
     }
     second = import_archive(target, target_db, archive_path)
     check("the second import adds no recipe", second.recipes_added == 0, str(second.recipes_added))
-    check("it reports the recipe as present", second.recipes_skipped == 1, str(second.recipes_skipped))
+    check("it reports both recipes as present", second.recipes_skipped == 2, str(second.recipes_skipped))
     check("it copies no photo again", second.photos_copied == 0, str(second.photos_copied))
     check("it adds no firing test", second.tests_added == 0, str(second.tests_added))
     check("it adds no revision", second.revisions_added == 0, str(second.revisions_added))
@@ -266,6 +300,27 @@ try:
         for table in counts_before
     }
     check("every table count is unchanged", counts_after == counts_before, f"{counts_before} -> {counts_after}")
+
+    print("== a top glaze the library already has is linked, not duplicated ==")
+    skip_dir = workdir / "skip_target"
+    skip_dir.mkdir()
+    skip_db = skip_dir / "data.db"
+    skip_target = init_db(skip_db)
+    existing_top = save_recipe(skip_target, Recipe(id=None, name="Archive top", target_cone="6"), [])
+    import_archive(skip_target, skip_db, archive_path)
+    skip_row = skip_target.execute("SELECT * FROM firing_tests ORDER BY id LIMIT 1").fetchone()
+    check(
+        "the firing links to the top glaze already present",
+        skip_row is not None and skip_row["top_recipe_id"] == existing_top,
+        f"top={skip_row['top_recipe_id'] if skip_row else None} existing={existing_top}",
+    )
+    check(
+        "the archive did not add a second copy of the top glaze",
+        skip_target.execute(
+            "SELECT COUNT(*) FROM recipes WHERE name LIKE 'Archive top%'"
+        ).fetchone()[0] == 1,
+    )
+    skip_target.close()
 
     print("== a non-archive zip is refused, not half-imported ==")
     junk = workdir / "junk.zip"

@@ -425,11 +425,17 @@ def import_archive(
                 firing_map[int(row["id"])] = _insert(conn, "firings", values)
                 result.firings_added += 1
 
+            # Every source recipe id, skipped or not, mapped to the recipe it
+            # names here. A layered firing needs this for its top glaze: the
+            # top is often a recipe the library already has, and a copied id
+            # would name a different recipe.
+            recipe_target: dict[int, int] = {}
             recipe_map: dict[int, int] = {}
             for row in tables.get("recipes", []):
                 source_id = int(row["id"])
                 existing_id = _existing_recipe_id(conn, row["name"])
                 if existing_id is not None:
+                    recipe_target[source_id] = existing_id
                     result.recipes_skipped += 1
                     result.skipped_recipe_names.append(row["name"])
                     continue
@@ -447,6 +453,7 @@ def import_archive(
                 )
                 new_id = _insert(conn, "recipes", values)
                 recipe_map[source_id] = new_id
+                recipe_target[source_id] = new_id
                 # The hero path is remapped only now: the destination folder is
                 # named after the id this recipe just received.
                 hero_photo = _map_photo_path(row.get("hero_photo", ""), recipe_map)
@@ -522,6 +529,7 @@ def import_archive(
                     not in (
                         "id",
                         "recipe_id",
+                        "top_recipe_id",
                         "clay_body_id",
                         "firing_id",
                         "recipe_revision_id",
@@ -531,6 +539,9 @@ def import_archive(
                 values.update(
                     {
                         "recipe_id": recipe_map[source_recipe],
+                        "top_recipe_id": recipe_target.get(int(row["top_recipe_id"]))
+                        if row.get("top_recipe_id")
+                        else None,
                         "clay_body_id": body_map.get(int(row["clay_body_id"]))
                         if row.get("clay_body_id")
                         else None,
