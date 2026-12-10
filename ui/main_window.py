@@ -13,8 +13,8 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QSize, Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QDialog,
     QInputDialog,
@@ -74,6 +74,7 @@ from core.models import (
 )
 from core.projects import list_projects, recipe_ids_for_project
 from core.recipe_files import missing_photos, resolve_photo_path
+from core.user_guide import find_guide
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.recipe_editor import RecipeEditor
@@ -531,6 +532,14 @@ class MainWindow(QMainWindow):
         archive_action = tools_menu.addAction("Library archive…")
         archive_action.setToolTip("Export or import the whole library as one file")
         archive_action.triggered.connect(self._on_library_archive)
+
+        # -- Help menu ------------------------------------------------------------
+        help_menu = self.menuBar().addMenu("&Help")
+        guide_action = help_menu.addAction("User Guide")
+        guide_action.setToolTip(
+            "The whole guide: USER_GUIDE.pdf beside the program, or USER_GUIDE.md in the source folder"
+        )
+        guide_action.triggered.connect(self._on_open_user_guide)
 
         self.statusBar().showMessage("Ready", 3000)
 
@@ -1737,6 +1746,21 @@ class MainWindow(QMainWindow):
         dialog.imported.connect(self._on_materials_changed)
         dialog.imported.connect(self._refresh_notes)
         dialog.exec()
+
+    def _on_open_user_guide(self) -> None:
+        """Open the guide with whatever program the system uses for that file."""
+        path = find_guide()
+        if path is None:
+            QMessageBox.information(
+                self,
+                "User Guide",
+                "The guide is not in this copy of the program.\n\n"
+                "Look for USER_GUIDE.pdf beside the program, or USER_GUIDE.md "
+                "in the source folder.",
+            )
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+            QMessageBox.warning(self, "User Guide", f"Could not open the guide:\n\n{path}")
 
     def _on_hero_photo_changed(self, _recipe_id: int) -> None:
         self._refresh_library_views(self.current_recipe_id)

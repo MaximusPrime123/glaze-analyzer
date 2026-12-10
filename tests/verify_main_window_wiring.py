@@ -194,6 +194,7 @@ def main() -> int:
         menus = [action.text().replace("&", "") for action in window.menuBar().actions()]
         check("Edit menu exists", "Edit" in menus, str(menus))
         check("Tools menu exists", "Tools" in menus, str(menus))
+        check("Help menu exists", "Help" in menus, str(menus))
 
         print("== sidebar badges ==")
         texts = [window.recipe_list.item(i).text() for i in range(window.recipe_list.count())]

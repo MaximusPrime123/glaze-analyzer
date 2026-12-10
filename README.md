@@ -1828,7 +1828,15 @@ A round trip is checked in the suite: exported text is parsed again and must
 give the same name, cone, amounts and additions.
 
 New suite: `verify_glazy` (60 checks).
-All 3318 automated checks pass across 79 suites.
+
+### Help → User Guide
+
+*Help → User Guide* opens the guide (`core/user_guide.py`): the PDF beside
+the exe in a packaged copy, the Markdown in the project folder when running
+from source. A copy without the file says so instead of opening nothing.
+
+New suite: `verify_user_guide` (11 checks).
+All 3330 automated checks pass across 80 suites.
 
 ## Not built yet / known limitations
 
