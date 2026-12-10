@@ -1211,9 +1211,7 @@ class MainWindow(QMainWindow):
         if not chosen:
             return
         try:
-            cover = recipe_book_cover_html(
-                "Recipe book", [recipe.name for recipe in recipes]
-            )
+            cover = recipe_book_cover_html("Recipe book", len(recipes))
             pages = [self._bench_sheet_page(recipe) for recipe in recipes]
             contents = self._book_contents(recipes, pages)
             write_pdf_pages(

@@ -1591,7 +1591,7 @@ record in the Physical Tests dialog. The Recipe Log adds **Test** and **Test
 result** filters. The new report builder lives in `core/test_report.py`, so it
 is pure and testable without Qt. `verify_global_search` grew to 66 checks,
 `verify_phase5_logic` to 32, `verify_phase1` to 90, and
-`verify_main_window_wiring` to 201. All 3065 automated checks pass across 74
+`verify_main_window_wiring` to 201. All 3067 automated checks pass across 74
 suites.
 
 ### Layered-glaze tiles
@@ -1633,8 +1633,9 @@ uses US Letter paper, 8.5 by 11 in; the physical test report prints
 landscape. A bench sheet also carries the
 recipe's Si:Al, COE and durability line, its newest tile photo and a footer
 with the recipe name and "page n of N"; the PDF's title and creator are set.
-File → Export recipe book… writes every saved recipe as one PDF: a cover page,
-a contents page that lists each recipe with the page it starts on, then one
+File → Export recipe book… writes every saved recipe as one PDF: a cover page with the
+book's title, recipe count and date, a contents page that lists each recipe
+with the page it starts on, then one
 bench sheet per recipe, with page numbers running through the file. The
 contents page numbers are measured from the laid-out sheets, so a sheet that
 runs to two pages still starts where the contents says it does.

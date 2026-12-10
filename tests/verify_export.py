@@ -297,15 +297,22 @@ def run() -> bool:
 
     from core.export import recipe_book_contents_html, recipe_book_cover_html
 
-    cover = recipe_book_cover_html("Studio book", ["Celadon", "Shino"])
+    cover = recipe_book_cover_html("Studio book", 2, generated="2026-12-10")
     check(
-        "the book cover names its title, count and recipes",
-        "Studio book" in cover and "2 recipes" in cover
-        and "Celadon" in cover and "Shino" in cover,
+        "the book cover names its title, count and date",
+        "Studio book" in cover and "2 recipes" in cover and "2026-12-10" in cover,
     )
     check(
-        "the book cover escapes recipe names",
-        "&lt;Unsafe&gt;" in recipe_book_cover_html("Book", ["<Unsafe>"]),
+        "the book cover does not list the recipes",
+        "<li" not in cover and "<ol" not in cover,
+    )
+    check(
+        "a book of one recipe says recipe, not recipes",
+        "1 recipe \u00b7" in recipe_book_cover_html("Book", 1, generated="2026-12-10"),
+    )
+    check(
+        "the book cover escapes its title",
+        "&lt;Unsafe&gt;" in recipe_book_cover_html("<Unsafe>", 3),
     )
     contents = recipe_book_contents_html([("Celadon", 3), ("Shino", 5)])
     check(

@@ -388,15 +388,17 @@ def _grams(value: float | None) -> str:
 
 def recipe_book_cover_html(
     title: str,
-    names: list[str],
+    count: int,
     generated: Optional[str] = None,
 ) -> str:
-    """The first page of a recipe book: title, date, list of recipes.
+    """The title page of a recipe book: title, recipe count and date.
 
-    Each recipe's bench sheet is a separate document, and the PDF writer starts
-    each one on a fresh page, so no page-break CSS is involved.
+    It does not list the recipes; the contents page that follows does that,
+    with the page each one starts on. Each recipe's bench sheet is a separate
+    document, and the PDF writer starts each one on a fresh page, so no
+    page-break CSS is involved.
     """
-    listed = "".join(f"<li>{html.escape(name)}</li>" for name in names)
+    noun = "recipe" if count == 1 else "recipes"
     return f"""<!DOCTYPE html>
 <html>
 <head>
@@ -405,14 +407,12 @@ def recipe_book_cover_html(
 <style>
   body {{ font-family: Georgia, "Times New Roman", serif; color: #111; margin: 0; }}
   h1 {{ font-size: 26pt; margin: 0 0 6pt; }}
-  .meta {{ font-size: 11pt; color: #444; margin: 0 0 14pt; }}
-  li {{ font-size: 12pt; margin: 2pt 0; }}
+  .meta {{ font-size: 11pt; color: #444; margin: 0; }}
 </style>
 </head>
 <body>
 <h1>{html.escape(title)}</h1>
-<p class="meta">{len(names)} recipes \u00b7 {html.escape(generated or date.today().isoformat())}</p>
-<ol>{listed}</ol>
+<p class="meta">{count} {noun} \u00b7 {html.escape(generated or date.today().isoformat())}</p>
 </body>
 </html>"""
 
