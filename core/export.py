@@ -417,6 +417,48 @@ def recipe_book_cover_html(
 </html>"""
 
 
+def recipe_book_contents_html(
+    entries,
+    title: str = "Contents",
+) -> str:
+    """The contents page: every recipe with the page it starts on.
+
+    `entries` is a list of (name, page) pairs. The pages are 1-based and come
+    from the caller, because a book's page numbers are only known after each
+    bench sheet has been laid out: most are one page, but a long one can take
+    two, and the contents page itself takes room too.
+    """
+    rows = "".join(
+        f"<tr><td class='name'>{html.escape(str(name))}</td>"
+        f"<td class='page'>{int(page)}</td></tr>"
+        for name, page in entries
+    )
+    if not rows:
+        rows = "<tr><td colspan='2' class='empty'>No recipes.</td></tr>"
+    page_html = f"""<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>{html.escape(title)}</title>
+<style>
+  body {{ font-family: Georgia, "Times New Roman", serif; color: #111; margin: 0; }}
+  h1 {{ font-size: 20pt; margin: 0 0 10pt; }}
+  table {{ width: 100%; border-spacing: 0; }}
+  td {{ padding: 3pt 2pt; border-bottom: 1px solid #ddd; font-size: 11.5pt; }}
+  td.page {{ width: 12%; text-align: right; white-space: nowrap; color: #444; }}
+  .empty {{ color: #777; font-style: italic; }}
+</style>
+</head>
+<body>
+<h1>{html.escape(title)}</h1>
+<table>
+  <tbody>{rows}</tbody>
+</table>
+</body>
+</html>"""
+    return page_html
+
+
 def bucket_label_html(
     recipe,
     rows: list[BenchSheetRow],

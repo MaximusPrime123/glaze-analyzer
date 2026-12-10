@@ -41,6 +41,9 @@ from PySide6.QtPrintSupport import QPrinter
 # US Letter in millimetres: 8.5 x 11 in. Every page-sized PDF uses it.
 LETTER_MM = (215.9, 279.4)
 
+# Height of the footer band, in CSS pixels, kept off the bottom of each page.
+FOOTER_PX = 18.0
+
 
 def html_to_pdf_available() -> bool:
     """True when this Qt build can write a PDF (it normally can)."""
@@ -100,8 +103,9 @@ def write_pdf_pages(
 ) -> Path:
     """One PDF from several HTML documents, each starting on a new page.
 
-    The recipe book uses this: the cover is one document, every recipe's bench
-    sheet another. Page numbers run through the whole file ("page 3 of 12"),
+    The recipe book uses this: the cover, the contents and every recipe's bench
+    sheet are documents of their own. Page numbers run through the whole file
+    ("page 3 of 12"),
     which is why the page count is taken after every document is laid out.
     `footers` gives one footer per document; a blank entry leaves that
     document's pages without one.
@@ -121,19 +125,10 @@ def write_pdf_pages(
     if not html_to_pdf_available():
         raise RuntimeError("This Qt build cannot write PDF files.")
 
-    printer = QPrinter(QPrinter.PrinterMode.HighResolution)
-    printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+    printer = _configure_printer(page_size_mm, margin_mm, landscape)
     # The viewer's window title, and the PDF's own /Title and /Creator.
     printer.setDocName(title or destination.stem)
     printer.setCreator("Glaze Analyzer")
-    printer.setPageOrientation(
-        QPageLayout.Orientation.Landscape if landscape else QPageLayout.Orientation.Portrait
-    )
-    width_mm, height_mm = page_size_mm
-    printer.setPageSize(
-        QPageSize(QSizeF(width_mm, height_mm), QPageSize.Unit.Millimeter, "Custom", QPageSize.SizeMatchPolicy.ExactMatch)
-    )
-    printer.setPageMargins(QMarginsF(margin_mm, margin_mm, margin_mm, margin_mm), QPageLayout.Unit.Millimeter)
 
     scratch = _scratch_path(destination)
     try:
@@ -161,6 +156,85 @@ def write_pdf_pages(
             f"program. ({exc})"
         ) from exc
     return destination
+
+
+def document_page_counts(
+    documents: list[str],
+    page_size_mm: tuple[float, float] = LETTER_MM,
+    margin_mm: float = 12.0,
+    landscape: bool = False,
+    footers: list[str] | None = None,
+) -> list[int]:
+    """How many pages each document takes, without writing a file.
+
+    A contents page must print the page each recipe starts on, and that number
+    is only known after the sheets are laid out. This measures them with the
+    same page size, margins and footer band the writer uses, so the numbers
+    agree with the pages it paints.
+    """
+    footer_list = list(footers or [""] * len(documents))
+    if len(footer_list) != len(documents):
+        raise ValueError("give one footer for each document, or none")
+    printer = _configure_printer(page_size_mm, margin_mm, landscape)
+    page_w, page_h = _text_area(printer)
+    counts = [
+        count
+        for _document, count in _layout_documents(
+            documents, any(footer_list), page_w, page_h
+        )
+    ]
+    del printer
+    return counts
+
+
+def _configure_printer(
+    page_size_mm: tuple[float, float],
+    margin_mm: float,
+    landscape: bool,
+) -> QPrinter:
+    """A PDF printer for this page and margin; nothing is written without a name."""
+    printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+    printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+    printer.setPageOrientation(
+        QPageLayout.Orientation.Landscape if landscape else QPageLayout.Orientation.Portrait
+    )
+    width_mm, height_mm = page_size_mm
+    printer.setPageSize(
+        QPageSize(QSizeF(width_mm, height_mm), QPageSize.Unit.Millimeter, "Custom", QPageSize.SizeMatchPolicy.ExactMatch)
+    )
+    printer.setPageMargins(QMarginsF(margin_mm, margin_mm, margin_mm, margin_mm), QPageLayout.Unit.Millimeter)
+    return printer
+
+
+def _text_area(printer: QPrinter) -> tuple[float, float]:
+    """The writable area in CSS pixels (96 dpi): the page minus its margins.
+
+    The footer band is not taken off here; _layout_documents does that, because
+    it knows whether any footer is drawn at all. This is the same area the
+    painter reports as its viewport, so measuring and painting agree.
+    """
+    scale = printer.resolution() / 96.0
+    rect = printer.pageLayout().paintRectPixels(printer.resolution())
+    return rect.width() / scale, rect.height() / scale
+
+
+def _layout_documents(
+    documents: list[str],
+    with_footer: bool,
+    page_w: float,
+    page_h: float,
+) -> list[tuple[QTextDocument, int]]:
+    """Lay each document out and count its pages, footer band excluded."""
+    content_h = page_h - (FOOTER_PX if with_footer else 0.0)
+    laid_out: list[tuple[QTextDocument, int]] = []
+    for html_text in documents:
+        document = QTextDocument()
+        document.setHtml(html_text)
+        document.setDocumentMargin(0)
+        _repeat_table_headers(document)
+        document.setPageSize(QSizeF(page_w, content_h))
+        laid_out.append((document, max(1, document.pageCount())))
+    return laid_out
 
 
 def _scratch_path(destination: Path) -> Path:
@@ -195,18 +269,9 @@ def _paint_documents(
         raise RuntimeError("Qt could not start painting the PDF.")
     scale = printer.resolution() / 96.0
     viewport = painter.viewport()
-    page_w = viewport.width() / scale
-    page_h = viewport.height() / scale
-    footer_h = 18.0 if any(footers) else 0.0
-    content_h = page_h - footer_h
-    laid_out: list[tuple[QTextDocument, int]] = []
-    for html_text in documents:
-        document = QTextDocument()
-        document.setHtml(html_text)
-        document.setDocumentMargin(0)
-        _repeat_table_headers(document)
-        document.setPageSize(QSizeF(page_w, content_h))
-        laid_out.append((document, max(1, document.pageCount())))
+    page_w, page_h = _text_area(printer)
+    content_h = page_h - (FOOTER_PX if any(footers) else 0.0)
+    laid_out = _layout_documents(documents, any(footers), page_w, page_h)
     total = sum(count for _document, count in laid_out)
     number = 0
     for (document, count), footer in zip(laid_out, footers):
@@ -275,7 +340,7 @@ def _draw_footer(
     font.setPointSizeF(8.0)
     painter.setFont(font)
     painter.setPen(QColor("#555555"))
-    band = 18.0 * scale
+    band = FOOTER_PX * scale
     painter.drawText(
         QRectF(0, viewport.height() - band, viewport.width(), band - 2 * scale),
         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,

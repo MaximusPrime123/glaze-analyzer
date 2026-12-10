@@ -1370,6 +1370,52 @@ def run() -> bool:
             f"pages={pdf_page_count(book_path.read_bytes()) if book_path.exists() else 0} "
             f"recipes={saved}",
         )
+
+        from ui.pdf_export import document_page_counts, write_pdf as write_single_pdf
+
+        book_recipes = list_recipes(conn)
+        sheets = [library_win._bench_sheet_page(recipe) for recipe in book_recipes]
+        sheet_pages = []
+        for index, sheet in enumerate(sheets):
+            one_path = tmpdir / f"book sheet {index}.pdf"
+            write_single_pdf(sheet, one_path, footer="Recipe book")
+            sheet_pages.append(pdf_page_count(one_path.read_bytes()))
+        contents = library_win._book_contents(book_recipes, sheets)
+        contents_path = tmpdir / "book contents.pdf"
+        write_single_pdf(contents, contents_path, footer="Recipe book")
+        contents_pages = document_page_counts([contents], footers=["Recipe book"])[0]
+        starts = []
+        number = 2 + contents_pages
+        for count in sheet_pages:
+            starts.append(number)
+            number += count
+        check(
+            "the contents gives each recipe the page it starts on",
+            all(f">{start}</td>" in contents for start in starts),
+            f"starts={starts}",
+        )
+        check(
+            "the contents page numbers assume the pages it really takes",
+            pdf_page_count(contents_path.read_bytes()) == contents_pages,
+            f"measured {contents_pages}, painted {pdf_page_count(contents_path.read_bytes())}",
+        )
+        check(
+            "the contents names every recipe",
+            all(recipe.name in contents for recipe in book_recipes),
+        )
+        check(
+            "the recipe book is a cover, a contents page and each sheet",
+            pdf_page_count(book_path.read_bytes())
+            == 1 + pdf_page_count(contents_path.read_bytes()) + sum(sheet_pages),
+            f"book={pdf_page_count(book_path.read_bytes())} "
+            f"contents={pdf_page_count(contents_path.read_bytes())} "
+            f"sheets={sheet_pages}",
+        )
+        check(
+            "the sheet page counts come from the same layout as the book",
+            document_page_counts(sheets, footers=["Recipe book"] * len(sheets))
+            == sheet_pages,
+        )
         from support import pdf_page_size
 
         width, height = pdf_page_size(pdf_path.read_bytes())

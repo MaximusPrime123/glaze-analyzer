@@ -330,6 +330,25 @@ def run_pdf_checks() -> None:
             not [p for p in Path(tmp).rglob("*") if p.name.endswith(".part")],
         )
 
+        print("== page counting for a contents page ==")
+        from ui.pdf_export import document_page_counts
+
+        short = "<html><body><h1>Short</h1></body></html>"
+        long_body = "".join(f"<p>Line {n} of a long sheet.</p>" for n in range(240))
+        long_doc = f"<html><body><h1>Long</h1>{long_body}</body></html>"
+        counted = document_page_counts([short, short, long_doc], footers=["A", "B", "C"])
+        check("a short document counts as one page", counted[:2] == [1, 1], str(counted))
+        check("a long document counts as more than one page", counted[2] > 1, str(counted))
+
+        counted_book = Path(tmp) / "counted book.pdf"
+        write_pdf_pages([short, short, long_doc], counted_book, footers=["A", "B", "C"])
+        painted = pdf_page_count(counted_book.read_bytes())
+        check(
+            "the counted pages match the pages the PDF really has",
+            sum(counted) == painted,
+            f"counted {sum(counted)}, painted {painted}",
+        )
+
 
 def main() -> int:
     run_html_checks()

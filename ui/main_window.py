@@ -49,6 +49,7 @@ from core.database import DEFAULT_DB_PATH, get_connection
 from core.layering import layered_details
 from core.export import (
     recipe_book_cover_html,
+    recipe_book_contents_html,
     bench_sheet_html,
     bench_sheet_rows,
     bucket_label_html,
@@ -96,7 +97,7 @@ from ui.kiln_log_screen import KilnLogScreen
 from ui.material_import_dialog import MaterialImportDialog
 from ui.material_merge_dialog import MaterialMergeDialog
 from ui.materials_audit_screen import MaterialsAuditScreen
-from ui.pdf_export import write_pdf, write_pdf_pages
+from ui.pdf_export import document_page_counts, write_pdf, write_pdf_pages
 from ui.pdf_preview import show_preview
 from ui.substitute_material_dialog import SubstituteMaterialDialog
 from ui.tag_manager_dialog import TagManagerDialog
@@ -1214,10 +1215,11 @@ class MainWindow(QMainWindow):
                 "Recipe book", [recipe.name for recipe in recipes]
             )
             pages = [self._bench_sheet_page(recipe) for recipe in recipes]
+            contents = self._book_contents(recipes, pages)
             write_pdf_pages(
-                [cover, *pages],
+                [cover, contents, *pages],
                 chosen,
-                footers=["", *["Recipe book"] * len(pages)],
+                footers=["", "Recipe book", *["Recipe book"] * len(pages)],
                 title="Recipe book",
             )
         except (OSError, RuntimeError) as exc:
@@ -1227,6 +1229,28 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(
             f"Exported a book of {len(pages)} recipes to {Path(chosen).name}", 6000
         )
+
+    def _book_contents(self, recipes, pages) -> str:
+        """The contents HTML, with the page each recipe starts on.
+
+        The sheet pages are fixed, but the contents can itself run to more
+        than one page, so build it, measure it, and build it again if the
+        count changed. Three tries are plenty: each try can only add pages.
+        """
+        sheet_pages = document_page_counts(pages, footers=["Recipe book"] * len(pages))
+        contents_pages = 1
+        for _attempt in range(3):
+            number = 2 + contents_pages  # the cover is page 1
+            entries = []
+            for recipe, count in zip(recipes, sheet_pages):
+                entries.append((recipe.name, number))
+                number += count
+            contents = recipe_book_contents_html(entries)
+            measured = document_page_counts([contents], footers=["Recipe book"])[0]
+            if measured == contents_pages:
+                return contents
+            contents_pages = measured
+        return contents
 
     def _on_open_recipe_history(self) -> None:
         """Show every saved version of the loaded recipe, with restore."""

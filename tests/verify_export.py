@@ -295,7 +295,7 @@ def run() -> bool:
     )
     check("the bench sheet has no photo block without one", "class='photo'" not in doc)
 
-    from core.export import recipe_book_cover_html
+    from core.export import recipe_book_contents_html, recipe_book_cover_html
 
     cover = recipe_book_cover_html("Studio book", ["Celadon", "Shino"])
     check(
@@ -306,6 +306,20 @@ def run() -> bool:
     check(
         "the book cover escapes recipe names",
         "&lt;Unsafe&gt;" in recipe_book_cover_html("Book", ["<Unsafe>"]),
+    )
+    contents = recipe_book_contents_html([("Celadon", 3), ("Shino", 5)])
+    check(
+        "the book contents lists each recipe with its page",
+        "Celadon" in contents and "Shino" in contents
+        and ">3" in contents and ">5" in contents,
+    )
+    check(
+        "the book contents escapes recipe names",
+        "&lt;Unsafe&gt;" in recipe_book_contents_html([("<Unsafe>", 4)]),
+    )
+    check(
+        "an empty contents page says so",
+        "No recipes." in recipe_book_contents_html([]),
     )
     check("a sheet without layer details has no layered section", "Layered tiles" not in doc)
 
