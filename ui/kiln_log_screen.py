@@ -34,7 +34,8 @@ from PySide6.QtWidgets import (
 )
 
 from core.firings import firing_ids_for_tests, firings_by_id, format_load, test_counts_by_firing
-from core.models import list_all_firing_tests, list_clay_bodies
+from core.layering import layered_summary_html
+from core.models import list_all_firing_tests, list_clay_bodies, list_recipes
 from ui.table_cells import compact_table, tooltip_cells
 
 COL_DATE = 0
@@ -125,6 +126,7 @@ class KilnLogScreen(QWidget):
         self._loads: dict = {}
         self._test_loads: dict = {}
         self._load_counts: dict = {}
+        self._recipe_names: dict = {}
 
         self.search_edit = QLineEdit(self)
         self.search_edit.setPlaceholderText("Search recipe, cone, atmosphere, surface, defect or notes\u2026")
@@ -171,7 +173,7 @@ class KilnLogScreen(QWidget):
                 "Recipe cone",
                 "Cone fired",
                 "Atmosphere",
-                "Body",
+                "Body / layers",
                 "Surface",
                 "Defects",
                 "SG",
@@ -185,7 +187,7 @@ class KilnLogScreen(QWidget):
         self.table.setColumnWidth(COL_RECIPE_CONE, 80)
         self.table.setColumnWidth(COL_CONE, 70)
         self.table.setColumnWidth(COL_ATMOSPHERE, 85)
-        self.table.setColumnWidth(COL_BODY, 110)
+        self.table.setColumnWidth(COL_BODY, 170)
         self.table.setColumnWidth(COL_SURFACE, 75)
         self.table.setColumnWidth(COL_DEFECTS, 130)
         self.table.setColumnWidth(COL_SG, 55)
@@ -208,8 +210,8 @@ class KilnLogScreen(QWidget):
         self.details_box.setReadOnly(True)
         self.details_box.setAccessibleName("Selected firing details")
         self.details_box.setAccessibleDescription(
-            "Load, application, tile measurements, schedule and notes for the "
-            "highlighted firing."
+            "Load, application, layered tile, measurements, schedule and notes "
+            "for the highlighted firing."
         )
         self.details_box.setMaximumHeight(120)
         self.details_box.setStyleSheet("color: #333; background: #fafafa; font-size: 12px;")
@@ -243,6 +245,7 @@ class KilnLogScreen(QWidget):
     def refresh(self) -> None:
         """Reload from the database; call after any firing test changes."""
         self._entries = list_all_firing_tests(self._conn)
+        self._recipe_names = {recipe.id: recipe.name for recipe in list_recipes(self._conn)}
         self._loads = firings_by_id(self._conn)
         self._test_loads = firing_ids_for_tests(self._conn)
         self._load_counts = test_counts_by_firing(self._conn)
@@ -313,6 +316,7 @@ class KilnLogScreen(QWidget):
                 " ".join(test.defects),
                 test.notes,
                 test.application,
+                self._recipe_names.get(test.top_recipe_id),
                 format_load(firing) if firing is not None else None,
                 firing.kiln if firing is not None else None,
             )
@@ -361,7 +365,22 @@ class KilnLogScreen(QWidget):
             self.table.setItem(row, COL_ATMOSPHERE, QTableWidgetItem(test.atmosphere or NOT_RECORDED))
 
             body = body_names.get(test.clay_body_id) if test.clay_body_id else None
-            self.table.setItem(row, COL_BODY, QTableWidgetItem(body or NOT_RECORDED))
+            applied = [
+                part
+                for part in (
+                    body,
+                    f"{test.coats} coat{'s' if test.coats != 1 else ''}" if test.coats else None,
+                    f"over {self._recipe_names[test.top_recipe_id]}"
+                    if test.top_recipe_id in self._recipe_names
+                    else None,
+                )
+                if part
+            ]
+            self.table.setItem(
+                row,
+                COL_BODY,
+                QTableWidgetItem(" \u00b7 ".join(applied) if applied else NOT_RECORDED),
+            )
             self.table.setItem(row, COL_SURFACE, QTableWidgetItem(test.surface_result or NOT_RECORDED))
 
             defects_text = ", ".join(test.defects) if test.defects else NOT_RECORDED
@@ -449,6 +468,8 @@ class KilnLogScreen(QWidget):
         ]
         if applied:
             lines.append("Applied: " + " \u00b7 ".join(applied))
+        if test.top_recipe_id is not None:
+            lines.append(layered_summary_html(self._conn, test.recipe_id, test))
 
         measured = [
             f"shrinkage {test.shrinkage_percent:g}%"

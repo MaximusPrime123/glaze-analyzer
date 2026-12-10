@@ -22,6 +22,7 @@ No UI imports.
 
 from __future__ import annotations
 
+import html
 import sqlite3
 from dataclasses import dataclass, field
 from typing import Optional
@@ -252,3 +253,32 @@ def describe_layers(layered: LayeredChemistry) -> str:
         first = layer(layered.base_name, layered.base_coats)
         second = layer(layered.top_name, layered.top_coats)
     return f"{first} first, then {second} over it"
+
+
+def layered_summary_html(conn: sqlite3.Connection, base_recipe_id: int, firing_test) -> str:
+    """One HTML line describing a firing's layered tile.
+
+    Shared by the Firing History and Kiln Log details panes so a layered tile
+    reads the same in both.
+    """
+    try:
+        layered = compute_layered_chemistry(
+            conn,
+            base_recipe_id,
+            firing_test.top_recipe_id,
+            firing_test.base_coats,
+            firing_test.top_coats,
+            firing_test.layer_order,
+        )
+    except ValueError:
+        return "<b>Layered tile</b> \u2014 the top glaze recipe is no longer in the library."
+
+    summary = f"<b>Layered tile</b> \u2014 {html.escape(describe_layers(layered))}"
+    if layered.umf.si_al_ratio is not None:
+        summary += f" \u00b7 combined Si:Al {layered.umf.si_al_ratio:.2f} : 1"
+    fluxes = sorted(layered.umf.flux.items(), key=lambda kv: -kv[1])[:3]
+    if fluxes:
+        summary += " \u00b7 fluxes " + ", ".join(
+            f"{oxide} {value:.2f}" for oxide, value in fluxes
+        )
+    return summary + "."

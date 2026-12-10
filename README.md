@@ -1591,7 +1591,7 @@ record in the Physical Tests dialog. The Recipe Log adds **Test** and **Test
 result** filters. The new report builder lives in `core/test_report.py`, so it
 is pure and testable without Qt. `verify_global_search` grew to 66 checks,
 `verify_phase5_logic` to 32, `verify_phase1` to 90, and
-`verify_main_window_wiring` to 201. All 3000 automated checks pass across 74
+`verify_main_window_wiring` to 201. All 3005 automated checks pass across 74
 suites.
 
 ### Layered-glaze tiles
@@ -1615,6 +1615,11 @@ A missing coat count is assumed to be one coat, and the result says so rather
 than dropping a whole layer. The top glaze cannot be the base recipe itself.
 Older databases get the four new `firing_tests` columns with safe defaults
 (single glaze, base-first).
+
+**Where it shows.** The Kiln Log names the top glaze and coats in its
+**Body / layers** cell, and its details pane uses the same layered summary as
+the Firing History (order, coats, combined Si:Al and strongest fluxes). The
+Kiln Log search finds a firing by its top glaze too.
 
 **Exports.** The bench sheet gains a **Layered tiles** table when the recipe
 has a layered firing: date, base glaze, top glaze, coats, order and the

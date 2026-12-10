@@ -45,7 +45,7 @@ from core.models import (
 )
 from ui.table_cells import compact_table, tooltip_cells
 from core.firings import firing_ids_for_tests, firings_by_id, format_load, test_counts_by_firing
-from core.layering import compute_layered_chemistry, describe_layers
+from core.layering import layered_summary_html
 from core.revisions import diff_snapshots
 from core import recipe_files
 from ui.error_reporting import report_write_failure
@@ -221,29 +221,7 @@ class FiringHistoryPanel(QWidget):
             lines.append("<b>Test tile</b> — " + html.escape(" · ".join(parts)))
 
         if firing_test.top_recipe_id is not None:
-            try:
-                layered = compute_layered_chemistry(
-                    self._conn,
-                    self._recipe_id,
-                    firing_test.top_recipe_id,
-                    firing_test.base_coats,
-                    firing_test.top_coats,
-                    firing_test.layer_order,
-                )
-            except ValueError:
-                lines.append(
-                    "<b>Layered tile</b> — the top glaze recipe is no longer in the library."
-                )
-            else:
-                summary = f"<b>Layered tile</b> — {html.escape(describe_layers(layered))}"
-                if layered.umf.si_al_ratio is not None:
-                    summary += f" · combined Si:Al {layered.umf.si_al_ratio:.2f} : 1"
-                fluxes = sorted(layered.umf.flux.items(), key=lambda kv: -kv[1])[:3]
-                if fluxes:
-                    summary += " · fluxes " + ", ".join(
-                        f"{oxide} {value:.2f}" for oxide, value in fluxes
-                    )
-                lines.append(summary + ".")
+            lines.append(layered_summary_html(self._conn, self._recipe_id, firing_test))
 
         if firing_test.schedule:
             lines.append(

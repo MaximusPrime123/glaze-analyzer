@@ -22,14 +22,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PySide6.QtWidgets import QApplication
 
+from core.layering import TOP_FIRST
 from core.models import (
     ClayBody,
     FiringTest,
     Recipe,
+    RecipeItem,
     add_clay_body,
     add_firing_test,
     add_recipe,
     get_firing_test,
+    get_material_by_name,
 )
 from support import seeded_conn
 from ui_dialog_support import table_state
@@ -49,7 +52,17 @@ def check(name: str, condition: bool, detail: str = ""):
 
 
 def make_recipe(conn, name: str, cone: str) -> int:
-    return add_recipe(conn, Recipe(id=None, name=name, target_cone=cone))
+    # Real materials, so a layered tile has a combined chemistry to report.
+    materials = [
+        get_material_by_name(conn, "Custer Feldspar"),
+        get_material_by_name(conn, "Silica"),
+        get_material_by_name(conn, "Whiting"),
+    ]
+    items = [
+        RecipeItem(None, 0, material.id, amount)
+        for material, amount in zip(materials, (40.0, 35.0, 25.0))
+    ]
+    return add_recipe(conn, Recipe(id=None, name=name, target_cone=cone, items=items))
 
 
 def main() -> int:
@@ -78,6 +91,7 @@ def main() -> int:
     body_id = add_clay_body(conn, ClayBody(id=None, name="Test Stoneware", coe=60.0))
     recipe_a = make_recipe(conn, "Floating Blue", "cone 6")
     recipe_b = make_recipe(conn, "Tenmoku Test", "cone 10")
+    top_recipe = make_recipe(conn, "Iron Tenmoku", "cone 6")
 
     newest = add_firing_test(
         conn,
@@ -93,6 +107,10 @@ def main() -> int:
             clay_body_id=body_id,
             application="Dip",
             coats=2,
+            top_recipe_id=top_recipe,
+            base_coats=2,
+            top_coats=1,
+            layer_order=TOP_FIRST,
             specific_gravity=1.42,
             shrinkage_percent=5.2,
             water_absorption_percent=None,
@@ -157,7 +175,10 @@ def main() -> int:
     row_for_newest = order.index(newest)
     check("the recipe name is shown, not just its id", screen.table.item(row_for_newest, 1).text() == "Floating Blue")
     check("recipe cone and fired cone are separate columns", screen.table.item(row_for_newest, 2).text() == "cone 6" and screen.table.item(row_for_newest, 3).text() == "6")
-    check("the clay body is resolved to its name", screen.table.item(row_for_newest, 5).text() == "Test Stoneware")
+    body_text = screen.table.item(row_for_newest, 5).text()
+    check("the clay body is resolved to its name", body_text.startswith("Test Stoneware"), body_text)
+    check("the coats are shown beside the body", "2 coats" in body_text, body_text)
+    check("a layered firing names its top glaze", "over Iron Tenmoku" in body_text, body_text)
     check("defects are listed", "Crazing" in screen.table.item(row_for_newest, 7).text())
     check("specific gravity is shown", screen.table.item(row_for_newest, 8).text() == "1.42")
 
@@ -177,7 +198,11 @@ def main() -> int:
 
     screen.search_edit.setText("tenmoku")
     filtered = {entry.firing_test.id for entry in screen.visible_entries()}
-    check("the recipe name is searchable", filtered == {middle, undated}, str(filtered))
+    check(
+        "a recipe name or a top glaze name is searchable",
+        filtered == {newest, middle, undated},
+        str(filtered),
+    )
 
     screen.search_edit.setText("slower cool")
     filtered = [entry.firing_test.id for entry in screen.visible_entries()]
@@ -207,6 +232,14 @@ def main() -> int:
     check("the selected firing's schedule is summarized", "120\u00b0C/h to 600\u00b0C hold 20 min" in details, details)
     check("the tile measurements are summarized", "shrinkage 5.2%" in details, details)
     check("the application details are summarized", "Dip" in details and "2 coats" in details, details)
+    check("the layered tile is named in the details", "Layered tile" in details, details)
+    check(
+        "the layered details name both glazes and their coats in order",
+        "Iron Tenmoku (1 coat) first" in details
+        and "Floating Blue (2 coats) over it" in details,
+        details,
+    )
+    check("the layered details show the combined chemistry", "Si:Al" in details, details)
     check("notes are shown", "Second try" in details, details)
 
     print("== open signal ==")
