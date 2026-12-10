@@ -1591,7 +1591,7 @@ record in the Physical Tests dialog. The Recipe Log adds **Test** and **Test
 result** filters. The new report builder lives in `core/test_report.py`, so it
 is pure and testable without Qt. `verify_global_search` grew to 66 checks,
 `verify_phase5_logic` to 32, `verify_phase1` to 90, and
-`verify_main_window_wiring` to 201. All 2986 automated checks pass across 74
+`verify_main_window_wiring` to 201. All 3000 automated checks pass across 74
 suites.
 
 ### Layered-glaze tiles
@@ -1616,7 +1616,13 @@ than dropping a whole layer. The top glaze cannot be the base recipe itself.
 Older databases get the four new `firing_tests` columns with safe defaults
 (single glaze, base-first).
 
-New suite: `verify_layering` (34 checks).
+**Exports.** The bench sheet gains a **Layered tiles** table when the recipe
+has a layered firing: date, base glaze, top glaze, coats, order and the
+combined UMF. The recipe card adds a **Layered tile** block for the newest
+layered firing, with the same fields. Both use the same combined chemistry as
+the firing dialog, so the numbers cannot drift apart.
+
+New suite: `verify_layering` (38 checks).
 
 ## Not built yet / known limitations
 

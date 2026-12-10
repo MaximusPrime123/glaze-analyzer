@@ -16,7 +16,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from core.chemistry.umf import compute_umf
 from core.export import bench_sheet_html, bench_sheet_rows, base_grams, recipe_csv, total_grams
+from core.layering import TOP_FIRST, LayeredChemistry, layer_shares
 from core.models import FiringTest, Material, Recipe, RecipeItem
 
 PASS: list[str] = []
@@ -199,6 +201,43 @@ def run() -> bool:
 
     no_firings_doc = bench_sheet_html(percent_recipe, rows)
     check("a recipe with no firings says so", "No test firings logged yet." in no_firings_doc)
+
+    clear_material = Material(
+        id=10,
+        name="Clear Base",
+        oxide_analysis={"SiO2": 71.4, "Al2O3": 15.8, "K2O": 8.7, "Na2O": 3.0, "CaO": 0.3},
+    )
+    layered = LayeredChemistry(
+        base_name="Clear Base",
+        top_name="Iron <b>Tenmoku</b>",
+        base_coats=2,
+        top_coats=1,
+        order=TOP_FIRST,
+        shares=layer_shares(2, 1),
+        umf=compute_umf([(clear_material, 100.0)]),
+    )
+    layered_doc = bench_sheet_html(
+        make_recipe([make_item(1, 40.0), make_item(2, 60.0)], name="Clear Base", batch=2000.0),
+        rows,
+        firings,
+        {7: "B-Mix 5"},
+        {1: layered},
+    )
+    check("a layered firing gets its own section", "Layered tiles" in layered_doc)
+    check(
+        "the section names both glazes, escaped",
+        "Clear Base" in layered_doc and "Iron &lt;b&gt;Tenmoku&lt;/b&gt;" in layered_doc,
+    )
+    check("it prints the coats", "2 base / 1 top" in layered_doc)
+    check(
+        "it prints the application order",
+        "Top glaze first (base glaze over it)" in layered_doc,
+    )
+    check(
+        "it prints the combined chemistry",
+        "Si:Al" in layered_doc and "SiO2" in layered_doc,
+    )
+    check("a sheet without layer details has no layered section", "Layered tiles" not in doc)
 
     empty_doc = bench_sheet_html(make_recipe([]), [])
     check("an empty recipe still renders a usable sheet", "No materials in this recipe." in empty_doc)

@@ -30,6 +30,7 @@ from PySide6.QtGui import (
 )
 
 from core.export import PERCENT, amount_text, base_grams, total_grams
+from core.layering import LAYER_ORDER_LABELS, layer_chemistry_text, layer_coats_text
 
 CARD_BG = QColor("#f6f1e8")
 CARD_INK = QColor("#24211d")
@@ -145,12 +146,17 @@ def render_recipe_card(
     rows: Iterable,
     photo_path: Optional[str] = None,
     width: int = 1000,
+    layer=None,
 ) -> QPixmap:
     """Draw one recipe card and return it as a QPixmap.
 
     `rows` are `core.export.BenchSheetRow` objects, already scaled to the
     recipe's batch. A missing, unreadable or broken photo path falls back to a
     labelled placeholder, so the card is never blank.
+
+    `layer` is an optional core.layering.LayeredChemistry for the newest fired
+    layered tile. It adds a block with both glazes, the coats, the order and the
+    combined chemistry.
     """
     rows = list(rows or [])
     width = max(int(width), 480)
@@ -158,10 +164,11 @@ def render_recipe_card(
 
     photo_h = int(width * 0.44)
     table_h = 48 + max(len(rows), 1) * 36
+    layer_h = 150 if layer is not None else 0
     notes_h = 150
     height = max(
         1400,
-        int(margin * 2 + photo_h + 60 + 170 + 30 + table_h + 30 + notes_h + 70),
+        int(margin * 2 + photo_h + 60 + 170 + 30 + table_h + 30 + layer_h + notes_h + 70),
     )
 
     pixmap = QPixmap(width, height)
@@ -305,6 +312,56 @@ def render_recipe_card(
         y += row_h
 
     y += 28
+
+    if layer is not None:
+        # -- layered tile --------------------------------------------------
+        painter.setPen(QPen(CARD_RULE, 1))
+        painter.drawLine(int(margin), int(y), int(width - margin), int(y))
+        y += 14
+        painter.setFont(_font(14, QFont.Weight.DemiBold))
+        painter.setPen(CARD_ACCENT)
+        painter.drawText(
+            QRectF(margin, y, content_w, 22),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            "LAYERED TILE",
+        )
+        y += 26
+
+        pair_font = _font(19, QFont.Weight.DemiBold)
+        painter.setFont(pair_font)
+        painter.setPen(CARD_INK)
+        pair_text = f"{layer.base_name} (base) + {layer.top_name} (top)"
+        painter.drawText(
+            QRectF(margin, y, content_w, 28),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            QFontMetrics(pair_font).elidedText(pair_text, Qt.TextElideMode.ElideRight, content_w),
+        )
+        y += 28
+
+        detail_font = _font(16)
+        detail_metrics = QFontMetrics(detail_font)
+        painter.setFont(detail_font)
+        painter.setPen(CARD_MUTED)
+        detail = f"{layer_coats_text(layer)} · {LAYER_ORDER_LABELS[layer.order]}"
+        painter.drawText(
+            QRectF(margin, y, content_w, 24),
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            detail_metrics.elidedText(detail, Qt.TextElideMode.ElideRight, content_w),
+        )
+        y += 24
+
+        chem_font = _font(15)
+        chem_metrics = QFontMetrics(chem_font)
+        painter.setFont(chem_font)
+        painter.setPen(CARD_INK)
+        for line in _wrap_lines(layer_chemistry_text(layer.umf), chem_metrics, content_w, 3):
+            painter.drawText(
+                QRectF(margin, y, content_w, chem_metrics.height() + 4),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                chem_metrics.elidedText(line, Qt.TextElideMode.ElideRight, content_w),
+            )
+            y += chem_metrics.height() + 2
+        y += 14
 
     # -- notes ------------------------------------------------------------
     painter.setFont(_font(14, QFont.Weight.DemiBold))

@@ -21,6 +21,8 @@ import io
 from dataclasses import dataclass
 from typing import Optional
 
+from core.layering import LAYER_ORDER_LABELS, layer_chemistry_text, layer_coats_text
+
 # Amount units are the same two the schema allows (recipe_items.amount_unit).
 PERCENT = "percent"
 GRAMS = "grams"
@@ -107,6 +109,7 @@ def bench_sheet_html(
     rows: list[BenchSheetRow],
     firing_tests: Optional[list] = None,
     clay_body_names: Optional[dict] = None,
+    layer_details: Optional[dict] = None,
 ) -> str:
     """A complete, print-friendly HTML bench sheet for `recipe`.
 
@@ -114,9 +117,15 @@ def bench_sheet_html(
     material with its stored amount and the grams to weigh, the notes, and the
     test-firing history. Every user-supplied string is escaped, so a note or
     material name containing markup is shown as text rather than rendered.
+
+    `layer_details` maps a firing test id to a core.layering.LayeredChemistry,
+    so a fired layered tile prints its two glazes, coats, order and combined
+    chemistry beside the rest of the recipe. The caller builds it; this module
+    stays free of database access.
     """
     firing_tests = firing_tests or []
     clay_body_names = clay_body_names or {}
+    layer_details = layer_details or {}
     tags = str(recipe.tags or "").strip()
 
     name = html.escape(str(recipe.name or "Untitled recipe"))
@@ -160,6 +169,33 @@ def bench_sheet_html(
         )
     if not firing_rows:
         firing_rows.append("<tr><td colspan='6' class='empty'>No test firings logged yet.</td></tr>")
+
+    layer_rows = []
+    for test in firing_tests:
+        layered = layer_details.get(getattr(test, "id", None))
+        if layered is None:
+            continue
+        layer_rows.append(
+            "<tr>"
+            f"<td>{_firing_cell(getattr(test, 'date_fired', None))}</td>"
+            f"<td>{html.escape(layered.base_name)}</td>"
+            f"<td>{html.escape(layered.top_name)}</td>"
+            f"<td>{html.escape(layer_coats_text(layered))}</td>"
+            f"<td>{html.escape(LAYER_ORDER_LABELS[layered.order])}</td>"
+            f"<td>{html.escape(layer_chemistry_text(layered.umf))}</td>"
+            "</tr>"
+        )
+    layered_section = ""
+    if layer_rows:
+        layered_section = f"""
+<h2>Layered tiles</h2>
+<table>
+  <thead><tr><th>Date</th><th>Base glaze</th><th>Top glaze</th><th>Coats</th><th>Order</th><th>Combined chemistry</th></tr></thead>
+  <tbody>
+    {''.join(layer_rows)}
+  </tbody>
+</table>
+"""
 
     notes = html.escape(str(recipe.notes or "")) or "—"
     tags_line = f"<div class='tags'>Tags: {html.escape(tags)}</div>" if tags else ""
@@ -210,6 +246,7 @@ def bench_sheet_html(
     {''.join(firing_rows)}
   </tbody>
 </table>
+{layered_section}
 </body>
 </html>
 """

@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from core.chemistry.umf import UMFResult, compute_umf
-from core.models import Material, get_recipe, list_materials
+from core.models import Material, get_recipe, list_firing_tests, list_materials
 
 BASE_FIRST = "base_first"
 TOP_FIRST = "top_first"
@@ -188,8 +188,57 @@ def compute_layered_chemistry(
     )
 
 
+def layer_coats_text(layered: LayeredChemistry) -> str:
+    """The coat counts as "2 base / 1 top"; a missing count prints a dash."""
+    base = layered.base_coats or "\u2014"
+    top = layered.top_coats or "\u2014"
+    return f"{base} base / {top} top"
+
+
+def layer_chemistry_text(umf: UMFResult) -> str:
+    """The combined UMF as one printable line: Si:Al first, then oxides."""
+    parts: list[str] = []
+    if umf.si_al_ratio is not None:
+        parts.append(f"Si:Al {umf.si_al_ratio:.2f} : 1")
+    for oxide, value in sorted(umf.all_oxides().items(), key=lambda kv: -kv[1]):
+        parts.append(f"{oxide} {value:.3f}")
+    return " \u00b7 ".join(parts) or "No combined UMF could be computed."
+
+
+def layered_details(
+    conn: sqlite3.Connection, recipe_id: int, firing_tests=None
+) -> dict[int, LayeredChemistry]:
+    """Combined chemistry for each layered firing, keyed by firing test id.
+
+    Newest test first when the list comes straight from the database, so the
+    first value is the most recent layered tile. A test whose top recipe has
+    been deleted is skipped: there is no layer left to print.
+    """
+    tests = firing_tests if firing_tests is not None else list_firing_tests(conn, recipe_id)
+    details: dict[int, LayeredChemistry] = {}
+    for test in tests:
+        if test.top_recipe_id is None:
+            continue
+        try:
+            details[test.id] = compute_layered_chemistry(
+                conn,
+                recipe_id,
+                test.top_recipe_id,
+                test.base_coats,
+                test.top_coats,
+                test.layer_order,
+            )
+        except ValueError:
+            continue
+    return details
+
+
 def describe_layers(layered: LayeredChemistry) -> str:
-    """A short, plain description of the application order and coats."""
+    """A short, plain description of the application order and coats.
+
+    Used by the firing history and dialog; the exports use the separate
+    coat/order fields so each one can have its own column.
+    """
 
     def layer(name: str, coats: int) -> str:
         if coats <= 0:

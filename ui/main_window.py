@@ -45,6 +45,7 @@ from core.backup import (
 )
 from core.chemistry.advice import firing_advice
 from core.database import DEFAULT_DB_PATH, get_connection
+from core.layering import layered_details
 from core.export import (
     bench_sheet_html,
     bench_sheet_rows,
@@ -1057,11 +1058,13 @@ class MainWindow(QMainWindow):
         batch_grams = convert(recipe.batch_weight, recipe.batch_weight_unit, "g")
         rows = bench_sheet_rows(recipe, self.cache.as_dict(), batch_grams)
         photo = resolve_photo_path(self.conn, recipe.hero_photo) if recipe.hero_photo else None
+        layer = next(iter(layered_details(self.conn, recipe.id).values()), None)
         try:
             pixmap = render_recipe_card(
                 recipe,
                 rows,
                 photo_path=str(photo) if photo is not None and photo.is_file() else None,
+                layer=layer,
             )
             save_recipe_card(pixmap, chosen)
         except (OSError, RuntimeError) as exc:
@@ -1135,11 +1138,13 @@ class MainWindow(QMainWindow):
                 text = recipe_csv(rows)
                 Path(chosen).write_text(text, encoding="utf-8")
             else:
+                firing_tests = list_firing_tests(self.conn, recipe.id)
                 page = bench_sheet_html(
                     recipe,
                     rows,
-                    list_firing_tests(self.conn, recipe.id),
+                    firing_tests,
                     {body.id: body.name for body in list_clay_bodies(self.conn)},
+                    layered_details(self.conn, recipe.id, firing_tests),
                 )
                 if wants_pdf:
                     write_pdf(page, chosen)

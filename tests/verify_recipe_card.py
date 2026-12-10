@@ -33,6 +33,7 @@ from core.export import (
     recipe_as_text,
     total_grams,
 )
+from core.layering import TOP_FIRST, compute_layered_chemistry
 from core.models import Recipe, RecipeItem, add_recipe, get_recipe, list_materials
 from ui.recipe_card import render_recipe_card, save_recipe_card
 
@@ -96,6 +97,21 @@ def main() -> int:
     recipe = get_recipe(conn, recipe.id)
     rows = bench_sheet_rows(recipe, materials_by_id, recipe.batch_weight)
 
+    top_recipe = Recipe(
+        id=None,
+        name="Iron Top",
+        target_cone="cone 6",
+        amount_unit="percent",
+        batch_weight=1000.0,
+        batch_weight_unit="g",
+        items=[
+            RecipeItem(None, 0, chosen[1].id, 60.0),
+            RecipeItem(None, 0, chosen[2].id, 40.0),
+        ],
+    )
+    top_recipe.id = add_recipe(conn, top_recipe)
+    layer = compute_layered_chemistry(conn, recipe.id, top_recipe.id, 2, 1, TOP_FIRST)
+
     # ===================================================================
     # Plain-text recipe
     # ===================================================================
@@ -153,6 +169,15 @@ def main() -> int:
         base_grams(rows) == 1000.0 and total_grams(rows) == 1020.0,
         f"{base_grams(rows)} / {total_grams(rows)}",
     )
+    layered_card = render_recipe_card(recipe, rows, layer=layer)
+    check("a layered card renders", not layered_card.isNull())
+    check(
+        "a layered card makes room for the block",
+        layered_card.height() > card.height(),
+        f"{layered_card.height()} vs {card.height()}",
+    )
+    check("a layered card keeps the requested width", layered_card.width() == card.width())
+    check("a layered card is not blank", len(distinct_colours(layered_card)) > 5)
 
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)

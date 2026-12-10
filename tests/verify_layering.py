@@ -34,7 +34,10 @@ from core.layering import (
     TOP_FIRST,
     compute_layered_chemistry,
     describe_layers,
+    layer_chemistry_text,
+    layer_coats_text,
     layer_shares,
+    layered_details,
     normalize_order,
 )
 from core.models import (
@@ -167,6 +170,23 @@ def main() -> int:
         f"{almost_base.umf('CaO')} vs {base_alone.umf('CaO')}",
     )
 
+    check(
+        "the export coat line names both counts",
+        layer_coats_text(layered) == "1 base / 1 top",
+        layer_coats_text(layered),
+    )
+    chemistry_text = layer_chemistry_text(layered.umf)
+    check(
+        "the export chemistry line starts with Si:Al and lists oxides",
+        chemistry_text.startswith("Si:Al") and "CaO" in chemistry_text,
+        chemistry_text[:150],
+    )
+    check(
+        "an unrecorded coat count prints as a dash",
+        layer_coats_text(compute_layered_chemistry(conn, base_id, top_id))
+        == "\u2014 base / \u2014 top",
+    )
+
     ordered = compute_layered_chemistry(conn, base_id, top_id, 2, 1, TOP_FIRST)
     check(
         "the order is stored and described",
@@ -249,6 +269,13 @@ def main() -> int:
         "a row written without layer columns is a single glaze",
         legacy.top_recipe_id is None and legacy.layer_order == BASE_FIRST,
         repr(legacy),
+    )
+
+    details = layered_details(conn, base_id)
+    check(
+        "the export lookup keeps only the layered firings",
+        test_id in details and legacy_cursor.lastrowid not in details,
+        str(sorted(details)),
     )
 
     defaults = repeat_last_firing(conn, base_id)
