@@ -889,6 +889,7 @@ old machine, import on the new one.
 | Ctrl+I | Import a recipe from text |
 | Ctrl+F | Jump to the recipe search box |
 | Ctrl+K | Search everything |
+| Ctrl+Shift+Z | Redo in the recipe editor |
 
 Inside a text field, the usual Windows keys apply: Ctrl+Z undo, Ctrl+Y redo,
 Ctrl+A select all, Ctrl+C and Ctrl+V.
@@ -929,6 +930,10 @@ Restore from backup before doing more work. Do not keep saving.
 **The window opened on a tab I do not want, or the wrong size.**
 It remembers the last tab and the window position. Change the tab; the size and
 position are saved when you close it.
+
+**I need the instructions again.**
+Open **Help → User Guide**. It opens this guide: the PDF beside the program, or
+`USER_GUIDE.md` when you run the program from source.
 
 **I want a clean library.**
 Back up first. Then delete the recipes you do not want, or use
