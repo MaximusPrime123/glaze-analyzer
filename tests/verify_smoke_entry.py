@@ -130,6 +130,18 @@ plain = _run("--smoke-test")
 check("a run without --smoke-report still succeeds", plain.returncode == 0, plain.stderr[-800:])
 check("it still prints the marker", "SMOKE OK" in plain.stdout, plain.stdout[-400:])
 
+print("== the app icon ==")
+import main as app_entry  # noqa: E402 - the entry point, imported for its icon path
+
+icon = app_entry._icon_path()
+check("the app icon is in the source tree", icon.is_file(), str(icon))
+if icon.is_file():
+    icon_bytes = icon.read_bytes()
+    icon_count = int.from_bytes(icon_bytes[4:6], "little") if len(icon_bytes) > 6 else 0
+    icon_sizes = [icon_bytes[6 + 16 * index] or 256 for index in range(icon_count)]
+    check("the icon carries several sizes", icon_count >= 5, str(icon_sizes))
+    check("the icon carries a 256 px picture", 256 in icon_sizes, str(icon_sizes))
+
 total = len(passed) + len(failures)
 print(f"\n{len(passed)} passed, {len(failures)} failed")
 if failures:

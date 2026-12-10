@@ -170,6 +170,11 @@ app); `build\` and `dist\` are git-ignored, so rebuilding is always safe.
 Both are skipped by version control, and deleting them loses nothing but
 the build itself.
 
+The exe and the app window both carry the icon in `assets/icon.ico`: a cream
+bowl with celadon glaze running down it, drawn at 16 to 256 px. That one file
+is also what Explorer and the desktop shortcut show. The six pictures it was
+chosen from are in `assets/icon_candidates/`.
+
 ### A note on how Phase 3 was verified
 
 This build session ran in a cloud sandbox with no network access to
@@ -1591,7 +1596,7 @@ record in the Physical Tests dialog. The Recipe Log adds **Test** and **Test
 result** filters. The new report builder lives in `core/test_report.py`, so it
 is pure and testable without Qt. `verify_global_search` grew to 66 checks,
 `verify_phase5_logic` to 32, `verify_phase1` to 90, and
-`verify_main_window_wiring` to 201. All 3086 automated checks pass across 74
+`verify_main_window_wiring` to 201. All 3089 automated checks pass across 74
 suites.
 
 ### Layered-glaze tiles

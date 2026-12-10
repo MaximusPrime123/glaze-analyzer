@@ -28,6 +28,9 @@ desktop.ini
 # Local tooling metadata
 .freebuff/
 
+# Icon drafts; only assets/icon.ico is tracked
+assets/icon_candidates/
+
 # Local secrets, if any ever land here
 .env
 .env.*

@@ -26,7 +26,10 @@ analysis = Analysis(
     ["main.py"],
     pathex=[str(ROOT)],
     binaries=[],
-    datas=[],
+    # The window icon is read from assets/ at run time, so it travels inside
+    # the build; the same file is passed to EXE below, which stamps it on the
+    # exe itself (that is the icon Explorer and the desktop shortcut show).
+    datas=[("assets/icon.ico", "assets")],
     # QtPrintSupport is imported by ui/pdf_export.py; naming it explicitly
     # keeps PDF export working if that import ever moves behind a lazy path
     # that PyInstaller's static analysis cannot see. Everything else is found
@@ -53,6 +56,7 @@ exe = EXE(
     [],
     exclude_binaries=True,
     name="GlazeAnalyzer",
+    icon=str(ROOT / "assets" / "icon.ico"),
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

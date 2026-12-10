@@ -184,14 +184,26 @@ def main() -> int:
         )
         return 1
 
+    from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication
     from ui.main_window import MainWindow
 
     app = QApplication(sys.argv)
     app.setApplicationName("Ceramic Glaze Analyzer")
+    icon = _icon_path()
+    if icon.is_file():
+        app.setWindowIcon(QIcon(str(icon)))
     window = MainWindow()
     window.show()
     return app.exec()
+
+
+def _icon_path() -> Path:
+    """The app icon: beside the source, or inside the packaged copy."""
+    if getattr(sys, "frozen", False):
+        bundled = getattr(sys, "_MEIPASS", None)
+        return Path(bundled or Path(sys.executable).parent) / "assets" / "icon.ico"
+    return Path(__file__).resolve().parent / "assets" / "icon.ico"
 
 
 if __name__ == "__main__":
