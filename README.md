@@ -1629,7 +1629,7 @@ has a layered firing: date, base glaze, top glaze, coats, order and the
 combined UMF. The recipe card adds a **Layered tile** block for the newest
 layered firing, with the same fields. Both use the same combined chemistry as
 the firing dialog, so the numbers cannot drift apart. The bench sheet PDF uses
-US Letter paper. In the PDF the chemistry prints below the table, one line
+US Letter paper. In the PDF the chemistry prints below the table, one block
 per tile; as a sixth column it wrapped into a tall stack. The sheet uses pt
 sizes, no `border-collapse` and a trailing no-break space in each cell,
 because Qt ignores `rem`, drops cell padding when borders collapse, and sizes
