@@ -168,7 +168,9 @@ beside the exe so the packaged app opens with the real recipes. The packaged
 copy keeps its own database from then on (a snapshot, not a second live
 app); `build\` and `dist\` are git-ignored, so rebuilding is always safe.
 Both are skipped by version control, and deleting them loses nothing but
-the build itself.
+the build itself. Each build also refreshes a **Glaze Analyzer** shortcut on
+the desktop, aimed at the new exe, so the shortcut never points at an old
+copy.
 
 The exe and the app window both carry the icon in `assets/icon.ico`: a cream
 bowl with celadon glaze running down it, drawn at 16 to 256 px. That one file

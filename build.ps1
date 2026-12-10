@@ -12,6 +12,9 @@
 # seeds with a copy of your current data\ so the first launch shows the real
 # recipes. From then on the two databases are independent -- the packaged copy
 # is a snapshot, not a second live app you edit.
+#
+# Every build also refreshes a "Glaze Analyzer" shortcut on the desktop, aimed
+# at the exe it just wrote, so the shortcut cannot go stale.
 
 param([switch]$Smoke)
 
@@ -61,10 +64,26 @@ elseif (Test-Path "data") {
     Write-Host "Copied the current data\ folder beside the exe ($builtCount item(s))."
 }
 
-$exe = Resolve-Path "dist\GlazeAnalyzer\GlazeAnalyzer.exe"
+# .Path, not the whole PathInfo: the shortcut's TargetPath only takes a string.
+$exe = (Resolve-Path "dist\GlazeAnalyzer\GlazeAnalyzer.exe").Path
 Write-Host ""
 Write-Host "Built: $exe" -ForegroundColor Green
 Write-Host "Launch it, or copy the whole dist\GlazeAnalyzer folder anywhere you like."
+
+# Refresh the desktop shortcut on every build, so it always points at this exe
+# and carries its icon. The icon is stamped on the exe by the spec, so the
+# shortcut only has to name the exe with "0" for its first icon; there is no
+# separate .ico to keep in step. Editing an existing .lnk this way updates it.
+$desktop = [Environment]::GetFolderPath("Desktop")
+$shortcutPath = Join-Path $desktop "Glaze Analyzer.lnk"
+$wsh = New-Object -ComObject WScript.Shell
+$shortcut = $wsh.CreateShortcut($shortcutPath)
+$shortcut.TargetPath = $exe
+$shortcut.WorkingDirectory = Split-Path $exe -Parent
+$shortcut.IconLocation = "$exe,0"
+$shortcut.Description = "Ceramic Glaze Analyzer"
+$shortcut.Save()
+Write-Host "Desktop shortcut refreshed: $shortcutPath" -ForegroundColor Green
 
 # -Smoke proves the PACKAGED app starts and carries the current schema. The
 # suites only cover the source tree, so a build that is missing a module (or
