@@ -233,7 +233,9 @@ def bench_sheet_html(
   /* Sizes and spacing in pt, not rem: Qt's HTML subset ignores rem, which
      is why the PDF's table cells used to touch. No border-collapse either:
      Qt lays collapsed cells out with no padding, so the columns run together. */
-  body {{ font-family: Georgia, "Times New Roman", serif; color: #222; margin: 24pt auto; max-width: 552pt; }}
+  /* 540pt, not 552: a Letter page with 12 mm margins has a 543.9pt text
+     area, and a wider body clips at the right edge. */
+  body {{ font-family: Georgia, "Times New Roman", serif; color: #222; margin: 24pt auto; max-width: 540pt; }}
   h1 {{ font-size: 19pt; margin: 0 0 3pt; }}
   h2 {{ font-size: 11pt; text-transform: uppercase; letter-spacing: .08em; margin: 18pt 0 5pt; color: #555; }}
   table {{ width: 100%; border-spacing: 0; }}

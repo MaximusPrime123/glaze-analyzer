@@ -312,6 +312,26 @@ def run() -> bool:
     empty_doc = bench_sheet_html(make_recipe([]), [])
     check("an empty recipe still renders a usable sheet", "No materials in this recipe." in empty_doc)
 
+    # A body wider than the Letter text area clips at the right edge. The
+    # writer paints inside 12 mm margins, so the area is 215.9 - 24 mm.
+    from core.test_report import physical_test_report_html
+
+    def body_width_pt(page: str) -> float:
+        match = re.search(r"max-width:\s*([\d.]+)pt", page)
+        return float(match.group(1)) if match else 0.0
+
+    letter_text_area_pt = (215.9 - 24) * 72 / 25.4
+    for label, page in (
+        ("bench sheet", doc),
+        ("test report", physical_test_report_html(make_recipe([make_item(1, 100.0)]), [])),
+    ):
+        width = body_width_pt(page)
+        check(
+            f"the {label} body width fits inside a Letter text area",
+            0 < width <= letter_text_area_pt,
+            f"{width:.1f}pt vs {letter_text_area_pt:.1f}pt",
+        )
+
     # ===================================================================
     # Report
     # ===================================================================
