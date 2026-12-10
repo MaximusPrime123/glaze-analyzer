@@ -1345,15 +1345,13 @@ def run() -> bool:
             pdf_path.exists() and pdf_path.stat().st_size > 1000,
             f"exists={pdf_path.exists()}",
         )
-        from PySide6.QtPdf import QPdfDocument
+        from support import pdf_page_size
 
-        pdf = QPdfDocument(None)
-        pdf.load(str(pdf_path))
-        size = pdf.pagePointSize(0)
+        width, height = pdf_page_size(pdf_path.read_bytes())
         check(
             "the bench sheet PDF is 8.5 x 11 inches",
-            round(size.width()) == 612 and round(size.height()) == 792,
-            f"{size.width():g} x {size.height():g} pt",
+            round(width) == 612 and round(height) == 792,
+            f"{width:g} x {height:g} pt",
         )
 
         # A change gives the history at least two entries to compare.

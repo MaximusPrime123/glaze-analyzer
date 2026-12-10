@@ -18,6 +18,7 @@ so importing this needs the tests directory on sys.path:
 from __future__ import annotations
 
 import atexit
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -25,6 +26,21 @@ from pathlib import Path
 
 from core.database import init_db
 from core.seed import seed_materials
+
+
+_MEDIA_BOX = re.compile(rb"/MediaBox\s*\[\s*0\s+0\s+([0-9.]+)\s+([0-9.]+)\s*\]")
+
+
+def pdf_page_size(pdf_bytes: bytes) -> tuple[float, float]:
+    """The first page's width and height in points, read from the PDF bytes.
+
+    Reading the file with Qt would keep it open on Windows, which blocks a
+    temp folder's cleanup; the page size is plain text in the document.
+    """
+    match = _MEDIA_BOX.search(pdf_bytes)
+    if not match:
+        return (0.0, 0.0)
+    return (float(match.group(1)), float(match.group(2)))
 
 
 def seeded_conn(prefix: str) -> sqlite3.Connection:

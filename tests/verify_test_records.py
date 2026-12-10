@@ -52,7 +52,7 @@ from core.test_records import (
     update_record,
     validate_record,
 )
-from support import seeded_conn
+from support import pdf_page_size, seeded_conn
 from ui_dialog_support import Reporter
 
 import ui.test_records_dialog as test_records_dialog
@@ -567,6 +567,13 @@ def main() -> int:
         check(
             "the save report button writes a PDF",
             pdf_path.exists() and pdf_path.stat().st_size > 0,
+        )
+
+        width, height = pdf_page_size(pdf_path.read_bytes())
+        check(
+            "the test report PDF is US Letter",
+            round(width) == 612 and round(height) == 792,
+            f"{width:g} x {height:g} pt",
         )
     check(
         "every text cell has its full text in a tooltip",

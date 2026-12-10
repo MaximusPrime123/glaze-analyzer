@@ -18,6 +18,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from core.export import (
@@ -174,6 +175,15 @@ def run_pdf_checks() -> None:
         payload = target.read_bytes()
         check("bench sheet PDF has a %PDF header", payload.startswith(b"%PDF"))
         check("bench sheet PDF is not empty", len(payload) > 1000, f"{len(payload)} bytes")
+
+        from support import pdf_page_size
+
+        width, height = pdf_page_size(payload)
+        check(
+            "the default PDF page is US Letter",
+            round(width) == 612 and round(height) == 792,
+            f"{width:g} x {height:g} pt",
+        )
 
         label_target = Path(tmp) / "label.pdf"
         write_pdf(

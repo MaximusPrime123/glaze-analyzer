@@ -24,7 +24,8 @@ from PySide6.QtCore import QMarginsF, QSizeF
 from PySide6.QtGui import QPageLayout, QPageSize, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 
-# US Letter in millimetres, 8.5 x 11 in -- the bench sheet's paper size.
+# US Letter in millimetres, 8.5 x 11 in. Every PDF export uses it unless the
+# caller names another size (the bucket label is 4 x 3 in).
 LETTER_MM = (215.9, 279.4)
 
 
@@ -41,14 +42,14 @@ def html_to_pdf_available() -> bool:
 def write_pdf(
     html_text: str,
     path: str | Path,
-    page_size_mm: tuple[float, float] | None = None,
+    page_size_mm: tuple[float, float] = LETTER_MM,
     margin_mm: float = 12.0,
 ) -> Path:
     """Render `html_text` to a PDF at `path`; returns the path.
 
     `page_size_mm` is (width, height) for a custom sheet -- a 4 x 3 inch
-    bucket label, say -- and defaults to A4. Raises RuntimeError with a
-    readable message when Qt's PDF writer is unavailable or the file comes
+    bucket label, say -- and defaults to US Letter. Raises RuntimeError with
+    a readable message when Qt's PDF writer is unavailable or the file comes
     out empty, so the caller can report a real failure instead of claiming a
     successful export.
     """
@@ -64,13 +65,10 @@ def write_pdf(
     printer = QPrinter(QPrinter.PrinterMode.HighResolution)
     printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
     printer.setOutputFileName(str(destination))
-    if page_size_mm is not None:
-        width_mm, height_mm = page_size_mm
-        printer.setPageSize(
-            QPageSize(QSizeF(width_mm, height_mm), QPageSize.Unit.Millimeter, "Custom", QPageSize.SizeMatchPolicy.ExactMatch)
-        )
-    else:
-        printer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
+    width_mm, height_mm = page_size_mm
+    printer.setPageSize(
+        QPageSize(QSizeF(width_mm, height_mm), QPageSize.Unit.Millimeter, "Custom", QPageSize.SizeMatchPolicy.ExactMatch)
+    )
     printer.setPageMargins(QMarginsF(margin_mm, margin_mm, margin_mm, margin_mm), QPageLayout.Unit.Millimeter)
 
     try:
