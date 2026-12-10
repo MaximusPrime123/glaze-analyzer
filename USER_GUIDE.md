@@ -210,6 +210,9 @@ tools, and **Help**.
 **Help → User Guide** opens this guide: the PDF that sits beside the program, or
 `USER_GUIDE.md` when you run the program from source.
 
+**Help → About** shows the version of this copy and the folder that holds your
+data. Look there when you want to back up or move the program.
+
 ## 4. Your first recipe, step by step
 
 We will make a simple cone 6 clear and look at its chemistry.
