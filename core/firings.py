@@ -216,6 +216,10 @@ def repeat_last_firing(conn: sqlite3.Connection, recipe_id: int) -> dict:
         "application": test.application or "",
         "coats": test.coats,
         "specific_gravity": test.specific_gravity,
+        "top_recipe_id": test.top_recipe_id,
+        "base_coats": test.base_coats,
+        "top_coats": test.top_coats,
+        "layer_order": test.layer_order,
         "schedule": list(test.schedule),
         "firing_id": row["firing_id"],
     }

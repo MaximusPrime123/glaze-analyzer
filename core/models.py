@@ -191,6 +191,13 @@ class FiringTest:
     application: str = ""  # e.g. "Dip", "Pour", "Spray" -- free text
     coats: Optional[int] = None
     specific_gravity: Optional[float] = None
+    # A layered tile fires two glazes: this recipe (the base) plus a second
+    # recipe on top. NULL top_recipe_id means the usual single glaze. The
+    # coats of each layer decide the combined chemistry -- see core.layering.
+    top_recipe_id: Optional[int] = None
+    base_coats: Optional[int] = None
+    top_coats: Optional[int] = None
+    layer_order: str = "base_first"  # base_first or top_first
     # Which saved formulation was fired. The defect on a tile is only
     # interpretable next to the change that produced it, and the recipe may
     # have been edited since -- so the revision is stored, not assumed.
@@ -219,6 +226,10 @@ class FiringTest:
             application=row["application"],
             coats=row["coats"],
             specific_gravity=row["specific_gravity"],
+            top_recipe_id=row["top_recipe_id"],
+            base_coats=row["base_coats"],
+            top_coats=row["top_coats"],
+            layer_order=row["layer_order"] or "base_first",
             recipe_revision_id=row["recipe_revision_id"],
             shrinkage_percent=row["shrinkage_percent"],
             water_absorption_percent=row["water_absorption_percent"],
@@ -868,9 +879,10 @@ def add_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> int:
         """
         INSERT INTO firing_tests
             (recipe_id, date_fired, cone_fired, atmosphere, surface_result, defects, notes, photo_paths,
-             clay_body_id, application, coats, specific_gravity, recipe_revision_id,
+             clay_body_id, application, coats, specific_gravity, top_recipe_id, base_coats,
+             top_coats, layer_order, recipe_revision_id,
              shrinkage_percent, water_absorption_percent, schedule_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             ft.recipe_id,
@@ -885,6 +897,10 @@ def add_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> int:
             ft.application,
             ft.coats,
             ft.specific_gravity,
+            ft.top_recipe_id,
+            ft.base_coats,
+            ft.top_coats,
+            ft.layer_order or "base_first",
             ft.recipe_revision_id,
             ft.shrinkage_percent,
             ft.water_absorption_percent,
@@ -951,6 +967,7 @@ def update_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> None:
             date_fired = ?, cone_fired = ?, atmosphere = ?, surface_result = ?,
             defects = ?, notes = ?, photo_paths = ?,
             clay_body_id = ?, application = ?, coats = ?, specific_gravity = ?,
+            top_recipe_id = ?, base_coats = ?, top_coats = ?, layer_order = ?,
             recipe_revision_id = ?, shrinkage_percent = ?, water_absorption_percent = ?,
             schedule_json = ?
         WHERE id = ?
@@ -967,6 +984,10 @@ def update_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> None:
             ft.application,
             ft.coats,
             ft.specific_gravity,
+            ft.top_recipe_id,
+            ft.base_coats,
+            ft.top_coats,
+            ft.layer_order or "base_first",
             ft.recipe_revision_id,
             ft.shrinkage_percent,
             ft.water_absorption_percent,

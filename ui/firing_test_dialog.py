@@ -21,6 +21,7 @@ rollback would be a lot of complexity for a single-user desktop app.
 
 from __future__ import annotations
 
+import html
 from datetime import date
 import sqlite3
 from pathlib import Path
@@ -52,9 +53,19 @@ from PySide6.QtWidgets import (
 from core.models import (
     FiringTest,
     add_firing_test,
+    get_recipe,
     list_clay_bodies,
     list_recipe_revisions,
+    list_recipes,
     update_firing_test,
+)
+from core.layering import (
+    BASE_FIRST,
+    LAYER_ORDER_LABELS,
+    TOP_FIRST,
+    compute_layered_chemistry,
+    describe_layers,
+    normalize_order,
 )
 from core import recipe_files
 from core.firings import (
@@ -69,6 +80,7 @@ from core.firings import (
     test_counts_by_firing,
 )
 from core.fit_record import firing_warnings
+from ui.chemistry_formatting import format_umf_rows
 from ui.error_reporting import report_write_failure
 from ui.firing_load_dialog import FiringLoadDialog
 from ui.schedule_editor import ScheduleEditor
@@ -102,7 +114,7 @@ class FiringTestDialog(QDialog):
         self.confirm_previous_failure: Callable[[list[str]], bool] = self._ask_previous_failure
 
         self.setWindowTitle("Edit Firing Test" if existing_test else "Add Firing Test")
-        self.resize(500, 820)
+        self.resize(520, 920)
 
         self.date_edit = QLineEdit(self)
         self.date_edit.setPlaceholderText("YYYY-MM-DD")
@@ -141,9 +153,7 @@ class FiringTestDialog(QDialog):
         self.application_combo.addItems(APPLICATION_PRESETS)
         self.application_combo.setCurrentText(existing_test.application if existing_test else "")
 
-        self.coats_spin = QSpinBox(self)
-        self.coats_spin.setRange(0, 20)
-        self.coats_spin.setSpecialValueText("—")
+        self.coats_spin = self._coats_spin()
         self.coats_spin.setValue((existing_test.coats or 0) if existing_test else 0)
 
         self.sg_spin = QDoubleSpinBox(self)
@@ -152,6 +162,50 @@ class FiringTestDialog(QDialog):
         self.sg_spin.setSingleStep(0.01)
         self.sg_spin.setSpecialValueText("—")
         self.sg_spin.setValue((existing_test.specific_gravity or 0.0) if existing_test else 0.0)
+
+        # -- layered tile ------------------------------------------------------
+        # The firing's own recipe is the base glaze. A second recipe can be
+        # recorded on top of it; the coat counts decide how much of each glaze
+        # is in the fired glass, and the combined chemistry is shown below.
+        base_recipe = get_recipe(self._conn, self._recipe_id)
+        base_name = base_recipe.name if base_recipe is not None else "this recipe"
+        self.base_glaze_label = QLabel(base_name, self)
+        self.base_glaze_label.setStyleSheet("color: #333;")
+
+        self.top_recipe_combo = QComboBox(self)
+        self.top_recipe_combo.addItem("— single glaze (no second layer) —", None)
+        for recipe in list_recipes(self._conn):
+            if recipe.id == self._recipe_id:
+                continue
+            self.top_recipe_combo.addItem(recipe.name, recipe.id)
+        if existing_test is not None and existing_test.top_recipe_id is not None:
+            top_index = self.top_recipe_combo.findData(existing_test.top_recipe_id)
+            if top_index >= 0:
+                self.top_recipe_combo.setCurrentIndex(top_index)
+
+        self.base_coats_spin = self._coats_spin()
+        self.top_coats_spin = self._coats_spin()
+        if existing_test is not None:
+            self.base_coats_spin.setValue(existing_test.base_coats or 0)
+            self.top_coats_spin.setValue(existing_test.top_coats or 0)
+
+        self.layer_order_combo = QComboBox(self)
+        for key in (BASE_FIRST, TOP_FIRST):
+            self.layer_order_combo.addItem(LAYER_ORDER_LABELS[key], key)
+        stored_order = normalize_order(existing_test.layer_order if existing_test else BASE_FIRST)
+        order_index = self.layer_order_combo.findData(stored_order)
+        if order_index >= 0:
+            self.layer_order_combo.setCurrentIndex(order_index)
+
+        self.layer_chemistry_box = QTextEdit(self)
+        self.layer_chemistry_box.setReadOnly(True)
+        self.layer_chemistry_box.setFixedHeight(110)
+        self.layer_chemistry_box.setStyleSheet("background: #f7f7f2; font-size: 12px;")
+
+        self.top_recipe_combo.currentIndexChanged.connect(self._update_layer_controls)
+        self.base_coats_spin.valueChanged.connect(self._update_layer_preview)
+        self.top_coats_spin.valueChanged.connect(self._update_layer_preview)
+        self.layer_order_combo.currentIndexChanged.connect(self._update_layer_preview)
 
         # -- which saved formulation was actually fired -----------------------
         # The recipe may have been edited since this tile came out of the kiln;
@@ -238,6 +292,11 @@ class FiringTestDialog(QDialog):
         form.addRow("Applied by", self.application_combo)
         form.addRow("Coats", self.coats_spin)
         form.addRow("Slip SG", self.sg_spin)
+        form.addRow("Base glaze", self.base_glaze_label)
+        form.addRow("Top glaze (layer)", self.top_recipe_combo)
+        form.addRow("Base coats", self.base_coats_spin)
+        form.addRow("Top coats", self.top_coats_spin)
+        form.addRow("Layer order", self.layer_order_combo)
         form.addRow("Recipe version fired", self.revision_combo)
         form.addRow("Linear shrinkage %", self.shrinkage_spin)
         form.addRow("Water absorption %", self.absorption_spin)
@@ -300,6 +359,10 @@ class FiringTestDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.addLayout(form)
+        layout.addWidget(
+            QLabel("<b>Combined chemistry</b> (by coat share, saved with this tile)", self)
+        )
+        layout.addWidget(self.layer_chemistry_box)
         layout.addWidget(measurement_hint)
         layout.addWidget(QLabel("<b>Kiln schedule</b> (ramps and holds, optional)", self))
         layout.addWidget(self.saved_schedule_picker)
@@ -312,6 +375,8 @@ class FiringTestDialog(QDialog):
         layout.addWidget(self.photo_list)
         layout.addLayout(photo_buttons)
         layout.addWidget(buttons)
+
+        self._update_layer_controls()
 
     # -- kiln loads -------------------------------------------------------------
 
@@ -396,12 +461,88 @@ class FiringTestDialog(QDialog):
         self.application_combo.setCurrentText(defaults["application"])
         self.coats_spin.setValue(defaults["coats"] or 0)
         self.sg_spin.setValue(defaults["specific_gravity"] or 0.0)
+        top_id = defaults.get("top_recipe_id")
+        top_index = self.top_recipe_combo.findData(top_id) if top_id is not None else 0
+        self.top_recipe_combo.setCurrentIndex(top_index if top_index >= 0 else 0)
+        self.base_coats_spin.setValue(defaults.get("base_coats") or 0)
+        self.top_coats_spin.setValue(defaults.get("top_coats") or 0)
+        order_index = self.layer_order_combo.findData(
+            normalize_order(defaults.get("layer_order"))
+        )
+        if order_index >= 0:
+            self.layer_order_combo.setCurrentIndex(order_index)
+        self._update_layer_controls()
         self.schedule_editor.set_schedule(defaults["schedule"])
         self.repeat_note.setText(
             "Copied from the last firing \u2014 the recipe version still points at "
             "the current save; review before saving."
         )
         self.repeat_note.setVisible(True)
+
+    # -- layered tile ----------------------------------------------------------
+
+    def _coats_spin(self) -> QSpinBox:
+        """A 0-20 coat field whose lowest position means "not recorded"."""
+        spin = QSpinBox(self)
+        spin.setRange(0, 20)
+        spin.setSpecialValueText("—")
+        return spin
+
+    @staticmethod
+    def _coats_value(spin: QSpinBox) -> Optional[int]:
+        return spin.value() or None
+
+    def _layer_is_active(self) -> bool:
+        return self.top_recipe_combo.currentData() is not None
+
+    def _update_layer_controls(self) -> None:
+        active = self._layer_is_active()
+        for widget in (self.base_coats_spin, self.top_coats_spin, self.layer_order_combo):
+            widget.setEnabled(active)
+        self._update_layer_preview()
+
+    def _update_layer_preview(self) -> None:
+        """Show the coat-weighted chemistry of the two layers, live."""
+        if not self._layer_is_active():
+            self.layer_chemistry_box.setHtml(
+                "<span style='color:#666'>Single glaze: this tile records one recipe. "
+                "Choose a top glaze to combine two layers.</span>"
+            )
+            return
+        try:
+            layered = compute_layered_chemistry(
+                self._conn,
+                self._recipe_id,
+                int(self.top_recipe_combo.currentData()),
+                self._coats_value(self.base_coats_spin),
+                self._coats_value(self.top_coats_spin),
+                self.layer_order_combo.currentData() or BASE_FIRST,
+            )
+        except ValueError as exc:
+            self.layer_chemistry_box.setHtml(
+                f"<span style='color:#a33'>{html.escape(str(exc))}</span>"
+            )
+            return
+
+        lines = [
+            html.escape(describe_layers(layered)),
+            f"Coat share: base {layered.shares.base * 100:.0f}%, "
+            f"top {layered.shares.top * 100:.0f}%.",
+        ]
+        if layered.umf.si_al_ratio is not None:
+            lines.append(f"Combined Si:Al {layered.umf.si_al_ratio:.2f} : 1.")
+        rows = format_umf_rows(layered.umf)
+        if rows:
+            lines.append(
+                " · ".join(
+                    f"{html.escape(oxide)} {html.escape(value)}" for _, oxide, value in rows
+                )
+            )
+        else:
+            lines.append("No combined UMF could be computed.")
+        for note in layered.notes + layered.umf.warnings:
+            lines.append(f"<span style='color:#666'>{html.escape(note)}</span>")
+        self.layer_chemistry_box.setHtml("<br>".join(lines))
 
     # -- measurements ---------------------------------------------------------
 
@@ -508,6 +649,22 @@ class FiringTestDialog(QDialog):
             )
             return
 
+        if self._layer_is_active():
+            # Check again now, not only in the live preview: the top recipe
+            # could have been deleted while this dialog was open.
+            try:
+                compute_layered_chemistry(
+                    self._conn,
+                    self._recipe_id,
+                    int(self.top_recipe_combo.currentData()),
+                    self._coats_value(self.base_coats_spin),
+                    self._coats_value(self.top_coats_spin),
+                    self.layer_order_combo.currentData() or BASE_FIRST,
+                )
+            except ValueError as exc:
+                QMessageBox.warning(self, "Check the layered tile", str(exc))
+                return
+
         firing_test = FiringTest(
             id=self._existing_test.id if self._existing_test else None,
             recipe_id=self._recipe_id,
@@ -522,6 +679,10 @@ class FiringTestDialog(QDialog):
             application=self.application_combo.currentText().strip(),
             coats=self.coats_spin.value() or None,
             specific_gravity=self.sg_spin.value() or None,
+            top_recipe_id=self.top_recipe_combo.currentData(),
+            base_coats=self._coats_value(self.base_coats_spin),
+            top_coats=self._coats_value(self.top_coats_spin),
+            layer_order=self.layer_order_combo.currentData() or BASE_FIRST,
             recipe_revision_id=self.revision_combo.currentData(),
             shrinkage_percent=self._measurement_value(self.shrinkage_spin),
             water_absorption_percent=self._measurement_value(self.absorption_spin),

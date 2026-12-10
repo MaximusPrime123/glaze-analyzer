@@ -1563,7 +1563,7 @@ gaps. All six are now built, on the existing engine rather than beside it:
 
 The library archive and its manifest now carry projects, limit sets, saved
 schedules and physical test records too, with `project_id` remapped like every
-other foreign key. Schema version is 4.
+other foreign key. Schema version is 5.
 
 A physical test record with a measured COE now takes priority over the
 estimated COE in the fit check. The Predicted vs recorded fit table gains a
@@ -1591,8 +1591,32 @@ record in the Physical Tests dialog. The Recipe Log adds **Test** and **Test
 result** filters. The new report builder lives in `core/test_report.py`, so it
 is pure and testable without Qt. `verify_global_search` grew to 66 checks,
 `verify_phase5_logic` to 32, `verify_phase1` to 90, and
-`verify_main_window_wiring` to 201. All 2952 automated checks pass across 73
+`verify_main_window_wiring` to 201. All 2986 automated checks pass across 74
 suites.
+
+### Layered-glaze tiles
+
+A firing test can now record a second glaze on the same tile. The firing's own
+recipe is the base glaze; pick a **top glaze** from the recipe library, enter
+**base coats** and **top coats**, and choose which went on first. A normal
+single-glaze test is unchanged: leave the top glaze empty and the extra fields
+stay disabled.
+
+The **combined chemistry** is coat-weighted: 2 base coats + 1 top coat means
+two thirds base and one third top. `core/layering.py` reduces each recipe to
+its own mass fractions, merges the two material lists and runs the normal UMF
+engine, so the combined result comes from the same code as a single recipe.
+The firing dialog shows the combined UMF live. The Firing History details show
+the combined Si:Al and the strongest fluxes, and the history row names the top
+glaze. The order is stored because it changes how the tile looks, not its bulk
+chemistry.
+
+A missing coat count is assumed to be one coat, and the result says so rather
+than dropping a whole layer. The top glaze cannot be the base recipe itself.
+Older databases get the four new `firing_tests` columns with safe defaults
+(single glaze, base-first).
+
+New suite: `verify_layering` (34 checks).
 
 ## Not built yet / known limitations
 

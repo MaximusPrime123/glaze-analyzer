@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -143,6 +143,11 @@ CREATE TABLE IF NOT EXISTS firing_tests (
     application         TEXT NOT NULL DEFAULT '',           -- e.g. "Dip", "Pour", "Spray" -- free text
     coats               INTEGER,                            -- NULL = not recorded
     specific_gravity    REAL,                               -- applied slip's SG, NULL = not recorded
+    top_recipe_id       INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
+        -- second glaze on a layered tile; NULL = single glaze (the common case)
+    base_coats          INTEGER,                            -- coats of the firing's own recipe, NULL = not recorded
+    top_coats           INTEGER,                            -- coats of the top glaze, NULL = not recorded
+    layer_order         TEXT NOT NULL DEFAULT 'base_first', -- base_first = base applied first; see core.layering
     recipe_revision_id  INTEGER REFERENCES recipe_revisions(id) ON DELETE SET NULL,
         -- which saved formulation was actually fired (NULL = not recorded);
         -- lets a result be read against the change that produced it
@@ -396,6 +401,10 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "application": "application TEXT NOT NULL DEFAULT ''",
         "coats": "coats INTEGER",
         "specific_gravity": "specific_gravity REAL",
+        "top_recipe_id": "top_recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL",
+        "base_coats": "base_coats INTEGER",
+        "top_coats": "top_coats INTEGER",
+        "layer_order": "layer_order TEXT NOT NULL DEFAULT 'base_first'",
         "recipe_revision_id": "recipe_revision_id INTEGER REFERENCES recipe_revisions(id) ON DELETE SET NULL",
         "shrinkage_percent": "shrinkage_percent REAL",
         "water_absorption_percent": "water_absorption_percent REAL",
