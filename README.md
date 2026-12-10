@@ -1591,7 +1591,7 @@ record in the Physical Tests dialog. The Recipe Log adds **Test** and **Test
 result** filters. The new report builder lives in `core/test_report.py`, so it
 is pure and testable without Qt. `verify_global_search` grew to 66 checks,
 `verify_phase5_logic` to 32, `verify_phase1` to 90, and
-`verify_main_window_wiring` to 201. All 3080 automated checks pass across 74
+`verify_main_window_wiring` to 201. All 3086 automated checks pass across 74
 suites.
 
 ### Layered-glaze tiles
@@ -1646,7 +1646,9 @@ outline, so `core/pdf_outline.py` adds one to the finished file as a standard
 PDF update. If that update cannot be applied, the book is still saved and the
 status bar says the bookmarks were skipped.
 Each exported PDF opens in a preview window (`ui/pdf_preview.py`) so the user
-can look at it without hunting for the file. A PDF is written to a temporary
+can look at it without hunting for the file. A file with bookmarks also gets a
+list of them beside the pages under an **Outline** heading, and a click jumps
+to that page; a file without bookmarks shows the pages alone. A PDF is written to a temporary
 file and swapped in only when it is complete, so a failed export leaves the
 earlier file as it was. A table that runs onto a second
 page repeats its column headings at the top of that page. In the PDF the chemistry prints

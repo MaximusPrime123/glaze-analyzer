@@ -405,6 +405,53 @@ def run_pdf_checks() -> None:
             pdf_outline_entries(counted_book.read_bytes()) == [],
         )
 
+        book_preview = PdfPreviewDialog(marked_bytes, "Book preview")
+        listed = [
+            book_preview.outline.item(row).text()
+            for row in range(book_preview.outline.count())
+        ]
+        check(
+            "the preview lists the file's bookmarks",
+            listed == ["First sheet", 'Second \u2014 "odd" & \u00fc'],
+            repr(listed),
+        )
+        check(
+            "the preview shows the outline when the file has bookmarks",
+            not book_preview.sidebar.isHidden(),
+        )
+        check(
+            "the preview labels the list",
+            book_preview.outline_label.text() == "Outline"
+            and "jump" in book_preview.outline.toolTip(),
+            book_preview.outline.toolTip(),
+        )
+        book_preview.show()
+        app.processEvents()
+        book_preview.outline.itemClicked.emit(book_preview.outline.item(1))
+        app.processEvents()
+        check(
+            "clicking an outline entry jumps to its page",
+            book_preview.view.pageNavigator().currentPage() == 2,
+            str(book_preview.view.pageNavigator().currentPage()),
+        )
+        book_preview.close()
+
+        plain_preview = PdfPreviewDialog(counted_book.read_bytes(), "Plain preview")
+        check(
+            "the preview hides the outline when the file has none",
+            plain_preview.outline.count() == 0 and plain_preview.sidebar.isHidden(),
+        )
+        plain_preview.show()
+        app.processEvents()
+        check(
+            "a preview without bookmarks gives the pages the full width",
+            plain_preview.view.geometry().x() < 20
+            and plain_preview.view.width() > plain_preview.width() - 40,
+            f"view at x={plain_preview.view.geometry().x()} "
+            f"width={plain_preview.view.width()} of {plain_preview.width()}",
+        )
+        plain_preview.close()
+
         refused = Path(tmp) / "refused.pdf"
         bad_warnings: list[str] = []
         write_pdf_pages([short], refused, bookmarks=[("Missing", 9)], warnings=bad_warnings)
