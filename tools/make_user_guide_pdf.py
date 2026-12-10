@@ -55,12 +55,12 @@ def style_blocks(doc: QTextDocument, part_breaks: set[int]) -> None:
     block = doc.begin()
     in_contents = False
     while block.isValid():
-        if block.blockFormat().headingLevel() == 2 and block.text().strip() == "Contents":
-            in_contents = True
-        elif block.blockFormat().headingLevel() == 1:
-            in_contents = False
         level = block.blockFormat().headingLevel()
         cursor = QTextCursor(block)
+        if level == 2:
+            in_contents = block.text().strip() == "Contents"
+        elif level == 1:
+            in_contents = False
         if level:
             cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock)
             cursor.movePosition(
@@ -79,9 +79,9 @@ def style_blocks(doc: QTextDocument, part_breaks: set[int]) -> None:
             cursor.setBlockFormat(block_format)
         elif not level:
             # Contents entries sit in one tight column, so their numbers line up.
-            space = 0 if in_contents and block.text()[:1].isdigit() else PARAGRAPH_POINT
-            block_format.setTopMargin(space)
-            block_format.setBottomMargin(space)
+            margin = 0 if in_contents and block.text()[:1].isdigit() else PARAGRAPH_POINT
+            block_format.setTopMargin(margin)
+            block_format.setBottomMargin(margin)
             cursor.setBlockFormat(block_format)
         block = block.next()
 
@@ -102,63 +102,50 @@ def build_document(
     return doc
 
 
-def parts_at_foot(doc: QTextDocument, height: float) -> set[int]:
-    """Return the Part headings that start too near the foot of their page."""
+def part_positions(doc: QTextDocument, height: float) -> list[tuple[int, float, float]]:
+    """For each Part: its block number, how far down its page it starts, and
+    how much of that page is used before it (both as a fraction of a page)."""
     layout = doc.documentLayout()
-    found = set()
+    rows = []
     block = doc.begin()
     while block.isValid():
         if block.blockFormat().headingLevel() == 1 and block.blockNumber():
-            if layout.blockBoundingRect(block).top() % height > FOOT_OF_PAGE * height:
-                found.add(block.blockNumber())
-        block = block.next()
-    return found
-
-
-def parts_leaving_short_page(
-    doc: QTextDocument, height: float, breaks: set[int]
-) -> set[int]:
-    """Return the Parts whose break leaves a nearly empty page before it."""
-    layout = doc.documentLayout()
-    found = set()
-    block = doc.begin()
-    while block.isValid():
-        if block.blockFormat().headingLevel() == 1 and block.blockNumber() in breaks:
+            start = layout.blockBoundingRect(block).top()
             previous = block.previous()
             while previous.isValid() and not previous.text().strip():
                 previous = previous.previous()
             rect = layout.blockBoundingRect(previous)
-            top = (rect.top() // height) * height
-            if rect.bottom() - top < height * SHORT_PAGE:
-                found.add(block.blockNumber())
+            page_top = (rect.top() // height) * height
+            rows.append(
+                (
+                    block.blockNumber(),
+                    (start % height) / height,
+                    (rect.bottom() - page_top) / height,
+                )
+            )
         block = block.next()
-    return found
+    return rows
 
 
 def choose_breaks(writer: QPdfWriter, text: str, page: QSizeF, height: float) -> QTextDocument:
-    """Lay the guide out until every Part heading sits clear of a page foot.
+    """Put a Part on a fresh page when it would start at the foot of a page.
 
-    A break is added for a Part that would start at the foot of a page. If that
-    break leaves a page with a line or two on it, the break is dropped again,
-    because a nearly empty page looks worse. Two passes are enough for most
-    text; the loop also stops if a pass returns to a layout it has already
-    tried, which is how those two rules settle when they disagree.
+    A break is only added where the page before it is well filled, so no page
+    is left with a line or two on it. A break moves every later Part down, so
+    the layout is measured again until no Part needs one.
     """
     breaks: set[int] = set()
-    tried: list[set[int]] = []
     while True:
         doc = build_document(writer, text, page, breaks)
-        tried.append(set(breaks))
-        foot = parts_at_foot(doc, height) - breaks
-        if foot:
-            breaks |= foot
-        else:
-            loose = parts_leaving_short_page(doc, height, breaks)
-            if not loose:
-                return doc
-            breaks -= loose
-        if breaks in tried:
-            return build_document(writer, text, page, breaks)
+        wanted = {
+            number
+            for number, start, filled in part_positions(doc, height)
+            if number not in breaks and start > FOOT_OF_PAGE and filled >= SHORT_PAGE
+        }
+        if not wanted:
+            return doc
+        # One at a time: a break moves every later Part, so measure again.
+        breaks.add(min(wanted))
 
 
 def draw_footer(painter: QPainter, width: float, height: float, page: int, pages: int) -> None:
