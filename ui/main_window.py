@@ -128,6 +128,7 @@ from ui.recipe_card import render_recipe_card, save_recipe_card
 from ui.schedule_library_dialog import ScheduleLibraryDialog
 from ui.target_solver_dialog import TargetSolverDialog
 from ui.test_records_dialog import TestRecordsDialog
+from ui.test_curves_dialog import TestCurvesDialog
 
 # Answers ask_unsaved_changes() can return. Anything else counts as Cancel, so
 # the safe outcome is what happens when nobody chose.
@@ -480,6 +481,11 @@ class MainWindow(QMainWindow):
         tests_action = tools_menu.addAction("Physical tests…")
         tests_action.setToolTip("Record leach, thermal-shock, dishwasher and other tests")
         tests_action.triggered.connect(self._on_open_physical_tests)
+        curves_action = tools_menu.addAction("Test curves…")
+        curves_action.setToolTip(
+            "Plot shrinkage and absorption against cone, for a recipe or a clay body"
+        )
+        curves_action.triggered.connect(self._on_open_test_curves)
         projects_action = tools_menu.addAction("Projects…")
         projects_action.setToolTip("Group recipes into a development series, class or product line")
         projects_action.triggered.connect(self._on_open_projects)
@@ -708,6 +714,11 @@ class MainWindow(QMainWindow):
 
     def _on_open_schedule_library(self) -> None:
         ScheduleLibraryDialog(self.conn, self).exec()
+
+    def _on_open_test_curves(self) -> None:
+        # Not tied to the open recipe: the dialog lists every recipe and clay
+        # body that has measurements, and opening from a recipe just selects it.
+        TestCurvesDialog(self.conn, self.current_recipe_id, self).exec()
 
     def _on_open_physical_tests(self) -> None:
         if self.current_recipe_id is None:

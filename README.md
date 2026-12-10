@@ -1711,6 +1711,34 @@ New suite: `verify_buckets` (37 checks); `verify_print_export` and
 `verify_main_window_wiring` grew for the label, sheet and picker checks. All
 3135 automated checks pass across 75 suites.
 
+### Test curves
+
+*Tools → Test curves…* plots the shrinkage and absorption already recorded on
+firing tests against the cone each tile was fired to (`core/curves.py`,
+`ui/test_curve_widget.py`, `ui/test_curves_dialog.py`). The dialog lists every
+recipe and every clay body that has at least one measured value; a recipe and
+a body are separate series because they answer different questions -- a
+recipe's own tests cover every body it was tried on, a body's tests cover
+every glaze fired on it. Opening the dialog from a recipe selects that recipe.
+
+Points sit at the published Orton temperature for their cone, so cone 04
+prints colder than cone 6 and the axis is real heat work, not alphabetical
+order. Two tests at the same cone both stay: the gap between them is
+information. A zero absorption is a real point and is plotted. A test with a
+value but a cone the app cannot read is never placed at a guessed
+temperature; the line under the charts says how many measured tests are shown
+and how many were left out for that reason, and one tile's two measurements
+count as one test.
+
+The vertical axis rounds up to a 1/2/5 x 10^n top with four gridlines, so a
+1.4% curve and a 9.5% curve each fill their own chart; that maths lives in
+`core/curves.py` and is tested without a screen. The chart draws a line
+between points in cone order with the value above each dot, and prints "Not
+recorded" when a measurement has never been entered for that owner.
+
+New suite: `verify_test_curves` (38 checks). All 3173 automated checks pass across
+76 suites.
+
 ## Not built yet / known limitations
 
 The web-search material-analysis prefill is the one stretch goal still
