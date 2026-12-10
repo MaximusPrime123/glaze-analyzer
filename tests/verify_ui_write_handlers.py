@@ -1399,8 +1399,13 @@ def run() -> bool:
 
         marks = pdf_outline_entries(book_path.read_bytes())
         check(
+            "the outline starts with the cover and the contents",
+            marks[:2] == [("Cover", 1), ("Contents", 2)],
+            repr(marks[:2]),
+        )
+        check(
             "each recipe is a bookmark on the page the contents gives it",
-            marks == [(recipe.name, page) for recipe, page in zip(book_recipes, starts)],
+            marks[2:] == [(recipe.name, page) for recipe, page in zip(book_recipes, starts)],
             repr(marks),
         )
 

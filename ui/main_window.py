@@ -1213,7 +1213,8 @@ class MainWindow(QMainWindow):
         try:
             cover = recipe_book_cover_html("Recipe book", len(recipes))
             pages = [self._bench_sheet_page(recipe) for recipe in recipes]
-            contents, bookmarks = self._book_contents(recipes, pages)
+            contents, recipes_marks = self._book_contents(recipes, pages)
+            bookmarks = [("Cover", 1), ("Contents", 2), *recipes_marks]
             warnings: list[str] = []
             write_pdf_pages(
                 [cover, contents, *pages],

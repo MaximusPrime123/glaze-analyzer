@@ -1591,7 +1591,7 @@ record in the Physical Tests dialog. The Recipe Log adds **Test** and **Test
 result** filters. The new report builder lives in `core/test_report.py`, so it
 is pure and testable without Qt. `verify_global_search` grew to 66 checks,
 `verify_phase5_logic` to 32, `verify_phase1` to 90, and
-`verify_main_window_wiring` to 201. All 3079 automated checks pass across 74
+`verify_main_window_wiring` to 201. All 3080 automated checks pass across 74
 suites.
 
 ### Layered-glaze tiles
@@ -1639,7 +1639,8 @@ with the page it starts on, then one
 bench sheet per recipe, with page numbers running through the file. The
 contents page numbers are measured from the laid-out sheets, so a sheet that
 runs to two pages still starts where the contents says it does. The book also
-carries PDF bookmarks, one per recipe, on the same pages the contents shows,
+carries PDF bookmarks for the cover, the contents and every recipe, on the same
+pages the contents shows,
 so the viewer's outline panel jumps straight to a recipe. Qt cannot write an
 outline, so `core/pdf_outline.py` adds one to the finished file as a standard
 PDF update. If that update cannot be applied, the book is still saved and the
