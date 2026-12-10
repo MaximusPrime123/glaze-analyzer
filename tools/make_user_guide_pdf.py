@@ -53,7 +53,12 @@ def px(mm: float) -> float:
 def style_blocks(doc: QTextDocument, part_breaks: set[int]) -> None:
     """Set heading sizes, tighten paragraphs, and break before chosen Parts."""
     block = doc.begin()
+    in_contents = False
     while block.isValid():
+        if block.blockFormat().headingLevel() == 2 and block.text().strip() == "Contents":
+            in_contents = True
+        elif block.blockFormat().headingLevel() == 1:
+            in_contents = False
         level = block.blockFormat().headingLevel()
         cursor = QTextCursor(block)
         if level:
@@ -73,8 +78,10 @@ def style_blocks(doc: QTextDocument, part_breaks: set[int]) -> None:
             )
             cursor.setBlockFormat(block_format)
         elif not level:
-            block_format.setTopMargin(PARAGRAPH_POINT)
-            block_format.setBottomMargin(PARAGRAPH_POINT)
+            # Contents entries sit in one tight column, so their numbers line up.
+            space = 0 if in_contents and block.text()[:1].isdigit() else PARAGRAPH_POINT
+            block_format.setTopMargin(space)
+            block_format.setBottomMargin(space)
             cursor.setBlockFormat(block_format)
         block = block.next()
 

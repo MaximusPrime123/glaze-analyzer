@@ -14,76 +14,105 @@ your own computer. It does not use the internet.
 
 **Part 1 — Getting started**
 
-1. What the program does
-2. Install and first start
-3. The window at a glance
-4. Your first recipe, step by step
+1\. What the program does
+
+2\. Install and first start
+
+3\. The window at a glance
+
+4\. Your first recipe, step by step
 
 **Part 2 — The recipe**
 
-5. The recipe editor
-6. Reading the Chemistry tab
-7. Weighing out a batch
-8. Specific gravity and buckets
+5\. The recipe editor
+
+6\. Reading the Chemistry tab
+
+7\. Weighing out a batch
+
+8\. Specific gravity and buckets
 
 **Part 3 — Stock and shopping**
 
-9. Inventory
-10. Suppliers, reorder points and the buy list
-11. Shopping list and cost
+9\. Inventory
+
+10\. Suppliers, reorder points and the buy list
+
+11\. Shopping list and cost
 
 **Part 4 — Firings and results**
 
-12. Firing history
-13. Kiln log and kiln loads
-14. Hazards and safety
+12\. Firing history
+
+13\. Kiln log and kiln loads
+
+14\. Hazards and safety
 
 **Part 5 — Finding and comparing**
 
-15. The recipe list, search and tags
-16. Recipe Log, Compare Recipes, Variants
-17. Projects
-18. Recipe history and undo
+15\. The recipe list, search and tags
+
+16\. Recipe Log, Compare Recipes, Variants
+
+17\. Projects
+
+18\. Recipe history and undo
 
 **Part 6 — Testing and design tools**
 
-19. Line blends and triaxial blends
-20. Physical tests and test curves
-21. Glaze limits
-22. Solve from a target formula
-23. Substitute a material
-24. Prediction vs outcome, and the defect guide
-25. Cone and temperature
+19\. Line blends and triaxial blends
+
+20\. Physical tests and test curves
+
+21\. Glaze limits
+
+22\. Solve from a target formula
+
+23\. Substitute a material
+
+24\. Prediction vs outcome, and the defect guide
+
+25\. Cone and temperature
 
 **Part 7 — Materials**
 
-26. Materials Database
-27. Materials Audit
-28. Clay bodies
+26\. Materials Database
+
+27\. Materials Audit
+
+28\. Clay bodies
 
 **Part 8 — Getting data in and out**
 
-29. Printable sheets, cards and books
-30. Moving recipes to and from Glazy
-31. Import a recipe from text or a file
-32. Library archive
+29\. Printable sheets, cards and books
+
+30\. Moving recipes to and from Glazy
+
+31\. Import a recipe from text or a file
+
+32\. Library archive
 
 **Part 9 — Protecting your work**
 
-33. Backups
-34. Verify and restore
-35. Moving to a new computer
+33\. Backups
+
+34\. Verify and restore
+
+35\. Moving to a new computer
 
 **Part 10 — Reference**
 
-36. Preferences
-37. Keyboard shortcuts
-38. Troubleshooting
-39. Words used in this guide
-40. What the numbers can and cannot tell you
+36\. Preferences
+
+37\. Keyboard shortcuts
+
+38\. Troubleshooting
+
+39\. Words used in this guide
+
+40\. What the numbers can and cannot tell you
 
 ---
-
 # Part 1 — Getting started
 
 ## 1. What the program does
