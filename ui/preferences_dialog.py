@@ -37,12 +37,10 @@ from ui.settings import (
     MIN_BACKUP_KEEP,
     MIN_DRAFT_SECONDS,
     MIN_STALE_DAYS,
-    PAPER_SIZES,
     AppSettings,
 )
 
 _UNIT_LABELS = {"percent": "Percent (%)", "grams": "Grams (g)"}
-_PAPER_LABELS = {"letter": "US Letter (8.5 x 11 in)", "a4": "A4 (210 x 297 mm)"}
 
 
 class PreferencesDialog(QDialog):
@@ -71,10 +69,6 @@ class PreferencesDialog(QDialog):
         self.autosave_spin.setRange(MIN_DRAFT_SECONDS, MAX_DRAFT_SECONDS)
         self.autosave_spin.setSuffix(" s")
 
-        self.paper_combo = QComboBox(self)
-        for paper in PAPER_SIZES:
-            self.paper_combo.addItem(_PAPER_LABELS.get(paper, paper), paper)
-
         self.remember_check = QCheckBox("Reopen the recipe that was open last time", self)
 
         form = QFormLayout()
@@ -82,7 +76,6 @@ class PreferencesDialog(QDialog):
         form.addRow("Keep this many backups", self.backup_keep_spin)
         form.addRow("Warn after", self.stale_days_spin)
         form.addRow("Autosave drafts every", self.autosave_spin)
-        form.addRow("PDF paper size", self.paper_combo)
         form.addRow("", self.remember_check)
 
         note = QLabel(
@@ -123,8 +116,6 @@ class PreferencesDialog(QDialog):
         self.stale_days_spin.setValue(self._settings.backup_stale_days())
         self.autosave_spin.setValue(self._settings.draft_autosave_seconds())
         self.remember_check.setChecked(self._settings.remember_last_recipe())
-        paper_index = self.paper_combo.findData(self._settings.pdf_paper())
-        self.paper_combo.setCurrentIndex(max(0, paper_index))
 
     def _restore_defaults(self) -> None:
         """Put the widgets back to defaults; OK is still what writes them."""
@@ -134,7 +125,6 @@ class PreferencesDialog(QDialog):
         self.stale_days_spin.setValue(BACKUP_STALE_DAYS)
         self.autosave_spin.setValue(DEFAULT_DRAFT_AUTOSAVE_SECONDS)
         self.remember_check.setChecked(True)
-        self.paper_combo.setCurrentIndex(0)
 
     def accept(self) -> None:
         self._settings.set_default_amount_unit(self.unit_combo.currentData() or "percent")
@@ -142,7 +132,6 @@ class PreferencesDialog(QDialog):
         self._settings.set_backup_stale_days(self.stale_days_spin.value())
         self._settings.set_draft_autosave_seconds(self.autosave_spin.value())
         self._settings.set_remember_last_recipe(self.remember_check.isChecked())
-        self._settings.set_pdf_paper(self.paper_combo.currentData() or "letter")
         super().accept()
         self.saved.emit()
 

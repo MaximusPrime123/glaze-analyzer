@@ -263,15 +263,6 @@ def run_pdf_checks() -> None:
             f"{width:g} x {height:g} pt",
         )
 
-        a4_target = Path(tmp) / "bench sheet a4.pdf"
-        write_pdf(html_text, a4_target, page_size_mm=(210.0, 297.0))
-        width, height = pdf_page_size(a4_target.read_bytes())
-        check(
-            "an A4 page is 595 x 842 points",
-            round(width) == 595 and round(height) == 842,
-            f"{width:g} x {height:g} pt",
-        )
-
         label_target = Path(tmp) / "label.pdf"
         write_pdf(
             bucket_label_html(recipe, rows, mixed_on="2026-12-06", target_sg=1.4),

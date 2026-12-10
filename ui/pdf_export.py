@@ -32,16 +32,8 @@ from PySide6.QtGui import (
 )
 from PySide6.QtPrintSupport import QPrinter
 
-from ui.settings import AppSettings
-
-# Paper sizes in millimetres. Letter is the default; A4 is a preference.
+# US Letter in millimetres: 8.5 x 11 in. Every page-sized PDF uses it.
 LETTER_MM = (215.9, 279.4)
-A4_MM = (210.0, 297.0)
-
-
-def paper_size_mm(settings: AppSettings | None = None) -> tuple[float, float]:
-    """The paper size the user chose in Preferences, in millimetres."""
-    return A4_MM if (settings or AppSettings()).pdf_paper() == "a4" else LETTER_MM
 
 
 def html_to_pdf_available() -> bool:

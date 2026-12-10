@@ -56,7 +56,7 @@ from core.test_records import (
     validate_record,
 )
 from ui.error_reporting import report_write_failure
-from ui.pdf_export import paper_size_mm, write_pdf
+from ui.pdf_export import write_pdf
 from ui.pdf_preview import show_preview
 from ui.table_cells import compact_table, tooltip_cells
 
@@ -481,7 +481,6 @@ class TestRecordsDialog(QDialog):
                 write_pdf(
                     page,
                     chosen,
-                    page_size_mm=paper_size_mm(),
                     landscape=True,
                     footer=self._recipe.name,
                     title=f"{self._recipe.name} physical tests",

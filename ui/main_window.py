@@ -96,7 +96,7 @@ from ui.kiln_log_screen import KilnLogScreen
 from ui.material_import_dialog import MaterialImportDialog
 from ui.material_merge_dialog import MaterialMergeDialog
 from ui.materials_audit_screen import MaterialsAuditScreen
-from ui.pdf_export import paper_size_mm, write_pdf, write_pdf_pages
+from ui.pdf_export import write_pdf, write_pdf_pages
 from ui.pdf_preview import show_preview
 from ui.substitute_material_dialog import SubstituteMaterialDialog
 from ui.tag_manager_dialog import TagManagerDialog
@@ -1151,7 +1151,6 @@ class MainWindow(QMainWindow):
                     write_pdf(
                         page,
                         chosen,
-                        page_size_mm=paper_size_mm(),
                         footer=recipe.name,
                         title=recipe.name,
                     )
@@ -1218,7 +1217,6 @@ class MainWindow(QMainWindow):
             write_pdf_pages(
                 [cover, *pages],
                 chosen,
-                page_size_mm=paper_size_mm(),
                 footers=["", *["Recipe book"] * len(pages)],
                 title="Recipe book",
             )
