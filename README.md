@@ -1835,8 +1835,9 @@ New suite: `verify_glazy` (60 checks).
 the exe in a packaged copy, the Markdown in the project folder when running
 from source. A copy without the file says so instead of opening nothing.
 
-New suite: `verify_user_guide` (11 checks).
-All 3330 automated checks pass across 80 suites.
+New suite: `verify_user_guide` (17 checks), which also triggers the menu
+entry with the file opener swapped for a recorder.
+All 3336 automated checks pass across 80 suites.
 
 ## Not built yet / known limitations
 
