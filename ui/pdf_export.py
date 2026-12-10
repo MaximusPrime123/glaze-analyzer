@@ -24,8 +24,9 @@ from PySide6.QtCore import QMarginsF, QSizeF
 from PySide6.QtGui import QPageLayout, QPageSize, QTextDocument
 from PySide6.QtPrintSupport import QPrinter
 
-# A4 in millimetres, used when the caller doesn't name a page size.
+# Millimetre pairs for the paper sizes the app names.
 A4_MM = (210.0, 297.0)
+LETTER_MM = (215.9, 279.4)  # US Letter, 8.5 x 11 in
 
 
 def html_to_pdf_available() -> bool:

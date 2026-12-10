@@ -171,12 +171,11 @@ def bench_sheet_html(
         firing_rows.append("<tr><td colspan='6' class='empty'>No test firings logged yet.</td></tr>")
 
     layer_rows = []
+    layer_chemistry = []
     for test in firing_tests:
         layered = layer_details.get(getattr(test, "id", None))
         if layered is None:
             continue
-        # Two rows per tile: the chemistry gets the full width under its
-        # tile. As a sixth column it printed as a tall stack of oxide names.
         layer_rows.append(
             "<tr>"
             f"<td>{_firing_cell(getattr(test, 'date_fired', None))}</td>"
@@ -185,10 +184,13 @@ def bench_sheet_html(
             f"<td>{html.escape(layer_coats_text(layered))}</td>"
             f"<td>{html.escape(LAYER_ORDER_LABELS[layered.order])}</td>"
             "</tr>"
-            "<tr class='chem'><td colspan='5'>"
-            "<b>Combined chemistry</b> \u00b7 "
-            f"{html.escape(layer_chemistry_text(layered.umf))}"
-            "</td></tr>"
+        )
+        # Below the table, not in a column: six columns left the chemistry
+        # too narrow to read, and a paragraph keeps the tile row short.
+        layer_chemistry.append(
+            "<p class='chem'><b>Combined chemistry \u00b7 "
+            f"{_firing_cell(getattr(test, 'date_fired', None))}</b><br>"
+            f"{html.escape(layer_chemistry_text(layered.umf))}</p>"
         )
     layered_section = ""
     if layer_rows:
@@ -200,6 +202,7 @@ def bench_sheet_html(
     {''.join(layer_rows)}
   </tbody>
 </table>
+{''.join(layer_chemistry)}
 """
 
     notes = html.escape(str(recipe.notes or "")) or "—"
@@ -225,7 +228,7 @@ def bench_sheet_html(
   .tag {{ background: #eee; border-radius: 6pt; padding: 0 4pt; font-size: 8pt; text-transform: uppercase; }}
   .tags {{ color: #555; font-size: 10pt; }}
   .empty {{ color: #777; font-style: italic; }}
-  tr.chem td {{ color: #333; font-size: 10pt; padding-top: 0; }}
+  p.chem {{ color: #333; font-size: 10pt; margin: 6pt 0 0; }}
   pre.notes {{ white-space: pre-wrap; font-family: inherit; margin: 0; }}
   @media print {{ body {{ margin: 0; max-width: none; }} h2 {{ page-break-after: avoid; }} }}
 </style>

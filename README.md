@@ -1591,7 +1591,7 @@ record in the Physical Tests dialog. The Recipe Log adds **Test** and **Test
 result** filters. The new report builder lives in `core/test_report.py`, so it
 is pure and testable without Qt. `verify_global_search` grew to 66 checks,
 `verify_phase5_logic` to 32, `verify_phase1` to 90, and
-`verify_main_window_wiring` to 201. All 3018 automated checks pass across 74
+`verify_main_window_wiring` to 201. All 3020 automated checks pass across 74
 suites.
 
 ### Layered-glaze tiles
@@ -1628,11 +1628,12 @@ and the top glaze link is remapped to the imported recipe.
 has a layered firing: date, base glaze, top glaze, coats, order and the
 combined UMF. The recipe card adds a **Layered tile** block for the newest
 layered firing, with the same fields. Both use the same combined chemistry as
-the firing dialog, so the numbers cannot drift apart. In the PDF the
-chemistry prints as a full-width line under its tile; as a sixth column it
-wrapped into a tall stack. The sheet uses pt sizes, no `border-collapse` and a
-trailing no-break space in each cell, because Qt ignores `rem`, drops cell
-padding when borders collapse, and sizes columns from the text alone.
+the firing dialog, so the numbers cannot drift apart. The bench sheet PDF uses
+US Letter paper. In the PDF the chemistry prints below the table, one line
+per tile; as a sixth column it wrapped into a tall stack. The sheet uses pt
+sizes, no `border-collapse` and a trailing no-break space in each cell,
+because Qt ignores `rem`, drops cell padding when borders collapse, and sizes
+columns from the text alone.
 
 New suite: `verify_layering` (38 checks).
 

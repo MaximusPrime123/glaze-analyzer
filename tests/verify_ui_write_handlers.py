@@ -1335,6 +1335,28 @@ def run() -> bool:
             csv_text[:80],
         )
 
+        pdf_path = tmpdir / "sheet.pdf"
+        FakeExportDialog.chosen = str(pdf_path)
+        FakeExportDialog.selected = "PDF (*.pdf)"
+        FakeMessageBox.reset()
+        library_win._on_export_recipe()
+        check(
+            "export writes a PDF when that is what was asked for",
+            pdf_path.exists() and pdf_path.stat().st_size > 1000,
+            f"exists={pdf_path.exists()}",
+        )
+        if pdf_path.exists():
+            from PySide6.QtPdf import QPdfDocument
+
+            pdf = QPdfDocument(None)
+            pdf.load(str(pdf_path))
+            size = pdf.pagePointSize(0)
+            check(
+                "the bench sheet PDF is 8.5 x 11 inches",
+                round(size.width()) == 612 and round(size.height()) == 792,
+                f"{size.width():g} x {size.height():g} pt",
+            )
+
         # A change gives the history at least two entries to compare.
         library_win.editor.base_table.cellWidget(0, library_win.editor.COL_AMOUNT).setValue(90.0)
         library_win._on_save_recipe()

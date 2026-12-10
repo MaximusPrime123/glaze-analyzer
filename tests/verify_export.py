@@ -239,8 +239,9 @@ def run() -> bool:
         "Si:Al" in layered_doc and "SiO2" in layered_doc,
     )
     check(
-        "the chemistry is a full-width line under its tile",
-        "<td colspan='5'>" in layered_doc and "<th>Combined chemistry</th>" not in layered_doc,
+        "the chemistry prints below the table, not in a column",
+        "<td colspan" not in layered_doc
+        and layered_doc.index("Combined chemistry") > layered_doc.rindex("</table>"),
     )
     check(
         "the tables do not collapse their cell borders",

@@ -94,7 +94,7 @@ from ui.kiln_log_screen import KilnLogScreen
 from ui.material_import_dialog import MaterialImportDialog
 from ui.material_merge_dialog import MaterialMergeDialog
 from ui.materials_audit_screen import MaterialsAuditScreen
-from ui.pdf_export import write_pdf
+from ui.pdf_export import LETTER_MM, write_pdf
 from ui.substitute_material_dialog import SubstituteMaterialDialog
 from ui.tag_manager_dialog import TagManagerDialog
 from ui.variants_screen import VariantsScreen
@@ -1147,7 +1147,7 @@ class MainWindow(QMainWindow):
                     layered_details(self.conn, recipe.id, firing_tests),
                 )
                 if wants_pdf:
-                    write_pdf(page, chosen)
+                    write_pdf(page, chosen, page_size_mm=LETTER_MM)
                 else:
                     Path(chosen).write_text(page, encoding="utf-8")
         except (OSError, RuntimeError) as exc:
