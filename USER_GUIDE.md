@@ -890,6 +890,7 @@ old machine, import on the new one.
 | Ctrl+F | Jump to the recipe search box |
 | Ctrl+K | Search everything |
 | Ctrl+Shift+Z | Redo in the recipe editor |
+| F1 | Open this guide |
 
 Inside a text field, the usual Windows keys apply: Ctrl+Z undo, Ctrl+Y redo,
 Ctrl+A select all, Ctrl+C and Ctrl+V.

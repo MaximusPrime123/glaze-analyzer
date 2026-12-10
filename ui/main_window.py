@@ -536,6 +536,7 @@ class MainWindow(QMainWindow):
         # -- Help menu ------------------------------------------------------------
         help_menu = self.menuBar().addMenu("&Help")
         guide_action = help_menu.addAction("User Guide")
+        guide_action.setShortcut("F1")
         guide_action.setToolTip(
             "The whole guide: USER_GUIDE.pdf beside the program, or USER_GUIDE.md in the source folder"
         )
