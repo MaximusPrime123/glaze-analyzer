@@ -203,6 +203,13 @@ The **status bar** at the bottom shows short messages: saved, exported, how
 many materials are low, how old your newest backup is. Read it. It is where the
 program tells you what just happened.
 
+**Menus.** The bar across the top has four menus: **File** for backups, exports
+and imports, **Edit** for undo, search and preferences, **Tools** for the extra
+tools, and **Help**.
+
+**Help → User Guide** opens this guide: the PDF that sits beside the program, or
+`USER_GUIDE.md` when you run the program from source.
+
 ## 4. Your first recipe, step by step
 
 We will make a simple cone 6 clear and look at its chemistry.
