@@ -40,6 +40,7 @@ class MaterialNeed:
     unit_convertible: bool
     sufficient: Optional[bool]  # None means "can't tell" (unconvertible unit)
     shortfall_g: Optional[float]  # None unless sufficient is False
+    supplier: str = ""  # the inventory row's preferred supplier, '' when unset
 
 
 def compute_batch_needs(
@@ -130,6 +131,7 @@ def compute_batch_needs(
                     unit_convertible=False,
                     sufficient=None,
                     shortfall_g=None,
+                    supplier=inv.supplier_name or "",
                 )
             )
             continue
@@ -142,11 +144,12 @@ def compute_batch_needs(
                 needed_g=needed_g,
                 on_hand_g=on_hand_g,
                 on_hand_display=f"{inv.quantity:g} {inv.unit}",
-                has_inventory_record=True,
-                unit_convertible=True,
-                sufficient=sufficient,
-                shortfall_g=None if sufficient else (needed_g - on_hand_g),
-            )
+                                    has_inventory_record=True,
+                    unit_convertible=True,
+                    sufficient=sufficient,
+                    shortfall_g=None if sufficient else (needed_g - on_hand_g),
+                    supplier=inv.supplier_name or "",
+                )
         )
 
     return needs, []

@@ -290,16 +290,21 @@ class InventoryItem:
     unit: str = "lb"
     reorder_threshold: Optional[float] = None
     material_name: Optional[str] = None
+    supplier_id: Optional[int] = None
+    supplier_name: Optional[str] = None
 
     @staticmethod
     def from_row(row: sqlite3.Row) -> "InventoryItem":
+        keys = row.keys()
         return InventoryItem(
             id=row["id"],
             material_id=row["material_id"],
             quantity=row["quantity"],
             unit=row["unit"],
             reorder_threshold=row["reorder_threshold"],
-            material_name=row["material_name"] if "material_name" in row.keys() else None,
+            material_name=row["material_name"] if "material_name" in keys else None,
+            supplier_id=row["supplier_id"] if "supplier_id" in keys else None,
+            supplier_name=row["supplier_name"] if "supplier_name" in keys else None,
         )
 
 
@@ -1100,8 +1105,10 @@ def upsert_inventory(
 def get_inventory_item(conn: sqlite3.Connection, material_id: int) -> Optional[InventoryItem]:
     row = conn.execute(
         """
-        SELECT inv.*, m.name AS material_name
-        FROM inventory inv JOIN materials m ON m.id = inv.material_id
+        SELECT inv.*, m.name AS material_name, s.name AS supplier_name
+        FROM inventory inv
+        JOIN materials m ON m.id = inv.material_id
+        LEFT JOIN suppliers s ON s.id = inv.supplier_id
         WHERE inv.material_id = ?
         """,
         (material_id,),
@@ -1112,8 +1119,10 @@ def get_inventory_item(conn: sqlite3.Connection, material_id: int) -> Optional[I
 def list_inventory(conn: sqlite3.Connection) -> list[InventoryItem]:
     rows = conn.execute(
         """
-        SELECT inv.*, m.name AS material_name
-        FROM inventory inv JOIN materials m ON m.id = inv.material_id
+        SELECT inv.*, m.name AS material_name, s.name AS supplier_name
+        FROM inventory inv
+        JOIN materials m ON m.id = inv.material_id
+        LEFT JOIN suppliers s ON s.id = inv.supplier_id
         ORDER BY m.name ASC
         """
     ).fetchall()
@@ -1123,8 +1132,10 @@ def list_inventory(conn: sqlite3.Connection) -> list[InventoryItem]:
 def list_low_stock(conn: sqlite3.Connection) -> list[InventoryItem]:
     rows = conn.execute(
         """
-        SELECT inv.*, m.name AS material_name
-        FROM inventory inv JOIN materials m ON m.id = inv.material_id
+        SELECT inv.*, m.name AS material_name, s.name AS supplier_name
+        FROM inventory inv
+        JOIN materials m ON m.id = inv.material_id
+        LEFT JOIN suppliers s ON s.id = inv.supplier_id
         WHERE inv.reorder_threshold IS NOT NULL
           AND inv.quantity <= inv.reorder_threshold
         ORDER BY m.name ASC

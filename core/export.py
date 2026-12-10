@@ -577,15 +577,32 @@ def bucket_label_html(
 """
 
 
-def _shopping_cells(entry) -> tuple[str, str, str, str]:
-    """(escaped name, needed, on hand, to buy) for one shopping-list row."""
+def _shortfall_g(entry):
+    """The amount to buy, under either name the callers use.
+
+    The panel's MaterialNeed calls it `shortfall_g`; older callers and the
+    tests pass `short_g`. Reading only one of them printed "buy amount
+    unknown" for every real shopping list.
+    """
+    value = getattr(entry, "short_g", None)
+    return value if value is not None else getattr(entry, "shortfall_g", None)
+
+
+def _shopping_cells(entry) -> tuple[str, str, str, str, str]:
+    """(escaped name, needed, on hand, to buy, supplier) for one row.
+
+    A row with no preferred supplier prints an em dash: the column is there
+    to say who to order from, so a blank would read as an omission.
+    """
     on_hand = getattr(entry, "on_hand_g", None)
-    short = getattr(entry, "short_g", None)
+    short = _shortfall_g(entry)
+    supplier = html.escape(str(getattr(entry, "supplier", "") or "")) or "\u2014"
     return (
         html.escape(str(getattr(entry, "material_name", "") or "Material")),
         _grams(getattr(entry, "needed_g", None)),
         "unknown" if on_hand is None else _grams(on_hand),
         _grams(short),
+        supplier,
     )
 
 
@@ -596,25 +613,24 @@ def shopping_list_html(
 ) -> str:
     """A printable shopping list from shortfall entries.
 
-    Entries are duck-typed (material_name, needed_g, on_hand_g, short_g), so
-    the panel's MaterialNeed rows can be passed straight through; `on_hand_g`
-    of None prints "unknown" rather than a made-up zero.
+    Entries are duck-typed (material_name, needed_g, on_hand_g, shortfall_g or
+    short_g, supplier), so the panel's MaterialNeed rows can be passed straight
+    through; `on_hand_g` of None prints "unknown" rather than a made-up zero.
     """
     rows = list(entries)
     body = []
     for entry in rows:
-        name, needed, on_hand, short = _shopping_cells(entry)
+        name, needed, on_hand, short, supplier = _shopping_cells(entry)
         body.append(
             "<tr>"
             f"<td>{name}</td><td class='num'>{needed}</td>"
             f"<td class='num'>{on_hand}</td><td class='num'>{short}</td>"
+            f"<td>{supplier}</td>"
             "</tr>"
         )
     if not body:
-        body.append("<tr><td colspan='4' class='empty'>Nothing to buy.</td></tr>")
-    total = sum(
-        float(getattr(entry, "short_g", 0) or 0) for entry in rows
-    )
+        body.append("<tr><td colspan='5' class='empty'>Nothing to buy.</td></tr>")
+    total = sum(float(_shortfall_g(entry) or 0) for entry in rows)
     total_line = f"{len(rows)} material(s) \u00b7 {total:,.0f} g to buy" if rows else ""
     note_html = f"<p class='note'>{html.escape(note)}</p>" if note else ""
 
@@ -640,7 +656,7 @@ def shopping_list_html(
 <h1>{html.escape(title)}</h1>
 {note_html}
 <table>
-  <thead><tr><th>Material</th><th>Needed</th><th>On hand</th><th>To buy</th></tr></thead>
+  <thead><tr><th>Material</th><th>Needed</th><th>On hand</th><th>To buy</th><th>From</th></tr></thead>
   <tbody>{''.join(body)}</tbody>
 </table>
 <div class="total">{total_line}</div>
@@ -660,11 +676,13 @@ def shopping_list_text(entries) -> str:
         name = str(getattr(entry, "material_name", "") or "Material")
         needed = getattr(entry, "needed_g", None)
         on_hand = getattr(entry, "on_hand_g", None)
-        short = getattr(entry, "short_g", None)
+        short = _shortfall_g(entry)
         total += float(short or 0)
         needed_text = "needed amount unknown" if needed is None else f"{needed:,.0f} g needed"
         on_hand_text = "on hand unknown" if on_hand is None else f"{on_hand:,.0f} g on hand"
         short_text = "buy amount unknown" if short is None else f"{short:,.0f} g to buy"
-        lines.append(f"- {name}: {needed_text}, {on_hand_text}, {short_text}")
+        supplier = str(getattr(entry, "supplier", "") or "")
+        from_text = f", from {supplier}" if supplier else ""
+        lines.append(f"- {name}: {needed_text}, {on_hand_text}, {short_text}{from_text}")
     lines.append(f"{len(rows)} material(s), {total:,.0f} g to buy")
     return "\n".join(lines) + "\n"

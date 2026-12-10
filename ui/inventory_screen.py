@@ -43,6 +43,9 @@ from core.models import (
     list_inventory,
     remove_inventory_item,
 )
+from core.suppliers import list_suppliers, set_material_supplier
+from ui.buy_list_dialog import BuyListDialog
+from ui.suppliers_dialog import SuppliersDialog
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.inventory_logic import COMMON_UNITS
@@ -63,7 +66,8 @@ class InventoryScreen(QDialog):
     COL_UNIT = 2
     COL_THRESHOLD_ENABLED = 3
     COL_THRESHOLD = 4
-    COL_REMOVE = 5
+    COL_SUPPLIER = 5
+    COL_REMOVE = 6
 
     def __init__(self, conn, cache: MaterialsCache, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -74,9 +78,9 @@ class InventoryScreen(QDialog):
         self.setWindowTitle("Inventory")
         self.resize(640, 480)
 
-        self.table = QTableWidget(0, 6, self)
+        self.table = QTableWidget(0, 7, self)
         self.table.setHorizontalHeaderLabels(
-            ["Material", "Quantity", "Unit", "Track reorder?", "Reorder threshold", ""]
+            ["Material", "Quantity", "Unit", "Track reorder?", "Reorder threshold", "Supplier", ""]
         )
         # The material name takes the width and elides; every other column
         # holds a widget and takes only the width that widget needs.
@@ -87,6 +91,7 @@ class InventoryScreen(QDialog):
                 self.COL_UNIT,
                 self.COL_THRESHOLD_ENABLED,
                 self.COL_THRESHOLD,
+                self.COL_SUPPLIER,
                 self.COL_REMOVE,
             ),
             stretch_columns=(self.COL_MATERIAL,),
@@ -122,11 +127,19 @@ class InventoryScreen(QDialog):
         receive_btn = QPushButton("Receive stock…", self)
         receive_btn.setToolTip("Add a delivery to on-hand stock (converts into the row's own unit).")
         receive_btn.clicked.connect(self._on_receive_clicked)
+        buy_btn = QPushButton("Buy list…", self)
+        buy_btn.setToolTip("Every row at or below its reorder point, with the supplier to order from")
+        buy_btn.clicked.connect(self._on_buy_list_clicked)
+        suppliers_btn = QPushButton("Suppliers…", self)
+        suppliers_btn.setToolTip("Add, rename or delete the shops you buy from")
+        suppliers_btn.clicked.connect(self._on_suppliers_clicked)
 
         close_btn = QPushButton("Close", self)
         close_btn.clicked.connect(self.close)
         bottom_row = QHBoxLayout()
         bottom_row.addWidget(receive_btn)
+        bottom_row.addWidget(buy_btn)
+        bottom_row.addWidget(suppliers_btn)
         bottom_row.addStretch(1)
         bottom_row.addWidget(close_btn)
 
@@ -145,8 +158,9 @@ class InventoryScreen(QDialog):
     def reload(self) -> None:
         self._loading = True
         self.table.setRowCount(0)
+        suppliers = list_suppliers(self._conn)
         for item in list_inventory(self._conn):
-            self._add_row(item)
+            self._add_row(item, suppliers)
         # Rows stay at their default height: the spin boxes and buttons set
         # it, and shrinking to the text would clip them.
         tooltip_cells(self.table)
@@ -161,7 +175,7 @@ class InventoryScreen(QDialog):
         # symmetry/future use.
         pass
 
-    def _add_row(self, item) -> None:
+    def _add_row(self, item, suppliers) -> None:
         row = self.table.rowCount()
         self.table.insertRow(row)
 
@@ -197,6 +211,17 @@ class InventoryScreen(QDialog):
         threshold_enabled.toggled.connect(lambda _c, r=row: self._save_row(r))
         threshold_spin.valueChanged.connect(lambda _v, r=row: self._save_row(r))
         self.table.setCellWidget(row, self.COL_THRESHOLD, threshold_spin)
+
+        supplier_combo = QComboBox(self.table)
+        supplier_combo.addItem("—", None)
+        for supplier in suppliers:
+            supplier_combo.addItem(supplier.name, supplier.id)
+        selected = supplier_combo.findData(item.supplier_id)
+        supplier_combo.setCurrentIndex(max(selected, 0))
+        supplier_combo.currentIndexChanged.connect(
+            lambda _i, r=row: self._save_supplier(r)
+        )
+        self.table.setCellWidget(row, self.COL_SUPPLIER, supplier_combo)
 
         remove_btn = QPushButton("✕", self.table)
         remove_btn.setFixedWidth(28)
@@ -240,6 +265,19 @@ class InventoryScreen(QDialog):
             return
         self.inventoryChanged.emit()
 
+    def _save_supplier(self, row: int) -> None:
+        if self._loading or row >= self.table.rowCount():
+            return
+        material_id = self._material_id_of_row(row)
+        combo: QComboBox = self.table.cellWidget(row, self.COL_SUPPLIER)
+        try:
+            set_material_supplier(self._conn, material_id, combo.currentData())
+        except (ValueError, sqlite3.Error) as exc:
+            report_write_failure(self, "Couldn't save the supplier", exc)
+            return
+        # The shopping list prints "from <supplier>", so other views follow.
+        self.inventoryChanged.emit()
+
     def _remove_row(self, row: int) -> None:
         # Buttons shift with the table as rows are removed, so re-derive
         # the current row from the button rather than trusting the row
@@ -278,6 +316,17 @@ class InventoryScreen(QDialog):
         if dialog.exec():
             self.reload()
             self.inventoryChanged.emit()
+
+    def _on_buy_list_clicked(self) -> None:
+        BuyListDialog(self._conn, self).exec()
+
+    def _on_suppliers_clicked(self) -> None:
+        dialog = SuppliersDialog(self._conn, self)
+        dialog.exec()
+        # Names may have changed or a supplier gone: reload the row combos, and
+        # tell the shopping list, which prints the name.
+        self.reload()
+        self.inventoryChanged.emit()
 
     # -- add new ---------------------------------------------------------------
 

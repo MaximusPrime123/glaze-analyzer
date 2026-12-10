@@ -1766,6 +1766,33 @@ searching the source text, so a pure helper may be imported and a docstring
 mentioning `core.models` cannot trip it. All 3210 automated checks pass across
 77 suites.
 
+### Suppliers and the buy list
+
+Reorder thresholds were already stored and editable; nothing answered "what
+should I order?". Schema 7 adds a `suppliers` table and an
+`inventory.supplier_id` link (`core/suppliers.py`, `core/reorder.py`).
+
+*Tools → Inventory…* gains a **Supplier** column: one combo per row, saved as
+soon as it changes. **Suppliers…** opens a small editor that adds, renames and
+deletes shops; deleting one never touches stock -- the row keeps its quantity
+and loses only the link (ON DELETE SET NULL). **Buy list…** lists every row at
+or below its reorder point with on hand, reorder point, the amount that brings
+it back to that point, and the supplier. Its line counts the rows that have no
+supplier set, so a gap is named rather than hidden.
+
+The shopping list now says who to order from: the printed page has a **From**
+column and the text export ends each line with ", from <supplier>". A row with
+no supplier prints a dash, not a blank.
+
+That work exposed a real bug: the shopping list read `short_g` while the panel
+passes `shortfall_g`, so every exported list said "buy amount unknown" and
+"0 g to buy" for real entries. `core/export.py` now reads either name, and the
+new suite checks the panel's own rows rather than hand-built stand-ins.
+
+Suppliers are local to this database, like buckets: the library archive does
+not carry them. New suite: `verify_suppliers` (48 checks).
+All 3258 automated checks pass across 78 suites.
+
 ## Not built yet / known limitations
 
 The web-search material-analysis prefill is the one stretch goal still
@@ -1794,5 +1821,6 @@ firing saved without a body cannot be checked against the pairing's history.
 The unified archive deliberately leaves out
 `inventory_movements` and `undo_journal` (both are local working history), the
 `buckets` table (a bucket is a local stock record, and its amounts change
-every session) and orphan photos. And the accessibility pass covered the previous pass's dialogs,
+every session), the `suppliers` table and its inventory link (a supplier list
+is local to one studio's buying habits) and orphan photos. And the accessibility pass covered the previous pass's dialogs,
 not Preferences or Stock history.

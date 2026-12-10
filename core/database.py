@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -163,6 +163,18 @@ CREATE TABLE IF NOT EXISTS firing_tests (
 CREATE INDEX IF NOT EXISTS idx_firing_tests_recipe ON firing_tests(recipe_id);
 
 -- ---------------------------------------------------------------------
+-- Suppliers: who the studio buys materials from. One preferred supplier
+-- per inventory row; deleting a supplier leaves the stock row in place.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS suppliers (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                TEXT NOT NULL UNIQUE,
+    notes               TEXT NOT NULL DEFAULT '',
+    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ---------------------------------------------------------------------
 -- Inventory: user's on-hand materials.
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS inventory (
@@ -170,6 +182,7 @@ CREATE TABLE IF NOT EXISTS inventory (
     material_id         INTEGER NOT NULL UNIQUE REFERENCES materials(id) ON DELETE CASCADE,
     quantity            REAL NOT NULL DEFAULT 0,
     unit                TEXT NOT NULL DEFAULT 'lb',
+    supplier_id         INTEGER REFERENCES suppliers(id) ON DELETE SET NULL,
     reorder_threshold   REAL,
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -416,6 +429,11 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "batch_weight": "batch_weight REAL NOT NULL DEFAULT 1000.0",
         "batch_weight_unit": "batch_weight_unit TEXT NOT NULL DEFAULT 'g'",
         "tags": "tags TEXT NOT NULL DEFAULT ''",
+    })
+    # Suppliers arrived after inventory did: the column is added in place and
+    # existing stock rows simply start without a supplier.
+    _add_missing_columns(conn, "inventory", {
+        "supplier_id": "supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",
     })
     _add_missing_columns(conn, "firing_tests", {
         "clay_body_id": "clay_body_id INTEGER REFERENCES clay_bodies(id) ON DELETE SET NULL",
