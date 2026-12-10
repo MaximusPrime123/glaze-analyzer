@@ -287,7 +287,7 @@ def run() -> bool:
     )
     check(
         "the bench sheet shows a tile photo when given",
-        "<img" in with_photo and "width='240'" in with_photo and "tile.png" in with_photo,
+        "<img" in with_photo and "width='200'" in with_photo and "tile.png" in with_photo,
     )
     check(
         "the tile photo has a caption row of its own",

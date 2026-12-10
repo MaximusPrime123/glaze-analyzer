@@ -218,7 +218,7 @@ def bench_sheet_html(
     )
     photo_block = (
         "<table class='photo'><tr><td>"
-        f"<img src='file:///{html.escape(photo_path)}' width='240'></td></tr>"
+        f"<img src='file:///{html.escape(photo_path)}' width='200'></td></tr>"
         "<tr><td class='photo-label'>Fired tile</td></tr></table>"
         if photo_path
         else ""
@@ -249,7 +249,7 @@ def bench_sheet_html(
   .photo {{ margin: 8pt 0 0; border-spacing: 0; }}
   .photo td {{ padding: 0; border: none; }}
   .photo-label {{ color: #555; font-size: 10pt; padding-top: 10pt; }}
-  .photo img {{ width: 240px; }}
+  .photo img {{ width: 200px; }}
   pre.notes {{ white-space: pre-wrap; font-family: inherit; margin: 0; }}
   /* Qt ignores @media print; these rules apply when a browser prints. */
   @media print {{ body {{ margin: 0; max-width: none; }} h2 {{ page-break-after: avoid; }} }}
