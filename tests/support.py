@@ -48,6 +48,37 @@ def pdf_page_size(pdf_bytes: bytes) -> tuple[float, float]:
     return (float(match.group(1)), float(match.group(2)))
 
 
+def pdf_outline_entries(pdf_bytes: bytes) -> list[tuple[str, int]]:
+    """The outline panel Qt reads back from a PDF: (title, 1-based page).
+
+    The bytes go through a QBuffer rather than a path, because QPdfDocument
+    keeps a file open on Windows and that blocks a temp folder's cleanup.
+    """
+    from PySide6.QtCore import QBuffer, QByteArray, QModelIndex
+    from PySide6.QtPdf import QPdfBookmarkModel, QPdfDocument
+
+    buffer = QBuffer()
+    buffer.setData(QByteArray(pdf_bytes))
+    buffer.open(QBuffer.OpenModeFlag.ReadOnly)
+    document = QPdfDocument()
+    document.load(buffer)
+    model = QPdfBookmarkModel()
+    model.setDocument(document)
+    root = QModelIndex()
+    entries: list[tuple[str, int]] = []
+    for row in range(model.rowCount(root)):
+        index = model.index(row, 0, root)
+        entries.append(
+            (
+                str(model.data(index, QPdfBookmarkModel.Role.Title)),
+                int(model.data(index, QPdfBookmarkModel.Role.Page)) + 1,
+            )
+        )
+    document.close()
+    buffer.close()
+    return entries
+
+
 def seeded_conn(prefix: str) -> sqlite3.Connection:
     """Open a temp database holding the seed materials, removed at exit.
 

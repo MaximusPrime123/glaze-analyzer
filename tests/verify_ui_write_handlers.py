@@ -1380,7 +1380,7 @@ def run() -> bool:
             one_path = tmpdir / f"book sheet {index}.pdf"
             write_single_pdf(sheet, one_path, footer="Recipe book")
             sheet_pages.append(pdf_page_count(one_path.read_bytes()))
-        contents = library_win._book_contents(book_recipes, sheets)
+        contents, _bookmarks = library_win._book_contents(book_recipes, sheets)
         contents_path = tmpdir / "book contents.pdf"
         write_single_pdf(contents, contents_path, footer="Recipe book")
         contents_pages = document_page_counts([contents], footers=["Recipe book"])[0]
@@ -1393,6 +1393,42 @@ def run() -> bool:
             "the contents gives each recipe the page it starts on",
             all(f">{start}</td>" in contents for start in starts),
             f"starts={starts}",
+        )
+
+        from support import pdf_outline_entries
+
+        marks = pdf_outline_entries(book_path.read_bytes())
+        check(
+            "each recipe is a bookmark on the page the contents gives it",
+            marks == [(recipe.name, page) for recipe, page in zip(book_recipes, starts)],
+            repr(marks),
+        )
+
+        import ui.pdf_export as pdf_export_module
+
+        original_outline = pdf_export_module.add_outline
+
+        def fail_outline(*_args, **_kwargs):
+            raise ValueError("outline not supported")
+
+        pdf_export_module.add_outline = fail_outline
+        try:
+            second_book = tmpdir / "book without bookmarks.pdf"
+            FakeExportDialog.chosen = str(second_book)
+            FakeExportDialog.selected = "PDF (*.pdf)"
+            library_win._on_export_recipe_book()
+        finally:
+            pdf_export_module.add_outline = original_outline
+        check(
+            "a book whose bookmarks fail is saved, and the status bar says so",
+            second_book.exists()
+            and pdf_page_count(second_book.read_bytes()) >= saved + 2
+            and "without bookmarks" in library_win.statusBar().currentMessage(),
+            library_win.statusBar().currentMessage(),
+        )
+        check(
+            "the warned book has no outline",
+            pdf_outline_entries(second_book.read_bytes()) == [],
         )
         check(
             "the contents page numbers assume the pages it really takes",

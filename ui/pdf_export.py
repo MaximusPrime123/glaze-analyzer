@@ -38,6 +38,8 @@ from PySide6.QtGui import (
 )
 from PySide6.QtPrintSupport import QPrinter
 
+from core.pdf_outline import add_outline
+
 # US Letter in millimetres: 8.5 x 11 in. Every page-sized PDF uses it.
 LETTER_MM = (215.9, 279.4)
 
@@ -100,6 +102,8 @@ def write_pdf_pages(
     landscape: bool = False,
     footers: list[str] | None = None,
     title: str = "",
+    bookmarks: list[tuple[str, int]] | None = None,
+    warnings: list[str] | None = None,
 ) -> Path:
     """One PDF from several HTML documents, each starting on a new page.
 
@@ -108,7 +112,10 @@ def write_pdf_pages(
     ("page 3 of 12"),
     which is why the page count is taken after every document is laid out.
     `footers` gives one footer per document; a blank entry leaves that
-    document's pages without one.
+    document's pages without one. `bookmarks` adds an outline entry per
+    (title, page) pair, for the viewer's outline panel; pages are 1-based.
+    A book with outline trouble still gets a usable file: the reason goes into
+    `warnings` (when the caller passes a list) and the pages are kept.
 
     Qt writes a temporary file in the destination folder, and that file
     replaces `path` only when it holds a finished PDF. If anything fails, the
@@ -146,6 +153,8 @@ def write_pdf_pages(
     if not scratch.exists() or scratch.stat().st_size == 0:
         scratch.unlink(missing_ok=True)
         raise RuntimeError("Qt reported no error but wrote an empty PDF.")
+    if bookmarks:
+        _add_bookmarks(scratch, bookmarks, warnings)
     try:
         os.replace(scratch, destination)
     except OSError as exc:
@@ -237,6 +246,27 @@ def _layout_documents(
     return laid_out
 
 
+def _add_bookmarks(
+    scratch: Path,
+    bookmarks: list[tuple[str, int]],
+    warnings: list[str] | None,
+) -> None:
+    """Write the outline into `scratch`, or leave the PDF as Qt wrote it.
+
+    A book without its outline is still a book: the pages, footers and
+    contents are all there. So a failure here is recorded for the caller to
+    warn about, not raised, and the file Qt wrote is put back.
+    """
+    original = scratch.read_bytes()
+    try:
+        patched = add_outline(original, bookmarks)
+        scratch.write_bytes(patched)
+    except (OSError, ValueError) as exc:
+        if warnings is not None:
+            warnings.append(str(exc) or type(exc).__name__)
+        scratch.write_bytes(original)
+
+
 def _scratch_path(destination: Path) -> Path:
     """An unused file name beside `destination`, on the same drive.
 
@@ -271,27 +301,31 @@ def _paint_documents(
     viewport = painter.viewport()
     page_w, page_h = _text_area(printer)
     content_h = page_h - (FOOTER_PX if any(footers) else 0.0)
-    laid_out = _layout_documents(documents, any(footers), page_w, page_h)
-    total = sum(count for _document, count in laid_out)
-    number = 0
-    for (document, count), footer in zip(laid_out, footers):
-        for index in range(count):
-            number += 1
-            if number > 1:
-                printer.newPage()
-            painter.save()
-            painter.scale(scale, scale)
-            # The step must equal the document's own page height, or every
-            # page drifts by the footer band and the slices overlap.
-            painter.translate(0, -index * content_h)
-            painter.setClipRect(QRectF(0, index * content_h, page_w, content_h))
-            document.drawContents(
-                painter, QRectF(0, index * content_h, page_w, content_h)
-            )
-            painter.restore()
-            if footer:
-                _draw_footer(painter, viewport, footer, number, total, scale)
-    painter.end()
+    try:
+        laid_out = _layout_documents(documents, any(footers), page_w, page_h)
+        total = sum(count for _document, count in laid_out)
+        number = 0
+        for (document, count), footer in zip(laid_out, footers):
+            for index in range(count):
+                number += 1
+                if number > 1:
+                    printer.newPage()
+                painter.save()
+                painter.scale(scale, scale)
+                # The step must equal the document's own page height, or every
+                # page drifts by the footer band and the slices overlap.
+                painter.translate(0, -index * content_h)
+                painter.setClipRect(QRectF(0, index * content_h, page_w, content_h))
+                document.drawContents(
+                    painter, QRectF(0, index * content_h, page_w, content_h)
+                )
+                painter.restore()
+                if footer:
+                    _draw_footer(painter, viewport, footer, number, total, scale)
+    finally:
+        # Ends the painter even when a document fails, so the output file is
+        # closed and the caller can delete it.
+        painter.end()
 
 
 def _repeat_table_headers(document: QTextDocument) -> None:

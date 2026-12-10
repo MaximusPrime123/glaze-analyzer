@@ -324,6 +324,29 @@ def run_pdf_checks() -> None:
                 check("a failed write raises RuntimeError", False, "no error raised")
         finally:
             pdf_export._paint_documents = original_paint
+        broken = Path(tmp) / "broken.pdf"
+        original_layout = pdf_export._layout_documents
+
+        def fail_layout(*_args, **_kwargs):
+            raise ValueError("layout failed")
+
+        pdf_export._layout_documents = fail_layout
+        try:
+            try:
+                write_pdf("<p>hello</p>", broken)
+            except RuntimeError:
+                raised = True
+            else:
+                raised = False
+        finally:
+            pdf_export._layout_documents = original_layout
+        check(
+            "a failure after the printer starts still cleans up its file",
+            raised
+            and not broken.exists()
+            and not [p for p in Path(tmp).rglob("*") if p.name.endswith(".part")],
+        )
+
         check("a failed write keeps the earlier PDF whole", keep.read_bytes() == before)
         check(
             "a failed write leaves no temporary file beside the old PDF",
@@ -347,6 +370,78 @@ def run_pdf_checks() -> None:
             "the counted pages match the pages the PDF really has",
             sum(counted) == painted,
             f"counted {sum(counted)}, painted {painted}",
+        )
+
+        print("== bookmarks ==")
+        from support import pdf_outline_entries
+
+        marked = Path(tmp) / "marked.pdf"
+        write_pdf_pages(
+            [short, short, short],
+            marked,
+            footers=["", "", ""],
+            bookmarks=[("First sheet", 1), ("Second \u2014 \"odd\" & \u00fc", 3)],
+        )
+        marked_bytes = marked.read_bytes()
+        check(
+            "bookmarks do not change the page count",
+            pdf_page_count(marked_bytes) == 3,
+            str(pdf_page_count(marked_bytes)),
+        )
+        entries = pdf_outline_entries(marked_bytes)
+        check(
+            "each bookmark is a named entry",
+            [title for title, _page in entries]
+            == ["First sheet", 'Second \u2014 "odd" & \u00fc'],
+            repr(entries),
+        )
+        check(
+            "a bookmark points at its page",
+            [page for _title, page in entries] == [1, 3],
+            repr(entries),
+        )
+        check(
+            "a PDF written without bookmarks has no outline",
+            pdf_outline_entries(counted_book.read_bytes()) == [],
+        )
+
+        refused = Path(tmp) / "refused.pdf"
+        bad_warnings: list[str] = []
+        write_pdf_pages([short], refused, bookmarks=[("Missing", 9)], warnings=bad_warnings)
+        check(
+            "a page the PDF lacks is a warning, not a failure",
+            len(bad_warnings) == 1 and "9" in bad_warnings[0],
+            repr(bad_warnings),
+        )
+        check(
+            "a bad bookmark still leaves a readable book",
+            pdf_page_count(refused.read_bytes()) == 1
+            and pdf_outline_entries(refused.read_bytes()) == [],
+        )
+        check(
+            "a bad bookmark leaves no temporary file",
+            not [p for p in Path(tmp).rglob("*") if p.name.endswith(".part")],
+        )
+
+        original_outline = pdf_export.add_outline
+
+        def fail_outline(*_args, **_kwargs):
+            raise ValueError("outline not supported")
+
+        pdf_export.add_outline = fail_outline
+        try:
+            warned = Path(tmp) / "warned.pdf"
+            notes: list[str] = []
+            write_pdf_pages(
+                [short, short], warned, bookmarks=[("A", 1)], warnings=notes
+            )
+        finally:
+            pdf_export.add_outline = original_outline
+        check(
+            "an outline that cannot be added keeps the book and warns",
+            pdf_page_count(warned.read_bytes()) == 2
+            and notes == ["outline not supported"],
+            f"pages={pdf_page_count(warned.read_bytes())} notes={notes}",
         )
 
 

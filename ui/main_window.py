@@ -1213,23 +1213,31 @@ class MainWindow(QMainWindow):
         try:
             cover = recipe_book_cover_html("Recipe book", len(recipes))
             pages = [self._bench_sheet_page(recipe) for recipe in recipes]
-            contents = self._book_contents(recipes, pages)
+            contents, bookmarks = self._book_contents(recipes, pages)
+            warnings: list[str] = []
             write_pdf_pages(
                 [cover, contents, *pages],
                 chosen,
                 footers=["", "Recipe book", *["Recipe book"] * len(pages)],
                 title="Recipe book",
+                bookmarks=bookmarks,
+                warnings=warnings,
             )
         except (OSError, RuntimeError) as exc:
             report_write_failure(self, "Couldn't write the recipe book", exc)
             return
         show_preview(self, chosen, "Recipe book preview")
-        self.statusBar().showMessage(
-            f"Exported a book of {len(pages)} recipes to {Path(chosen).name}", 6000
-        )
+        if warnings:
+            message = f"Saved {Path(chosen).name} without bookmarks: {warnings[0]}"
+        else:
+            message = f"Exported a book of {len(pages)} recipes to {Path(chosen).name}"
+        self.statusBar().showMessage(message, 6000)
 
-    def _book_contents(self, recipes, pages) -> str:
-        """The contents HTML, with the page each recipe starts on.
+    def _book_contents(self, recipes, pages) -> tuple[str, list[tuple[str, int]]]:
+        """The contents HTML, and the (name, page) pairs printed on it.
+
+        The same pairs become the book's bookmarks, so the outline panel and
+        the printed contents cannot disagree.
 
         The sheet pages are fixed, but the contents can itself run to more
         than one page, so build it, measure it, and build it again if the
@@ -1246,9 +1254,9 @@ class MainWindow(QMainWindow):
             contents = recipe_book_contents_html(entries)
             measured = document_page_counts([contents], footers=["Recipe book"])[0]
             if measured == contents_pages:
-                return contents
+                return contents, entries
             contents_pages = measured
-        return contents
+        return contents, entries
 
     def _on_open_recipe_history(self) -> None:
         """Show every saved version of the loaded recipe, with restore."""
