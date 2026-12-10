@@ -213,7 +213,11 @@ def glazy_text(recipe, rows) -> str:
     as a material, so anything else would be misread as one.
     """
     name = str(getattr(recipe, "name", "") or "Untitled recipe").strip()
-    cone = str(getattr(recipe, "target_cone", "") or "").strip()
+    # The cone is free text ("6", "cone 6", "Cone 6 reduction"), so drop any
+    # wording of its own before adding ours, or the line reads "Cone cone 6".
+    cone = re.sub(
+        r"^cone\s*", "", str(getattr(recipe, "target_cone", "") or ""), flags=re.IGNORECASE
+    ).strip()
     lines = [f"Recipe: {name}"]
     if cone:
         lines.append(f"Cone {cone}")

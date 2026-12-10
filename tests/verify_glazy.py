@@ -227,6 +227,14 @@ def main() -> int:
     grams = glazy_text(FakeRecipe(), [BenchSheetRow("Silica", 250, "grams", 250, False)])
     check("a grams recipe keeps its unit", grams.splitlines()[2] == "Silica 250 g", grams.splitlines()[2])
 
+    for stored, wanted in (("cone 6", "Cone 6"), ("Cone 6", "Cone 6"), ("6", "Cone 6")):
+        written = glazy_text(type("R", (), {"name": "X", "target_cone": stored})(), rows[:1])
+        check(
+            f"a cone stored as {stored!r} is written once",
+            written.splitlines()[1] == wanted,
+            written.splitlines()[1],
+        )
+
     no_cone = glazy_text(type("R", (), {"name": "Plain", "target_cone": ""})(), rows[:1])
     check(
         "a recipe with no cone writes no cone line",

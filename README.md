@@ -1823,8 +1823,8 @@ No batch line and no notes: Glazy reads every line as a material. The older
 A round trip is checked in the suite: exported text is parsed again and must
 give the same name, cone, amounts and additions.
 
-New suite: `verify_glazy` (57 checks).
-All 3315 automated checks pass across 79 suites.
+New suite: `verify_glazy` (60 checks).
+All 3318 automated checks pass across 79 suites.
 
 ## Not built yet / known limitations
 
