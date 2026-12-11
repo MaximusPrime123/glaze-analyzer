@@ -199,6 +199,12 @@ def restore_point(conn: sqlite3.Connection, point_id: int) -> str:
                         f"Could not restore {table}: {exc}"
                     ) from exc
         conn.execute("DELETE FROM undo_journal WHERE id >= ?", (point_id,))
+        # A phone import writes a history line for the work it did. The line is
+        # not part of the snapshot (this table is not journalled), so the undo
+        # has to mark it, or the history keeps claiming recipes that are gone.
+        from core.phone_import import mark_runs_undone  # local: no import cycle
+
+        mark_runs_undone(conn, point_id)
     return row["label"]
 
 

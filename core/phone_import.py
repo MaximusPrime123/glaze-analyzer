@@ -709,6 +709,31 @@ def record_import(
     )
 
 
+def link_run_to_point(conn: sqlite3.Connection, point_id: int) -> None:
+    """Stamp the newest history line with the undo point that covers it.
+
+    Called by the window once an import is in, so an undo can find the line
+    again. A file that wrote nothing gets no point, and its line is never
+    marked undone, because nothing was taken back.
+    """
+    conn.execute(
+        "UPDATE phone_import_runs SET undo_point = ? "
+        "WHERE id = (SELECT max(id) FROM phone_import_runs)",
+        (int(point_id),),
+    )
+    conn.commit()
+
+
+def mark_runs_undone(conn: sqlite3.Connection, point_id: int) -> int:
+    """Mark the history lines an undo has taken back. Returns how many changed."""
+    cursor = conn.execute(
+        "UPDATE phone_import_runs SET undone_at = datetime('now') "
+        "WHERE undo_point = ? AND undone_at = ''",
+        (int(point_id),),
+    )
+    return int(cursor.rowcount or 0)
+
+
 def history_entries(conn: sqlite3.Connection, limit: int = 5) -> list[dict]:
     """The last few imports, newest first, ready to show in the window."""
     entries: list[dict] = []
@@ -730,12 +755,21 @@ def history_entries(conn: sqlite3.Connection, limit: int = 5) -> list[dict]:
         )
         if unmatched:
             text += " \u2014 not in your library: " + ", ".join(str(n) for n in unmatched)
+        try:
+            undone = bool(str(row["undone_at"] or ""))
+        except (IndexError, KeyError, TypeError):
+            undone = False
+        if undone:
+            # The work is gone from the library; say so instead of leaving a
+            # line that claims recipes which are no longer there.
+            text += " \u2014 undone"
         entries.append(
             {
                 "file_name": str(row["file_name"] or "a file"),
                 "made": str(row["made"] or ""),
                 "imported_at": str(row["imported_at"] or ""),
                 "what_changed": text,
+                "undone": undone,
             }
         )
     return entries

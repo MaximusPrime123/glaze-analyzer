@@ -516,6 +516,22 @@ try:
     changed_column = newest.history.item(0, 2).text() if newest.history.item(0, 2) else ""
     check("the line says what changed", bool(changed_column), changed_column)
 
+    newest_run = conn.execute(
+        "SELECT max(id) AS id FROM phone_import_runs"
+    ).fetchone()["id"]
+    conn.execute(
+        "UPDATE phone_import_runs SET undone_at = datetime('now') WHERE id = ?",
+        (newest_run,),
+    )
+    conn.commit()
+    after_undo = PhoneImportDialog(conn)
+    undone_text = after_undo.history.item(0, 2).text()
+    check(
+        "an undone import says so in the window",
+        undone_text.endswith("\u2014 undone"),
+        undone_text,
+    )
+
     fresh = get_connection(folder / "fresh.db")
     try:
         seed_materials(fresh)

@@ -758,6 +758,61 @@ def run_prune_checks() -> None:
     no_db.close()
 
 
+def run_undo_checks() -> None:
+    print("== an undone import says so ==")
+    from core.undo_journal import list_undo_points, record_undo_point, restore_point
+
+    conn = seeded_conn("phone_undo")
+    folder = Path(tempfile.mkdtemp(prefix="phone_undo_"))
+    first_file = folder / "phone-recipes-2026-12-10.json"
+    first_file.write_text(text_of(PHONE_FILE), encoding="utf-8")
+    second_data = json.loads(text_of(PHONE_FILE))
+    second_data["recipes"][0]["id"] = "phone-second"
+    second_data["recipes"][0]["name"] = "Second Glaze"
+    second_file = folder / "phone-recipes-2026-12-11.json"
+    second_file.write_text(text_of(second_data), encoding="utf-8")
+
+    first_point = record_undo_point(conn, "Phone import")
+    summary = phone_import.apply_import(conn, phone_import.read_export(first_file))
+    phone_import.link_run_to_point(conn, first_point)
+    check("the import wrote a recipe", summary.added == 1, summary.message)
+    check(
+        "the line is not marked undone before an undo",
+        phone_import.history_entries(conn)[0]["undone"] is False,
+        str(phone_import.history_entries(conn)[0]),
+    )
+
+    second_point = record_undo_point(conn, "Phone import")
+    phone_import.apply_import(conn, phone_import.read_export(second_file))
+    phone_import.link_run_to_point(conn, second_point)
+    check("two imports are two lines", len(phone_import.history_entries(conn)) == 2)
+
+    check("the undo marks one line", phone_import.mark_runs_undone(conn, second_point) == 1)
+    conn.commit()
+    check("a second undo of the same point marks nothing", phone_import.mark_runs_undone(conn, second_point) == 0)
+
+    restore_point(conn, second_point)
+    names = sorted(r.name for r in models.list_recipes(conn))
+    check("the undone recipe is gone", names == ["Floating Blue"], str(names))
+    entries = phone_import.history_entries(conn)
+    check("the undone line says undone", entries[0]["undone"] is True, str(entries[0]))
+    check(
+        "in words, at the end of the line",
+        entries[0]["what_changed"].endswith("\u2014 undone"),
+        entries[0]["what_changed"],
+    )
+    check(
+        "the import that was not undone is untouched",
+        entries[1]["undone"] is False,
+        str(entries[1]),
+    )
+    check(
+        "the older undo point survives",
+        [point.id for point in list_undo_points(conn)] == [first_point],
+        str([point.id for point in list_undo_points(conn)]),
+    )
+
+
 def run_kept_reason_checks() -> None:
     print("== why a file is kept ==")
     export = phone_import.parse_export(text_of(PHONE_FILE))
@@ -898,6 +953,7 @@ def main() -> int:
     run_kept_reason_checks()
     run_copy_checks()
     run_prune_checks()
+    run_undo_checks()
     print()
     for failure in failures:
         print(f"[FAIL] {failure}")

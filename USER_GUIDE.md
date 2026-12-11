@@ -852,13 +852,15 @@ Things to know:
   the recipes you want the phone's rows for, then press **Bring these in**.
   The file is kept until no recipe in it is left in conflict.
 - If an import was wrong, open **Edit → Undo bulk change…** and choose
-  **Phone import**. It puts the library back in one step. An import that
-  wrote nothing does not appear in that list.
+  **Phone import**. It puts the library back in one step, and the history
+  line for that import then ends **undone**, so the list does not claim
+  recipes that are gone. An import that wrote nothing does not appear in
+  that list.
 - The window keeps a short list of the last five imports under the table:
   the file's name, the day the phone made it, and what it changed, such as
   "1 added" or "2 updated". A good import removes the file, but the copy
   in `data\phone_imports` stays, so that line and that copy are what is left
-  of it. Undo does not remove the line.
+  of it. Undo does not remove the line; it marks it **undone**.
 
 ## 32. Library archive
 

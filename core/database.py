@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -157,7 +157,12 @@ CREATE TABLE IF NOT EXISTS phone_import_runs (
     skipped             INTEGER NOT NULL DEFAULT 0,
     older               INTEGER NOT NULL DEFAULT 0,
     conflicts           INTEGER NOT NULL DEFAULT 0,
-    unmatched           TEXT NOT NULL DEFAULT '[]'  -- JSON list of names, for the line
+    unmatched           TEXT NOT NULL DEFAULT '[]', -- JSON list of names, for the line
+    -- Which undo point covers this import, and whether it was rolled back.
+    -- The journal does not snapshot this table, so the line would otherwise
+    -- keep claiming recipes an undo has taken away.
+    undo_point          INTEGER NOT NULL DEFAULT 0,
+    undone_at           TEXT NOT NULL DEFAULT ''
 );
 
 -- ---------------------------------------------------------------------
@@ -472,6 +477,12 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     _add_missing_columns(conn, "phone_imports", {
         "saved_at": "saved_at INTEGER NOT NULL DEFAULT 0",
         "desktop_signature": "desktop_signature TEXT NOT NULL DEFAULT ''",
+    })
+    # The history gained the undo link after it shipped: an older database has
+    # the table without these columns.
+    _add_missing_columns(conn, "phone_import_runs", {
+        "undo_point": "undo_point INTEGER NOT NULL DEFAULT 0",
+        "undone_at": "undone_at TEXT NOT NULL DEFAULT ''",
     })
     _add_missing_columns(conn, "inventory", {
         "supplier_id": "supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",

@@ -49,6 +49,7 @@ from core.chemistry.summary import summarize_chemistry, summary_line
 from core.database import DEFAULT_DB_PATH, get_connection
 from core.glazy import glazy_text
 from core.hazards import flag_materials
+from core import phone_import
 from core.layering import layered_details
 from core.export import (
     recipe_book_cover_html,
@@ -1596,6 +1597,8 @@ class MainWindow(QMainWindow):
         if not dialog.changed:
             discard_undo_point(self.conn, point_id)
             return
+        # Tie the history line to this point, so an undo can say it was undone.
+        phone_import.link_run_to_point(self.conn, point_id)
         # The import may have written the recipe the editor is holding.
         self._reload_open_recipe()
 
