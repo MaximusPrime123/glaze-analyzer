@@ -10,9 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -75,24 +74,22 @@ class PhoneImportDialog(QDialog):
         self.builtin_label.setVisible(False)
         layout.addWidget(self.builtin_label)
 
-        self.table = QTableWidget(0, 3, self)
-        self.table.setHorizontalHeaderLabels(["Recipe", "What will happen", "Not in your library"])
+        self.table = QTableWidget(0, 4, self)
+        self.table.setHorizontalHeaderLabels(
+            ["Recipe", "What will happen", "Not in your library", "Replace?"]
+        )
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.setColumnWidth(0, 220)
-        self.table.setColumnWidth(1, 400)
+        self.table.setColumnWidth(0, 200)
+        self.table.setColumnWidth(1, 360)
+        self.table.setColumnWidth(2, 160)
+        self.table.setColumnWidth(3, 72)
+        # True while the table is being filled: setting an item's tick would
+        # otherwise be read as the user ticking it.
+        self._filling = False
+        self.table.itemChanged.connect(self._on_item_changed)
         layout.addWidget(self.table, 1)
-
-        # Shown only when a phone recipe would overwrite a recipe that was
-        # edited here after the last import. Off by default: the safe answer is
-        # to keep the work done in this program.
-        self.conflict_box = QCheckBox(
-            "Replace your copy with the phone's rows", self
-        )
-        self.conflict_box.setVisible(False)
-        self.conflict_box.toggled.connect(self._on_conflict_toggled)
-        layout.addWidget(self.conflict_box)
 
         self.summary_label = QLabel("", self)
         self.summary_label.setWordWrap(True)
@@ -196,30 +193,47 @@ class PhoneImportDialog(QDialog):
         )
 
     def _fill(self, rows: list[phone_import.PlannedRow]) -> None:
-        self.table.setRowCount(len(rows))
-        for index, row in enumerate(rows):
-            cells = [
-                row.recipe.name,
-                row.action_text,
-                ", ".join(sorted(set(row.unmatched))),
-            ]
-            for column, text in enumerate(cells):
-                self.table.setItem(index, column, QTableWidgetItem(text))
-
-        conflicts = sum(1 for row in rows if row.action == phone_import.CONFLICT)
-        self.conflict_box.setText(f"Replace your copy with the phone's rows ({conflicts})")
-        self.conflict_box.setChecked(False)
-        self.conflict_box.setVisible(conflicts > 0)
+        self._filling = True
+        try:
+            self.table.setRowCount(len(rows))
+            for index, row in enumerate(rows):
+                cells = [
+                    row.recipe.name,
+                    row.action_text,
+                    ", ".join(sorted(set(row.unmatched))),
+                ]
+                for column, text in enumerate(cells):
+                    self.table.setItem(index, column, QTableWidgetItem(text))
+                # A recipe that would overwrite work done here gets its own
+                # tick, unticked. The safe answer is to keep this program's
+                # copy, and one tick must never answer for another recipe.
+                if row.action == phone_import.CONFLICT:
+                    row.replace = False
+                    tick = QTableWidgetItem("")
+                    tick.setFlags(
+                        Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled
+                    )
+                    tick.setCheckState(Qt.CheckState.Unchecked)
+                    tick.setToolTip("Replace your copy with this recipe's rows")
+                    self.table.setItem(index, 3, tick)
+                else:
+                    self.table.setItem(index, 3, QTableWidgetItem(""))
+        finally:
+            self._filling = False
         self._refresh()
 
-    def _on_conflict_toggled(self, checked: bool) -> None:
-        """Carry the tick's answer into the plan, then re-read the table."""
-        for row in self._rows:
-            if row.action == phone_import.CONFLICT:
-                row.replace = checked
-        for index, row in enumerate(self._rows):
-            if row.action == phone_import.CONFLICT:
-                self.table.item(index, 1).setText(row.action_text)
+    def _on_item_changed(self, item: QTableWidgetItem) -> None:
+        """Carry one row's tick into the plan, then re-read the table."""
+        if self._filling or item.column() != 3:
+            return
+        index = item.row()
+        if index < 0 or index >= len(self._rows):
+            return
+        row = self._rows[index]
+        if row.action != phone_import.CONFLICT:
+            return
+        row.replace = item.checkState() == Qt.CheckState.Checked
+        self.table.item(index, 1).setText(row.action_text)
         self._refresh()
 
     def _refresh(self) -> None:
@@ -250,9 +264,9 @@ class PhoneImportDialog(QDialog):
             )
         elif conflicts:
             self.summary_label.setText(
-                f"{len(rows)} recipe(s) in the file. Nothing will be written: your "
-                "copy changed here since the last import. Tick the box to replace "
-                "it with the phone's rows."
+                f"{len(rows)} recipe(s) in the file. Nothing will be written for "
+                f"{conflicts} of them: your copy changed here since the last "
+                "import. Tick the recipes to replace with the phone's rows."
             )
         else:
             self.summary_label.setText(

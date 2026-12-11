@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from core import models
@@ -99,6 +100,12 @@ def cell(dialog: PhoneImportDialog, row: int, column: int) -> str:
     return item.text() if item is not None else ""
 
 
+def tick_row(dialog: PhoneImportDialog, row: int, checked: bool = True) -> None:
+    """Tick one recipe's replace box, as a person would."""
+    item = dialog.table.item(row, 3)
+    item.setCheckState(Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked)
+
+
 folder = Path(tempfile.mkdtemp(prefix="phone_dialog_"))
 app = QApplication.instance() or QApplication([])
 conn = get_connection(folder / "test.db")
@@ -129,6 +136,10 @@ try:
         cell(dialog, 0, 1),
     )
     check("no material is missing", cell(dialog, 0, 2) == "", cell(dialog, 0, 2))
+    check(
+        "a recipe with nothing to replace gets no tick",
+        dialog.table.item(0, 3).data(Qt.ItemDataRole.CheckStateRole) is None,
+    )
     check(
         "the summary offers the press",
         dialog.summary_label.text()
@@ -210,10 +221,20 @@ try:
         == "Your copy changed here since the last import — kept as it is",
         cell(dialog3b, 0, 1),
     )
+    tick = dialog3b.table.item(0, 3)
     check(
-        "the replace box is shown, unticked",
-        not dialog3b.conflict_box.isHidden() and not dialog3b.conflict_box.isChecked(),
+        "the recipe gets its own tick, unticked",
+        tick is not None
+        and tick.data(Qt.ItemDataRole.CheckStateRole) is not None
+        and tick.checkState() == Qt.CheckState.Unchecked,
+        str(tick.checkState()) if tick is not None else "no item",
     )
+    check(
+        "the column says what the tick does",
+        dialog3b.table.horizontalHeaderItem(3).text() == "Replace?",
+        dialog3b.table.horizontalHeaderItem(3).text(),
+    )
+
     check("the button is off until the user answers",
           not dialog3b.import_button.isEnabled())
     check("the summary says nothing will be written",
@@ -221,7 +242,7 @@ try:
           dialog3b.summary_label.text())
     check("the file is kept", clash.exists())
 
-    dialog3b.conflict_box.setChecked(True)
+    tick_row(dialog3b, 0)
     check(
         "a tick makes it an update",
         cell(dialog3b, 0, 1) == "Update the recipe this phone recipe came in as before",
@@ -234,6 +255,113 @@ try:
     check("the phone's rows replaced the edit",
           models.get_recipe(conn, recipe_id).items[0].amount == 50.0,
           str(models.get_recipe(conn, recipe_id).items[0].amount))
+
+    print("== two changed recipes, one tick ==")
+
+    def write_pair(blue: float, second: float, saved: int) -> Path:
+        pair = folder / "phone-recipes-pair.json"
+        pair.write_text(
+            json.dumps(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-14",
+                    "materials": "database",
+                    "recipes": [
+                        {
+                            "id": "phone-a",
+                            "name": "Floating Blue",
+                            "cone": "cone 6",
+                            "savedAt": saved,
+                            "items": [
+                                {"name": "Silica", "amount": blue},
+                                {"name": "Cobalt Oxide", "amount": 1, "isAddition": True},
+                            ],
+                        },
+                        {
+                            "id": "phone-second",
+                            "name": "Second Glaze",
+                            "cone": "cone 6",
+                            "savedAt": saved,
+                            "items": [
+                                {"name": "Silica", "amount": second},
+                                {"name": "Cobalt Oxide", "amount": 1, "isAddition": True},
+                            ],
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return pair
+
+    second_id = models.save_recipe(
+        conn,
+        Recipe(id=None, name="Second Glaze", target_cone="cone 6"),
+        [(silica.id, 40.0, "percent", False), (cobalt.id, 1.0, "percent", True)],
+    )
+    both = PhoneImportDialog(conn)
+    check("the pair file is read", both.load_file(write_pair(60.0, 40.0, 1765700000000)) is True)
+    check("the file holds two recipes", both.table.rowCount() == 2, str(both.table.rowCount()))
+    both.do_import()
+    check("both are written the first time", "1 updated" in messages.shown[-1], messages.shown[-1])
+
+    models.save_recipe(
+        conn,
+        Recipe(id=recipe_id, name="Floating Blue", target_cone="cone 6"),
+        [(silica.id, 45.0, "percent", False), (cobalt.id, 1.0, "percent", True)],
+    )
+    models.save_recipe(
+        conn,
+        Recipe(id=second_id, name="Second Glaze", target_cone="cone 6"),
+        [(silica.id, 55.0, "percent", False), (cobalt.id, 1.0, "percent", True)],
+    )
+
+    clash2 = PhoneImportDialog(conn)
+    check("the newer pair file is read", clash2.load_file(write_pair(80.0, 65.0, 1765800000000)) is True)
+    check(
+        "both changed recipes clash",
+        cell(clash2, 0, 1).startswith("Your copy changed here")
+        and cell(clash2, 1, 1).startswith("Your copy changed here"),
+        cell(clash2, 0, 1) + " / " + cell(clash2, 1, 1),
+    )
+    check(
+        "both have their own tick, unticked",
+        all(
+            clash2.table.item(row, 3).checkState() == Qt.CheckState.Unchecked
+            for row in (0, 1)
+        ),
+    )
+    check("nothing is enabled with no tick", not clash2.import_button.isEnabled())
+
+    tick_row(clash2, 0)
+    check(
+        "the ticked row becomes an update",
+        cell(clash2, 0, 1) == "Update the recipe this phone recipe came in as before",
+        cell(clash2, 0, 1),
+    )
+    check(
+        "the other row is left as it was",
+        cell(clash2, 1, 1).startswith("Your copy changed here"),
+        cell(clash2, 1, 1),
+    )
+    check("the button is on for the one ticked", clash2.import_button.isEnabled())
+
+    clash2.do_import()
+    check(
+        "the ticked recipe takes the phone's rows",
+        models.get_recipe(conn, recipe_id).items[0].amount == 80.0,
+        str(models.get_recipe(conn, recipe_id).items[0].amount),
+    )
+    check(
+        "the other keeps the copy done here",
+        models.get_recipe(conn, second_id).items[0].amount == 55.0,
+        str(models.get_recipe(conn, second_id).items[0].amount),
+    )
+    check(
+        "the file is kept while one recipe is still in conflict",
+        (folder / "phone-recipes-pair.json").exists(),
+    )
 
     print("== the newest file in Downloads is loaded by itself ==")
     downloads = folder / "Downloads"
@@ -348,7 +476,7 @@ try:
     check("it still warns that the list is unknown", not clean.builtin_label.isHidden())
 
     print("== the earlier imports ==")
-    check("the window lists the imports already made", dialog4.history.rowCount() == 4,
+    check("the window lists the imports already made", dialog4.history.rowCount() >= 4,
           str(dialog4.history.rowCount()))
     from_db.unlink()
     newest = PhoneImportDialog(conn)
@@ -359,7 +487,7 @@ try:
         for row in range(newest.history.rowCount())
     ]
     check("one line names a file that came in",
-          any("phone-recipes-2026-12-10.json" == name for name in files), str(files))
+          any(name.startswith("phone-recipes-") for name in files), str(files))
     changed_column = newest.history.item(0, 2).text() if newest.history.item(0, 2) else ""
     check("the line says what changed", bool(changed_column), changed_column)
 

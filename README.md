@@ -1890,8 +1890,11 @@ The phone's save time cannot know about an edit made in this program after the
 last import, so each import also records what the desktop copy looked like
 (`phone_imports.desktop_signature`). A newer phone file whose recipe differs
 from that record is shown as "Your copy changed here since the last import —
-kept as it is", and nothing is written: the file is kept and a replace box,
-off by default, lets you choose the phone's rows instead.
+kept as it is", and nothing is written: the file is kept, and that recipe gets
+its own tick in the **Replace?** column, unticked. Tick only the recipes whose
+phone rows you want; every other row keeps the copy made here, so one tick
+never answers for another recipe. The file stays until no recipe in it is left
+in conflict.
 
 An update writes the recipe's name, cone and rows only. Notes, tags, the batch
 weight and its unit are carried over from the copy in the library, so a phone
@@ -1929,8 +1932,8 @@ only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (130 checks) and
-`verify_phone_import_dialog` (67 checks).
-All 3552 automated checks pass across 83 suites.
+`verify_phone_import_dialog` (82 checks).
+All 3567 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 
