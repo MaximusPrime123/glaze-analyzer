@@ -1,0 +1,224 @@
+"""
+The import window: the table, the button, and what a press does.
+
+Why this suite exists: the window is the only way a phone recipe comes back,
+and its button decides whether the file can be removed and its phone ids
+recorded. The core plan is covered by verify_phone_import.py; this suite
+checks the words the user reads and the press itself, with the message box
+replaced by a recorder.
+
+Run: python tests/verify_phone_import_dialog.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
+
+from PySide6.QtWidgets import QApplication
+
+from core import models
+from core.database import get_connection
+from core.models import Recipe
+from core.seed import seed_materials
+import ui.phone_import_dialog as dialog_module
+from ui.phone_import_dialog import PhoneImportDialog
+
+failures: list[str] = []
+passed: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = "") -> bool:
+    if condition:
+        passed.append(name)
+        print(f"[PASS] {name}")
+        return True
+    failures.append(name)
+    print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
+    return False
+
+
+class Messages:
+    """Stands in for QMessageBox: records the boxes instead of showing them."""
+
+    def __init__(self) -> None:
+        self.shown: list[str] = []
+
+    def information(self, _parent, _title: str, text: str) -> None:
+        self.shown.append(text)
+
+    def warning(self, _parent, _title: str, text: str) -> None:
+        self.shown.append("WARNING: " + text)
+
+
+def phone_file(
+    folder: Path,
+    name: str,
+    amount: float,
+    saved_at: int | None = None,
+    material: str = "Silica",
+    phone_id: str = "phone-a",
+    with_cobalt: bool = True,
+) -> Path:
+    items = [{"name": material, "amount": amount}]
+    if with_cobalt:
+        items.append({"name": "Cobalt Oxide", "amount": 1, "isAddition": True})
+    recipe = {
+        "id": phone_id,
+        "name": "Floating Blue",
+        "cone": "cone 6",
+        "items": items,
+    }
+    if saved_at is not None:
+        recipe["savedAt"] = saved_at
+    path = folder / name
+    path.write_text(
+        json.dumps(
+            {
+                "format": "glaze-phone-recipes",
+                "version": 1,
+                "made": "2026-12-10",
+                "materials": "builtin",
+                "recipes": [recipe],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def cell(dialog: PhoneImportDialog, row: int, column: int) -> str:
+    item = dialog.table.item(row, column)
+    return item.text() if item is not None else ""
+
+
+folder = Path(tempfile.mkdtemp(prefix="phone_dialog_"))
+app = QApplication.instance() or QApplication([])
+conn = get_connection(folder / "test.db")
+seed_materials(conn)
+silica = models.get_material_by_name(conn, "Silica")
+cobalt = models.get_material_by_name(conn, "Cobalt Oxide")
+recipe_id = models.save_recipe(
+    conn,
+    Recipe(id=None, name="Floating Blue", target_cone="cone 6"),
+    [(silica.id, 25.0, "percent", False), (cobalt.id, 1.0, "percent", True)],
+)
+
+messages = Messages()
+dialog_module.QMessageBox = messages
+
+try:
+    print("== a file whose recipe is already here ==")
+    first = phone_file(folder, "phone-recipes-2026-12-10.json", 25.0)
+    dialog = PhoneImportDialog(conn)
+    check("the file is read", dialog.load_file(first) is True)
+    check("the file name and day show", "made 2026-12-10" in dialog.path_label.text(),
+          dialog.path_label.text())
+    check("one row is shown", dialog.table.rowCount() == 1, str(dialog.table.rowCount()))
+    check("the recipe is named", cell(dialog, 0, 0) == "Floating Blue", cell(dialog, 0, 0))
+    check(
+        "the row says nothing is to be done",
+        cell(dialog, 0, 1) == "Already in your library, the same rows — nothing to do",
+        cell(dialog, 0, 1),
+    )
+    check("no material is missing", cell(dialog, 0, 2) == "", cell(dialog, 0, 2))
+    check(
+        "the summary offers the press",
+        dialog.summary_label.text()
+        == "1 recipe(s) in the file. Nothing to change. Press Bring these in to "
+        "record this file and remove it.",
+        dialog.summary_label.text(),
+    )
+    check("Bring these in is enabled", dialog.import_button.isEnabled())
+
+    print("== pressing it ==")
+    dialog.do_import()
+    check("a message is shown", len(messages.shown) == 1, str(messages.shown))
+    text = messages.shown[-1] if messages.shown else ""
+    check("the message says the file was removed",
+          f"The file {first.name} was removed" in text, text)
+    check(
+        "the message says the recipe is already here, not skipped",
+        "1 already in your library" in text and "skipped" not in text,
+        text,
+    )
+    check("the file is gone", not first.exists())
+    stored = conn.execute(
+        "SELECT recipe_id, saved_at FROM phone_imports WHERE phone_id = 'phone-a'"
+    ).fetchone()
+    check("the phone id is recorded", stored is not None and stored["recipe_id"] == recipe_id,
+          str(dict(stored) if stored is not None else None))
+
+    print("== the same recipe, changed on the phone ==")
+    edited = phone_file(folder, "phone-recipes-2026-12-11.json", 30.0, saved_at=1765500000000)
+    dialog2 = PhoneImportDialog(conn)
+    check("the changed file is read", dialog2.load_file(edited) is True)
+    check(
+        "the changed rows update the recipe that came in before",
+        cell(dialog2, 0, 1) == "Update the recipe this phone recipe came in as before",
+        cell(dialog2, 0, 1),
+    )
+    check("Bring these in is enabled for the change", dialog2.import_button.isEnabled())
+    dialog2.do_import()
+    check("the message says it updated", "1 updated." in messages.shown[-1], messages.shown[-1])
+    check("the file is gone", not edited.exists())
+    names = [r.name for r in models.list_recipes(conn)]
+    check("no copy was added", names == ["Floating Blue"], str(names))
+    changed = models.get_recipe(conn, recipe_id)
+    check("the new amount is written", changed.items[0].amount == 30.0, str(changed.items[0].amount))
+    check("one history entry records the change",
+          len(models.list_recipe_revisions(conn, recipe_id)) == 2,
+          str(len(models.list_recipe_revisions(conn, recipe_id))))
+
+    print("== an older copy of the same recipe ==")
+    older = phone_file(folder, "phone-recipes-2026-12-09.json", 12.0, saved_at=1000)
+    dialog3 = PhoneImportDialog(conn)
+    check("the older file is read", dialog3.load_file(older) is True)
+    check(
+        "the row says it is older",
+        cell(dialog3, 0, 1) == "Older than the copy in your library — kept as it is",
+        cell(dialog3, 0, 1),
+    )
+    check("the button can still record and remove the file", dialog3.import_button.isEnabled())
+    dialog3.do_import()
+    check("the message says the older copy was kept",
+          "1 older copy kept as it is" in messages.shown[-1], messages.shown[-1])
+    check("the file is gone", not older.exists())
+    check("the rows did not change", models.get_recipe(conn, recipe_id).items[0].amount == 30.0)
+
+    print("== a material the library does not have ==")
+    unknown = phone_file(
+        folder,
+        "phone-recipes-unknown.json",
+        5.0,
+        material="Unobtainium",
+        phone_id="phone-unknown",
+        with_cobalt=False,
+    )
+    dialog4 = PhoneImportDialog(conn)
+    check("the file is read", dialog4.load_file(unknown) is True)
+    check(
+        "the row says it is skipped",
+        cell(dialog4, 0, 1) == "Skip — no row matched a material in your library",
+        cell(dialog4, 0, 1),
+    )
+    check("the missing material is named", cell(dialog4, 0, 2) == "Unobtainium", cell(dialog4, 0, 2))
+    check("the button is off, so the file stays for another try",
+          not dialog4.import_button.isEnabled())
+    check("the file is still there", unknown.exists())
+finally:
+    conn.close()
+    shutil.rmtree(folder, ignore_errors=True)
+
+print()
+print(f"{len(passed)} passed, {len(failures)} failed")
+sys.exit(1 if failures else 0)

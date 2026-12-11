@@ -123,12 +123,24 @@ class PhoneImportDialog(QDialog):
         ready = sum(
             1 for row in rows if row.action in (phone_import.ADD, phone_import.COPY, phone_import.UPDATE)
         )
-        self.import_button.setEnabled(bool(ready))
+        # Nothing to write is still worth pressing: the press records the phone
+        # ids and removes the file, so a later changed export updates the
+        # recipe instead of adding a copy. A file with a recipe that matched
+        # nothing keeps its button off -- it is kept for another try.
+        settled = bool(rows) and all(
+            row.action in (phone_import.SAME, phone_import.OLD) for row in rows
+        )
+        self.import_button.setEnabled(bool(ready) or settled)
         if not rows:
             self.summary_label.setText("This file holds no recipes.")
-        else:
+        elif ready:
             self.summary_label.setText(
                 f"{len(rows)} recipe(s) in the file. {ready} will be brought in."
+            )
+        else:
+            self.summary_label.setText(
+                f"{len(rows)} recipe(s) in the file. Nothing to change. Press "
+                "Bring these in to record this file and remove it."
             )
 
     # -- writing ------------------------------------------------------

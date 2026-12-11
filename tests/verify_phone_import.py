@@ -166,7 +166,7 @@ def run_plan_checks() -> None:
     again = phone_import.apply_import(conn, export)
     check(
         "the second import writes nothing, because the rows are the same",
-        not again.changed and again.added == 0 and again.skipped == 1,
+        not again.changed and again.added == 0 and again.same == 1,
         again.message,
     )
     check(
@@ -198,11 +198,17 @@ def run_plan_checks() -> None:
     check("the plan points at the recipe that is here", same_rows.recipe_id == existing_id)
     before = len(models.list_recipes(conn2))
     summary = phone_import.apply_import(conn2, export)
-    check("a recipe that is here is skipped", summary.skipped == 1 and summary.message.startswith("Phone recipes: 1 skipped"), summary.message)
+    check(
+        "a recipe that is here is named, not called skipped",
+        summary.same == 1
+        and summary.skipped == 0
+        and summary.message.startswith("Phone recipes: 1 already in your library"),
+        summary.message,
+    )
     check("nothing new is written", len(models.list_recipes(conn2)) == before)
     check(
         "the phone id is remembered, so the next import is skipped as the same",
-        phone_import.apply_import(conn2, export).skipped == 1,
+        phone_import.apply_import(conn2, export).same == 1,
     )
 
     print("== the same name, different rows ==")
@@ -280,7 +286,7 @@ def run_plan_checks() -> None:
           same_row.action == phone_import.SAME, same_row.action)
     same_result = phone_import.apply_import(conn6, renamed)
     check("nothing is written for the same rows",
-          not same_result.changed and same_result.skipped == 1, same_result.message)
+          not same_result.changed and same_result.same == 1, same_result.message)
     kept_plain = models.get_recipe(conn6, plain_id)
     check("the desktop name is kept", kept_plain.name == "Plain", kept_plain.name)
     check("the desktop cone is kept", not kept_plain.target_cone, str(kept_plain.target_cone))

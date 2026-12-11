@@ -105,6 +105,7 @@ class ImportSummary:
     added: int = 0
     copied: int = 0
     updated: int = 0
+    same: int = 0
     skipped: int = 0
     older: int = 0
     unmatched: list[str] = field(default_factory=list)
@@ -118,6 +119,8 @@ class ImportSummary:
             parts.append(f"{self.copied} added as copies")
         if self.updated:
             parts.append(f"{self.updated} updated")
+        if self.same:
+            parts.append(f"{self.same} already in your library")
         if self.skipped:
             parts.append(f"{self.skipped} skipped")
         if self.older:
@@ -379,6 +382,8 @@ def apply_import(
                 _remember(conn, row.recipe.phone_id, row.recipe_id, row.recipe.saved_at)
             if row.action == OLD:
                 summary.older += 1
+            elif row.action == SAME:
+                summary.same += 1
             else:
                 summary.skipped += 1
             continue

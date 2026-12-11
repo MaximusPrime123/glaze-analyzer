@@ -67,6 +67,7 @@ glaze_analyzer/
     verify_phase4_logic.py   # validation suite for unit_conversion.py + inventory_logic.py
     verify_phase5_logic.py    # validation suite for recipe_log_logic.py
     verify_phone_import.py    # the phone app's recipe file: read, plan, import
+    verify_phone_import_dialog.py  # the import window: table, button, press
   main.py              # Phase 3 desktop app entry point: `python main.py`
   init_db.py           # CLI: creates + seeds data/glaze_analyzer.db
   requirements.txt
@@ -1869,12 +1870,18 @@ before is skipped as the same, even when its name or cone changed on the phone,
 so an unchanged recipe never adds a history entry. A changed row still updates
 the recipe and records one entry.
 
+A file whose recipes are all here still has its button: pressing it writes
+nothing, records each phone id and removes the file, so a later changed export
+updates that recipe instead of adding "Name (phone)". Only a file with a
+recipe that matched nothing keeps its button off, so it can be tried again.
+
 A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suite: `verify_phone_import` (64 checks).
-All 3413 automated checks pass across 82 suites.
+New suites: `verify_phone_import` (64 checks) and
+`verify_phone_import_dialog` (32 checks).
+All 3445 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 
