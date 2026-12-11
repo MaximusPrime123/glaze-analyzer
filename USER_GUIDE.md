@@ -832,6 +832,10 @@ Things to know:
 - The file names each recipe's unit, **grams** or **percent**, so a fixed-gram
   recipe comes back a gram recipe. An older file that does not say keeps the
   unit your copy already has.
+- The file also carries each recipe's **Notes**, **Tags** and **Batch weight**,
+  which you type on the phone in the card at the top. An older file that does
+  not carry them keeps the note, tags and batch your copy already has, and an
+  empty one clears them here.
 - The file is removed after a good import, so it cannot come in twice. First a
   copy goes into `data\phone_imports` beside the database, so you can press
   **Choose the phone file…** and bring it in again if the import was wrong. If

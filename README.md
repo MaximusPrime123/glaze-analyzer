@@ -1871,6 +1871,15 @@ says nothing; then the copy here keeps the unit it already has, and a new
 recipe is a percent recipe. A file that names a different unit from the copy
 is an update, not "the same", even when the numbers match.
 
+A recipe also carries its **notes**, **tags** and **batch weight** (with its
+unit), so a note or a tag list typed on the phone is written here instead of
+coming back blank. The phone's top card edits all three and the export sends
+them. A key the file does not have means "an older phone app wrote this", so
+the copy here keeps its own note, tags and batch; an empty value means the
+phone cleared it; a batch weight that is not a number, or a unit this program
+does not offer (`g`, `kg`, `lb`, `oz`), is ignored and the copy here keeps its
+own.
+
 Before a good import removes the file, a copy is written into
 `data/phone_imports` next to the database (a name that is taken gets a `(2)`
 suffix), and the message after the import names it. **Choose the phone file…**
@@ -1960,9 +1969,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (190 checks) and
+New suites: `verify_phone_import` (207 checks) and
 `verify_phone_import_dialog` (123 checks).
-All 3682 automated checks pass across 83 suites.
+All 3699 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

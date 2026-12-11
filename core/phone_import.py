@@ -7,7 +7,8 @@ The phone app writes one small JSON file (see the phone app's core/export.js):
     {"format": "glaze-phone-recipes", "version": 1, "made": "2026-12-10",
      "materials": "database",
      "recipes": [{"id": "...", "name": "Floating Blue", "cone": "cone 6",
-                  "unit": "percent",
+                  "unit": "percent", "notes": "Fired well", "tags": "blue",
+                  "batchWeight": 2000, "batchWeightUnit": "g",
                   "items": [{"name": "Silica", "amount": 25,
                              "isAddition": false}]}]}
 
@@ -50,6 +51,10 @@ from core import models
 FORMAT = "glaze-phone-recipes"
 VERSION = 1
 
+# The batch units the desktop offers. A phone file that says anything else
+# leaves the copy here at its own unit rather than guessing.
+BATCH_UNITS = ("g", "kg", "lb", "oz")
+
 # A recipe the phone copied out of this library keeps this program's id in its
 # own id: the phone names it "desktop-<id>" when it reads the database, and
 # saving it prefixes that again ("desktop-desktop-<id>"). One or more prefixes,
@@ -88,6 +93,13 @@ class PhoneRecipe:
     unit: Optional[str] = None
     items: list[dict] = field(default_factory=list)  # name, amount, is_addition
     saved_at: int = 0  # when the phone last saved it, in ms; 0 = not in the file
+    # A note, tag or batch size changed on the phone. None means the file does
+    # not say (an older app), so the copy here keeps its own; "" means the
+    # phone cleared it.
+    notes: Optional[str] = None
+    tags: Optional[str] = None
+    batch_weight: Optional[float] = None
+    batch_weight_unit: Optional[str] = None
 
 
 @dataclass
@@ -208,6 +220,34 @@ def _unit(value: object) -> Optional[str]:
     return text if text in ("grams", "percent") else None
 
 
+def _text_field(entry: dict, key: str) -> Optional[str]:
+    """A text field that may be absent. Absent is None, not an empty string.
+
+    The difference matters: a missing key is an older phone app, so the copy
+    here keeps its note; an empty value is the phone saying it cleared it.
+    """
+    if key not in entry:
+        return None
+    return str(entry.get(key) or "").strip()
+
+
+def _weight(value: object) -> Optional[float]:
+    """The batch weight. None when it is absent, not a number, or not above zero."""
+    if value is None or value == "":
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number > 0 else None
+
+
+def _batch_unit(value: object) -> Optional[str]:
+    """The batch unit, when it is one this program offers."""
+    text = str(value or "").strip().lower()
+    return text if text in BATCH_UNITS else None
+
+
 def parse_export(text: str, path: Optional[Path] = None) -> PhoneExport:
     """Read the file's text. Raises ValueError with a sentence the user can act on."""
     try:
@@ -245,6 +285,10 @@ def parse_export(text: str, path: Optional[Path] = None) -> PhoneExport:
                 unit=_unit(entry.get("unit")),
                 items=items,
                 saved_at=_saved_at(entry.get("savedAt")),
+                notes=_text_field(entry, "notes"),
+                tags=_text_field(entry, "tags"),
+                batch_weight=_weight(entry.get("batchWeight")),
+                batch_weight_unit=_batch_unit(entry.get("batchWeightUnit")),
             )
         )
     return PhoneExport(
@@ -607,9 +651,9 @@ def apply_import(
                 summary.skipped += 1
             continue
 
-        # The phone file holds names, cone, unit and amounts only. An update
-        # must not clear the recipe's other fields -- notes, tags, the batch it
-        # is mixed at -- so they are carried over from the copy being updated.
+        # The phone now carries notes, tags and the batch size too, but an
+        # older file does not: a field the file lacks keeps the copy's own, so
+        # an update never clears something the phone had no way to send.
         here = models.get_recipe(conn, row.recipe_id) if action == UPDATE else None
 
         # A file that does not say keeps the copy's unit (an older file cannot
@@ -632,10 +676,16 @@ def apply_import(
             name=row.new_name or row.recipe.name,
             target_cone=row.recipe.cone or None,
             amount_unit=unit,
-            notes=here.notes if here is not None else "",
-            tags=here.tags if here is not None else "",
-            batch_weight=here.batch_weight if here is not None else 1000.0,
-            batch_weight_unit=here.batch_weight_unit if here is not None else "g",
+            notes=_kept(row.recipe.notes, here.notes if here is not None else ""),
+            tags=_kept(row.recipe.tags, here.tags if here is not None else ""),
+            batch_weight=_kept_weight(
+                row.recipe.batch_weight,
+                here.batch_weight if here is not None else None,
+            ),
+            batch_weight_unit=_kept_batch_unit(
+                row.recipe.batch_weight_unit,
+                here.batch_weight_unit if here is not None else None,
+            ),
         )
         recipe_id = models.save_recipe(conn, recipe, items)
         written = models.get_recipe(conn, recipe_id)
@@ -656,6 +706,29 @@ def apply_import(
     record_import(conn, export, summary)
     conn.commit()
     return summary
+
+
+def _kept(from_file: Optional[str], here: str) -> str:
+    """The file's text when it has one to say; otherwise what the copy here has."""
+    return here if from_file is None else from_file
+
+
+def _kept_weight(from_file: Optional[float], here: Optional[float]) -> float:
+    """The file's batch weight when it has one to say; otherwise the copy's.
+
+    A new recipe has no copy here, so it falls back to 1000 g. An older file
+    has no weight to send, so an update keeps the weight the editor shows.
+    """
+    if from_file is not None:
+        return from_file
+    return here if here is not None else 1000.0
+
+
+def _kept_batch_unit(from_file: Optional[str], here: Optional[str]) -> str:
+    """The file's batch unit when it has one to say; otherwise the copy's."""
+    if from_file is not None:
+        return from_file
+    return here or "g"
 
 
 def change_text(

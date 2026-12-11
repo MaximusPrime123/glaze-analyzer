@@ -882,6 +882,120 @@ def run_copy_undo_checks() -> None:
     )
 
 
+def run_carried_checks() -> None:
+    print("== a note, tags and a batch from the phone ==")
+    conn = seeded_conn("phone_carried")
+    folder = Path(tempfile.mkdtemp(prefix="phone_carried_"))
+
+    data = json.loads(text_of(PHONE_FILE))
+    entry = data["recipes"][0]
+    entry["notes"] = "Fired well at cone 6."
+    entry["tags"] = "blue, matte"
+    entry["batchWeight"] = 2000
+    entry["batchWeightUnit"] = "kg"
+    entry["savedAt"] = 1765500000000
+    first = folder / "phone-recipes-2026-12-10.json"
+    first.write_text(text_of(data), encoding="utf-8")
+
+    export = phone_import.read_export(first)
+    carried = export.recipes[0]
+    check("the note is read", carried.notes == "Fired well at cone 6.", str(carried.notes))
+    check("the tags are read", carried.tags == "blue, matte", str(carried.tags))
+    check(
+        "the batch and its unit are read",
+        (carried.batch_weight, carried.batch_weight_unit) == (2000.0, "kg"),
+        str((carried.batch_weight, carried.batch_weight_unit)),
+    )
+
+    phone_import.apply_import(conn, export)
+    here = [r for r in models.list_recipes(conn) if r.name == "Floating Blue"][0]
+    check("a new recipe keeps the note", here.notes == "Fired well at cone 6.", here.notes)
+    check("a new recipe keeps the tags", here.tags == "blue,matte", here.tags)
+    check(
+        "a new recipe keeps the batch",
+        (here.batch_weight, here.batch_weight_unit) == (2000.0, "kg"),
+        str((here.batch_weight, here.batch_weight_unit)),
+    )
+
+    # An older file has no such fields at all. It must leave the copy here as
+    # it is, not blank the note.
+    conn.execute(
+        "UPDATE recipes SET notes = 'Changed here', tags = 'mine', "
+        "batch_weight = 500, batch_weight_unit = 'g' WHERE id = ?",
+        (here.id,),
+    )
+    conn.commit()
+    older_style = json.loads(text_of(data))
+    older_style["recipes"][0]["savedAt"] = 1765600000000
+    older_style["recipes"][0]["items"][0]["amount"] = 50.0
+    for key in ("notes", "tags", "batchWeight", "batchWeightUnit"):
+        del older_style["recipes"][0][key]
+    second = folder / "phone-recipes-2026-12-11.json"
+    second.write_text(text_of(older_style), encoding="utf-8")
+    export_older = phone_import.read_export(second)
+    check(
+        "a file without the fields says nothing about them",
+        export_older.recipes[0].notes is None
+        and export_older.recipes[0].tags is None
+        and export_older.recipes[0].batch_weight is None,
+        str(export_older.recipes[0]),
+    )
+    summary = phone_import.apply_import(conn, export_older)
+    check("the older-style file updated the recipe", summary.updated == 1, str(summary.updated))
+    after = models.get_recipe(conn, here.id)
+    check("an older file does not blank the note", after.notes == "Changed here", after.notes)
+    check("nor the tags", after.tags == "mine", after.tags)
+    check(
+        "nor the batch",
+        (after.batch_weight, after.batch_weight_unit) == (500.0, "g"),
+        str((after.batch_weight, after.batch_weight_unit)),
+    )
+
+    # An empty value is the phone saying it cleared that field.
+    cleared = json.loads(text_of(data))
+    cleared["recipes"][0]["savedAt"] = 1765700000000
+    cleared["recipes"][0]["items"][0]["amount"] = 51.0
+    cleared["recipes"][0]["notes"] = ""
+    cleared["recipes"][0]["tags"] = ""
+    third = folder / "phone-recipes-2026-12-12.json"
+    third.write_text(text_of(cleared), encoding="utf-8")
+    phone_import.apply_import(conn, phone_import.read_export(third))
+    cleared_now = models.get_recipe(conn, here.id)
+    check("an empty note clears it", cleared_now.notes == "", cleared_now.notes)
+    check("an empty tag list clears it", cleared_now.tags == "", cleared_now.tags)
+    check(
+        "a batch the app could not send keeps the copy's",
+        cleared_now.batch_weight == 2000.0,
+        str(cleared_now.batch_weight),
+    )
+
+    bad = json.loads(text_of(data))
+    bad["recipes"][0]["savedAt"] = 1765800000000
+    bad["recipes"][0]["items"][0]["amount"] = 52.0
+    bad["recipes"][0]["batchWeight"] = "lots"
+    bad["recipes"][0]["batchWeightUnit"] = "cups"
+    fourth = folder / "phone-recipes-2026-12-13.json"
+    fourth.write_text(text_of(bad), encoding="utf-8")
+    bad_read = phone_import.read_export(fourth).recipes[0]
+    check(
+        "a batch that is not a number is ignored",
+        bad_read.batch_weight is None,
+        str(bad_read.batch_weight),
+    )
+    check(
+        "a unit this program does not offer is ignored",
+        bad_read.batch_weight_unit is None,
+        str(bad_read.batch_weight_unit),
+    )
+    phone_import.apply_import(conn, phone_import.read_export(fourth))
+    bad_now = models.get_recipe(conn, here.id)
+    check(
+        "so the copy keeps its own batch",
+        (bad_now.batch_weight, bad_now.batch_weight_unit) == (2000.0, "kg"),
+        str((bad_now.batch_weight, bad_now.batch_weight_unit)),
+    )
+
+
 def run_single_copy_checks() -> None:
     print("== deleting one copy ==")
     conn = seeded_conn("phone_one_copy")
@@ -1048,6 +1162,7 @@ def main() -> int:
     run_undo_checks()
     run_copy_undo_checks()
     run_single_copy_checks()
+    run_carried_checks()
     print()
     for failure in failures:
         print(f"[FAIL] {failure}")
