@@ -552,6 +552,9 @@ try:
             empty.summary_label.text(),
         )
         check("and offers nothing to clear", not empty.clear_button.isEnabled())
+        check("and nothing to bring in", not empty.bring_button.isEnabled())
+        empty.bring_in()
+        check("so it hands back no file", empty.chosen is None, str(empty.chosen))
 
         copies_folder = copies_dir / "phone_imports"
         copies_folder.mkdir(parents=True, exist_ok=True)
@@ -614,6 +617,37 @@ try:
         )
         check("nothing is left to clear", not shown.clear_button.isEnabled())
         check("the list is down to five", shown.table.rowCount() == 5, str(shown.table.rowCount()))
+
+        # Bringing a copy in: the button hands the chosen file back and closes
+        # with Accepted, and the window opens the import on it.
+        again = PhoneCopiesDialog(copies_conn)
+        check("there is something to bring in", again.bring_button.isEnabled())
+        check(
+            "the newest copy is picked for you",
+            again.selected_copy() == copies_folder / "phone-recipes-2026-12-07.json",
+            str(again.selected_copy()),
+        )
+        again.table.selectRow(2)
+        picked = again.selected_copy()
+        check(
+            "picking a row picks that copy",
+            picked == copies_folder / "phone-recipes-2026-12-05.json",
+            str(picked),
+        )
+        again.bring_in()
+        check("it hands that copy back", again.chosen == picked, str(again.chosen))
+        check(
+            "and closes as accepted",
+            again.result() == copies_module.QDialog.DialogCode.Accepted,
+            str(again.result()),
+        )
+        after_pick = PhoneCopiesDialog(copies_conn)
+        check(
+            "a fresh window starts with the newest again",
+            after_pick.selected_copy() == copies_folder / "phone-recipes-2026-12-07.json",
+            str(after_pick.selected_copy()),
+        )
+        check("and a copy is not removed by bringing it in", len(left) == 5, str(left))
     finally:
         copies_conn.close()
 finally:

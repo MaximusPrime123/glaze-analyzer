@@ -464,6 +464,10 @@ def main() -> int:
                 _PhoneDialog.asked.append("newest")
                 return False
 
+            def load_file(self, path) -> bool:
+                _PhoneDialog.asked.append(f"file {Path(path).name}")
+                return True
+
             def exec(self) -> int:
                 save_recipe(
                     self.conn,
@@ -540,6 +544,7 @@ def main() -> int:
 
         class _CopiesDialog:
             shown = 0
+            chosen = None
 
             def __init__(self, conn, *_args):
                 self.conn = conn
@@ -569,6 +574,34 @@ def main() -> int:
         finally:
             main_window_module.PhoneCopiesDialog = original_copies
         check("and it opens the window", _CopiesDialog.shown == 1, str(_CopiesDialog.shown))
+
+        # Bringing a copy in from that window opens the import on that file,
+        # with no file picker.
+        kept = Path("C:/Users/jdbur/AppData/Local/Temp/phone_imports/phone-recipes-2026-12-10.json")
+
+        class _CopyPicked(_CopiesDialog):
+            chosen = kept
+
+        main_window_module.PhoneCopiesDialog = _CopyPicked
+        main_window_module.PhoneImportDialog = _PhoneDialog
+        _PhoneDialog.asked.clear()
+        before_pick = [point.label for point in list_undo_points(window.conn)]
+        try:
+            window._on_show_phone_copies()
+        finally:
+            main_window_module.PhoneCopiesDialog = original_copies
+            main_window_module.PhoneImportDialog = original_phone_dialog
+        check(
+            "the copy you picked is the file the import window loads",
+            _PhoneDialog.asked == ["file phone-recipes-2026-12-10.json"],
+            str(_PhoneDialog.asked),
+        )
+        labels_now = [point.label for point in list_undo_points(window.conn)]
+        check(
+            "and it came in as one undoable change",
+            labels_now.count("Phone import") == before_pick.count("Phone import") + 1,
+            f"{before_pick} -> {labels_now}",
+        )
 
         print("== a bulk undo reloads the open recipe ==")
         undo_recipe = save_recipe(

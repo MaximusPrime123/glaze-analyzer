@@ -838,8 +838,10 @@ Things to know:
   a recipe names a material this program does not have, the file is kept. Fix
   the material, then import the same file again.
 - Each kept copy adds a file to that folder, so **File → Phone import copies…**
-  lists them with their size and date. **Delete all but the newest 5** removes
-  the older ones after it asks; the recipes in your library do not change.
+  lists them with their size and date. **Bring this one in…** opens the import
+  window on the copy you picked, so you do not have to find the file. **Delete
+  all but the newest 5** removes the older ones after it asks; the recipes in
+  your library do not change.
 - Each recipe carries the time the phone saved it. A file that is not newer
   than your copy is skipped, so an old file cannot write over newer work.
 - A recipe whose rows are the same as your copy is skipped, so it adds no

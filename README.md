@@ -1879,10 +1879,13 @@ written does not fail the import, and an in-memory database has nowhere to put
 one.
 
 The folder grows by one file per import, so **File → Phone import copies…**
-lists what is in it (name, size, date, newest first) and **Delete all but the
-newest 5** clears the rest after asking; the library itself does not change.
-`prune_copies(conn, keep=5)` in `core/phone_import.py` does the removing, so it
-can be tested without a window.
+lists what is in it (name, size, date, newest first), **Bring this one in…**
+opens the import window on the copy you picked (no file picker), and **Delete
+all but the newest 5** clears the rest after asking; the library itself does not
+change. The window closes with `Accepted` and hands the path back in `chosen`,
+so the main window starts the import the same way `_on_import_phone_recipes`
+does, with one undo point. `prune_copies(conn, keep=5)` in
+`core/phone_import.py` does the removing, so it can be tested without a window.
 
 The file is removed after a good import, so it cannot be brought in a second
 time by accident; a file with a recipe that could not be matched is kept, so
@@ -1951,8 +1954,8 @@ only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (171 checks) and
-`verify_phone_import_dialog` (101 checks).
-All 3629 automated checks pass across 83 suites.
+`verify_phone_import_dialog` (110 checks).
+All 3640 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

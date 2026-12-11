@@ -1581,7 +1581,7 @@ class MainWindow(QMainWindow):
         dialog.exec()
         return dialog
 
-    def _on_import_phone_recipes(self) -> None:
+    def _on_import_phone_recipes(self, path: Optional[Path] = None) -> None:
         """Bring in the recipes made on the phone, as one undoable change.
 
         The journal point is taken before the dialog opens, so a wrong copy or
@@ -1592,7 +1592,7 @@ class MainWindow(QMainWindow):
         if not self._confirm_editor_not_lost():
             return
         point_id, dialog = run_bulk_operation(
-            self.conn, "Phone import", self._run_phone_import_dialog
+            self.conn, "Phone import", lambda: self._run_phone_import_dialog(path)
         )
         if not dialog.changed:
             discard_undo_point(self.conn, point_id)
@@ -1602,18 +1602,28 @@ class MainWindow(QMainWindow):
         # The import may have written the recipe the editor is holding.
         self._reload_open_recipe()
 
-    def _run_phone_import_dialog(self) -> PhoneImportDialog:
+    def _run_phone_import_dialog(self, path: Optional[Path] = None) -> PhoneImportDialog:
         dialog = PhoneImportDialog(self.conn, self)
         dialog.imported.connect(self._on_phone_recipes_imported)
-        # The file the phone just sent is usually the newest one in Downloads;
-        # loading it here saves the trip to the picker. Choosing by hand stays.
-        dialog.load_newest()
+        if path is not None:
+            # Came from the copies window: that file is the one to look at.
+            dialog.load_file(Path(path))
+        else:
+            # The file the phone just sent is usually the newest one in
+            # Downloads; loading it here saves the trip to the picker.
+            # Choosing by hand stays.
+            dialog.load_newest()
         dialog.exec()
         return dialog
 
     def _on_show_phone_copies(self) -> None:
-        """Show the copies kept from phone files and offer to clear the old ones."""
-        PhoneCopiesDialog(self.conn, self).exec()
+        """Show the kept copies: clear the old ones, or bring one back in."""
+        dialog = PhoneCopiesDialog(self.conn, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.chosen is None:
+            return
+        # The copies window has closed, so the import window is not hidden
+        # behind it. It takes the same undo point and history as any import.
+        self._on_import_phone_recipes(dialog.chosen)
 
     def _on_phone_recipes_imported(self, summary: str) -> None:
         self.statusBar().showMessage(summary, 8000)
