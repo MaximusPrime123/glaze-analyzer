@@ -466,11 +466,19 @@ def apply_import(
                 continue
             items.append((material_id, item["amount"], "percent", item["is_addition"]))
 
+        # The phone file holds names, cone and amounts only. An update must
+        # not clear the recipe's other fields -- notes, tags, the batch it is
+        # mixed at -- so they are carried over from the copy being updated.
+        here = models.get_recipe(conn, row.recipe_id) if action == UPDATE else None
         recipe = models.Recipe(
             id=row.recipe_id if action == UPDATE else None,
             name=row.new_name or row.recipe.name,
             target_cone=row.recipe.cone or None,
             amount_unit="percent",
+            notes=here.notes if here is not None else "",
+            tags=here.tags if here is not None else "",
+            batch_weight=here.batch_weight if here is not None else 1000.0,
+            batch_weight_unit=here.batch_weight_unit if here is not None else "g",
         )
         recipe_id = models.save_recipe(conn, recipe, items)
         written = models.get_recipe(conn, recipe_id)

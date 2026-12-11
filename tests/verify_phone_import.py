@@ -338,6 +338,39 @@ def run_plan_checks() -> None:
     check("the phone's rows win when asked",
           replaced.updated == 1 and models.get_recipe(conn7, rid7).items[0].amount == 100.0)
 
+    print("== an update keeps notes, tags and the batch ==")
+    conn9 = seeded_conn("phone_import_keeps_fields")
+    phone_import.apply_import(conn9, phone_import.parse_export(text_of(timed(2000, 100))))
+    rid9 = conn9.execute("SELECT id FROM recipes WHERE name = 'Timed'").fetchone()["id"]
+    here9 = models.get_recipe(conn9, rid9)
+    models.save_recipe(
+        conn9,
+        models.Recipe(
+            id=rid9,
+            name=here9.name,
+            target_cone=here9.target_cone,
+            notes="Mixed on a wet day",
+            tags="blue, test",
+            batch_weight=2000.0,
+            batch_weight_unit="g",
+        ),
+        [(item.material_id, item.amount, item.amount_unit, item.is_addition)
+         for item in here9.items],
+    )
+    edited_before = models.get_recipe(conn9, rid9)
+    notes_row = phone_import.plan_import(
+        conn9, phone_import.parse_export(text_of(timed(3000, 40)))
+    )[0]
+    check("an edit to the other fields does not block the update",
+          notes_row.action == phone_import.UPDATE, notes_row.action)
+    phone_import.apply_import(conn9, phone_import.parse_export(text_of(timed(3000, 40))))
+    kept = models.get_recipe(conn9, rid9)
+    check("the phone's rows are written", kept.items[0].amount == 40.0, str(kept.items[0].amount))
+    check("the notes stay", kept.notes == "Mixed on a wet day", kept.notes)
+    check("the tags stay", kept.tags == edited_before.tags, kept.tags)
+    check("the batch weight stays", kept.batch_weight == 2000.0, str(kept.batch_weight))
+    check("the batch unit stays", kept.batch_weight_unit == "g", kept.batch_weight_unit)
+
     print("== identical rows never conflict ==")
     conn8 = seeded_conn("phone_import_conflict_same")
     phone_import.apply_import(conn8, phone_import.parse_export(text_of(timed(2000, 100))))

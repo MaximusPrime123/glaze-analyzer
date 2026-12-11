@@ -1882,13 +1882,19 @@ from that record is shown as "Your copy changed here since the last import —
 kept as it is", and nothing is written: the file is kept and a replace box,
 off by default, lets you choose the phone's rows instead.
 
+An update writes the recipe's name, cone and rows only. Notes, tags, the batch
+weight and its unit are carried over from the copy in the library, so a phone
+update cannot clear fields the phone file does not carry. Because those fields
+are kept rather than overwritten, editing them here does not need to count as a
+conflict.
+
 A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (73 checks) and
+New suites: `verify_phone_import` (79 checks) and
 `verify_phone_import_dialog` (43 checks).
-All 3465 automated checks pass across 83 suites.
+All 3471 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 
