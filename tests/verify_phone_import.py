@@ -305,6 +305,54 @@ def run_plan_checks() -> None:
     check("the changed rows add one history entry",
           len(models.list_recipe_revisions(conn6, plain_id)) == history_before + 1)
 
+    print("== a phone update cannot overwrite an edit made here ==")
+    conn7 = seeded_conn("phone_import_conflict")
+    phone_import.apply_import(conn7, phone_import.parse_export(text_of(timed(2000, 100))))
+    rid7 = conn7.execute("SELECT id FROM recipes WHERE name = 'Timed'").fetchone()["id"]
+    silica7 = models.get_material_by_name(conn7, "Silica").id
+    models.save_recipe(
+        conn7,
+        models.Recipe(id=rid7, name="Timed", target_cone=""),
+        [(silica7, 123.0, "percent", False)],
+    )
+    clash = phone_import.parse_export(text_of(timed(3000, 100)))
+    conflict_row = phone_import.plan_import(conn7, clash)[0]
+    check("an edit made here is recognised",
+          conflict_row.action == phone_import.CONFLICT, conflict_row.action)
+    check("the row says the copy changed here",
+          "changed here" in conflict_row.action_text, conflict_row.action_text)
+    check("the file is kept so it can be pressed again",
+          phone_import.may_delete_source([conflict_row]) is False)
+    kept_run = phone_import.apply_import(conn7, clash)
+    check("nothing is written over the edit",
+          kept_run.conflicts == 1 and not kept_run.changed, kept_run.message)
+    check("the amount edited here is still there",
+          models.get_recipe(conn7, rid7).items[0].amount == 123.0)
+    check("the summary says why", "changed here" in kept_run.message, kept_run.message)
+
+    asked = phone_import.plan_import(conn7, clash)[0]
+    asked.replace = True
+    check("a replaced conflict becomes an update",
+          asked.effective_action == phone_import.UPDATE, asked.effective_action)
+    replaced = phone_import.apply_import(conn7, clash, [asked])
+    check("the phone's rows win when asked",
+          replaced.updated == 1 and models.get_recipe(conn7, rid7).items[0].amount == 100.0)
+
+    print("== identical rows never conflict ==")
+    conn8 = seeded_conn("phone_import_conflict_same")
+    phone_import.apply_import(conn8, phone_import.parse_export(text_of(timed(2000, 100))))
+    rid8 = conn8.execute("SELECT id FROM recipes WHERE name = 'Timed'").fetchone()["id"]
+    models.save_recipe(
+        conn8,
+        models.Recipe(id=rid8, name="Renamed here", target_cone=""),
+        [(models.get_material_by_name(conn8, "Silica").id, 100.0, "percent", False)],
+    )
+    same_after_rename = phone_import.plan_import(
+        conn8, phone_import.parse_export(text_of(timed(4000, 100)))
+    )[0]
+    check("the same rows are still nothing to do",
+          same_after_rename.action == phone_import.SAME, same_after_rename.action)
+
     print("== when the file can go ==")
     check("a file with nothing skipped can be removed",
           phone_import.may_delete_source([older_row]) is True)

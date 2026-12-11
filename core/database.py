@@ -132,6 +132,10 @@ CREATE TABLE IF NOT EXISTS phone_imports (
     phone_id            TEXT PRIMARY KEY,
     recipe_id           INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
     saved_at            INTEGER NOT NULL DEFAULT 0,   -- the phone's save time, in ms
+    -- What the desktop copy looked like when the phone last wrote it. Compared
+    -- with the recipe now: a difference means the recipe was edited here, so a
+    -- newer phone file must not overwrite that edit without being asked.
+    desktop_signature   TEXT NOT NULL DEFAULT '',
     imported_at         TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -446,6 +450,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     # existing stock rows simply start without a supplier.
     _add_missing_columns(conn, "phone_imports", {
         "saved_at": "saved_at INTEGER NOT NULL DEFAULT 0",
+        "desktop_signature": "desktop_signature TEXT NOT NULL DEFAULT ''",
     })
     _add_missing_columns(conn, "inventory", {
         "supplier_id": "supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",

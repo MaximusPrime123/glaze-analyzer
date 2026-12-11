@@ -19,7 +19,11 @@ Three rules keep a second import from making copies:
 * a phone id that came in before updates its recipe, unless the phone saved it
   no later than the copy that came in before -- then the file is an older
   copy and it is left alone ("old");
-* a recipe with the same name and the same rows is left alone ("same");
+* a recipe with the same name and the same rows, or rows already in the
+  library, is left alone ("same");
+* a phone recipe whose desktop copy was edited here after the last import is
+  left alone too ("conflict"), because the phone's save time cannot know about
+  that edit; the window can offer to replace the copy, and does not by default;
 * a recipe with the same name but different rows is added as "Name (phone)".
 
 A row whose material is not in the library is refused and named, never guessed.
@@ -46,6 +50,7 @@ UPDATE = "update"
 SAME = "same"
 SKIP = "skip"
 OLD = "old"
+CONFLICT = "conflict"
 
 # What each action means, in the words the dialog shows.
 ACTION_TEXT = {
@@ -55,6 +60,7 @@ ACTION_TEXT = {
     SAME: "Already in your library, the same rows — nothing to do",
     SKIP: "Skip — no row matched a material in your library",
     OLD: "Older than the copy in your library — kept as it is",
+    CONFLICT: "Your copy changed here since the last import — kept as it is",
 }
 
 
@@ -89,11 +95,21 @@ class PlannedRow:
     new_name: str = ""
     unmatched: list[str] = field(default_factory=list)
     note: str = ""
+    # Set by the window when the user ticks "use the phone's rows" for a
+    # recipe whose desktop copy changed since the last import.
+    replace: bool = False
+
+    @property
+    def effective_action(self) -> str:
+        """What will really happen: a replaced conflict is an update."""
+        if self.action == CONFLICT and self.replace:
+            return UPDATE
+        return self.action
 
     @property
     def action_text(self) -> str:
-        text = ACTION_TEXT.get(self.action, self.action)
-        if self.action == COPY:
+        text = ACTION_TEXT.get(self.effective_action, self.effective_action)
+        if self.effective_action == COPY:
             text = f'{text}: "{self.new_name}"'
         return text
 
@@ -108,6 +124,7 @@ class ImportSummary:
     same: int = 0
     skipped: int = 0
     older: int = 0
+    conflicts: int = 0
     unmatched: list[str] = field(default_factory=list)
 
     @property
@@ -125,6 +142,11 @@ class ImportSummary:
             parts.append(f"{self.skipped} skipped")
         if self.older:
             parts.append(f"{self.older} older copy kept as it is")
+        if self.conflicts:
+            parts.append(
+                f"{self.conflicts} kept because your copy changed here since "
+                "the last import"
+            )
         text = "Phone recipes: " + (", ".join(parts) if parts else "nothing to do") + "."
         if self.unmatched:
             names = sorted(set(self.unmatched))
@@ -269,6 +291,33 @@ def _unique_copy_name(conn: sqlite3.Connection, name: str) -> str:
     return f"{candidate} {number}"
 
 
+def _signature_of(recipe: models.Recipe) -> str:
+    """The desktop copy as one string: name, cone and rows, for comparing.
+
+    A time cannot do this job: the import and a hand edit can land in the same
+    second, and the recipe's timestamp is not part of the dataclass. Comparing
+    what the recipe holds is exact and needs no clock.
+    """
+    rows = [list(row) for row in _existing_signature(recipe)]
+    return json.dumps([recipe.name, recipe.target_cone or "", rows], sort_keys=True)
+
+
+def _stored_signature(conn: sqlite3.Connection, phone_id: str) -> str:
+    """The desktop copy as it was when the phone last wrote it, '' if unknown."""
+    if not phone_id:
+        return ""
+    row = conn.execute(
+        "SELECT desktop_signature FROM phone_imports WHERE phone_id = ?", (phone_id,)
+    ).fetchone()
+    return str(row["desktop_signature"] or "") if row is not None else ""
+
+
+def _changed_here(conn: sqlite3.Connection, phone_id: str, here: models.Recipe) -> bool:
+    """True when this recipe was edited in this program since the last import."""
+    stored = _stored_signature(conn, phone_id)
+    return bool(stored) and stored != _signature_of(here)
+
+
 def _stored_saved_at(conn: sqlite3.Connection, phone_id: str) -> int:
     """The save time of the copy that came in before, 0 when unknown."""
     if not phone_id:
@@ -325,6 +374,11 @@ def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRo
                 # edit nobody made. A real phone edit has different rows, and
                 # a newer save time on its own is not a reason to write.
                 row.action = SAME
+            elif here is not None and _changed_here(conn, recipe.phone_id, here):
+                # The phone is newer going by its own clock, but this recipe
+                # was also edited here after the last import. The phone's time
+                # says nothing about that edit, so do not overwrite it unseen.
+                row.action = CONFLICT
             else:
                 row.action = UPDATE
             rows.append(row)
@@ -351,16 +405,23 @@ def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRo
 # ---------------------------------------------------------------------
 
 def _remember(
-    conn: sqlite3.Connection, phone_id: str, recipe_id: int, saved_at: int = 0
+    conn: sqlite3.Connection,
+    phone_id: str,
+    recipe_id: int,
+    saved_at: int = 0,
+    signature: str = "",
 ) -> None:
     if not phone_id:
         return
     conn.execute(
-        "INSERT INTO phone_imports (phone_id, recipe_id, saved_at) VALUES (?, ?, ?) "
+        "INSERT INTO phone_imports (phone_id, recipe_id, saved_at, desktop_signature) "
+        "VALUES (?, ?, ?, ?) "
         "ON CONFLICT(phone_id) DO UPDATE SET recipe_id = excluded.recipe_id, "
         "saved_at = max(phone_imports.saved_at, excluded.saved_at), "
+        "desktop_signature = CASE WHEN excluded.desktop_signature = '' "
+        "    THEN phone_imports.desktop_signature ELSE excluded.desktop_signature END, "
         "imported_at = datetime('now')",
-        (phone_id, recipe_id, int(saved_at or 0)),
+        (phone_id, recipe_id, int(saved_at or 0), signature or ""),
     )
 
 
@@ -377,13 +438,23 @@ def apply_import(
 
     for row in rows:
         summary.unmatched.extend(row.unmatched)
-        if row.action in (SAME, SKIP, OLD):
-            if row.action in (SAME, OLD) and row.recipe_id is not None:
-                _remember(conn, row.recipe.phone_id, row.recipe_id, row.recipe.saved_at)
-            if row.action == OLD:
+        action = row.effective_action
+        if action in (SAME, SKIP, OLD, CONFLICT):
+            if action in (SAME, OLD) and row.recipe_id is not None:
+                here = models.get_recipe(conn, row.recipe_id)
+                _remember(
+                    conn,
+                    row.recipe.phone_id,
+                    row.recipe_id,
+                    row.recipe.saved_at,
+                    _signature_of(here) if here is not None else "",
+                )
+            if action == OLD:
                 summary.older += 1
-            elif row.action == SAME:
+            elif action == SAME:
                 summary.same += 1
+            elif action == CONFLICT:
+                summary.conflicts += 1
             else:
                 summary.skipped += 1
             continue
@@ -396,16 +467,23 @@ def apply_import(
             items.append((material_id, item["amount"], "percent", item["is_addition"]))
 
         recipe = models.Recipe(
-            id=row.recipe_id if row.action == UPDATE else None,
+            id=row.recipe_id if action == UPDATE else None,
             name=row.new_name or row.recipe.name,
             target_cone=row.recipe.cone or None,
             amount_unit="percent",
         )
         recipe_id = models.save_recipe(conn, recipe, items)
-        _remember(conn, row.recipe.phone_id, recipe_id, row.recipe.saved_at)
-        if row.action == UPDATE:
+        written = models.get_recipe(conn, recipe_id)
+        _remember(
+            conn,
+            row.recipe.phone_id,
+            recipe_id,
+            row.recipe.saved_at,
+            _signature_of(written) if written is not None else "",
+        )
+        if action == UPDATE:
             summary.updated += 1
-        elif row.action == COPY:
+        elif action == COPY:
             summary.copied += 1
         else:
             summary.added += 1
@@ -420,7 +498,9 @@ def may_delete_source(rows: list[PlannedRow]) -> bool:
     A skipped recipe (no row matched) keeps the file: the user may want to fix
     the material and try the same file again.
     """
-    return bool(rows) and all(row.action != SKIP for row in rows)
+    return bool(rows) and all(
+        row.effective_action not in (SKIP, CONFLICT) for row in rows
+    )
 
 
 def delete_file(path: Path | str) -> bool:

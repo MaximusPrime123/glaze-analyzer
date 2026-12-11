@@ -195,6 +195,48 @@ try:
     check("the file is gone", not older.exists())
     check("the rows did not change", models.get_recipe(conn, recipe_id).items[0].amount == 30.0)
 
+    print("== the recipe was edited here after the last import ==")
+    models.save_recipe(
+        conn,
+        Recipe(id=recipe_id, name="Floating Blue", target_cone="cone 6"),
+        [(silica.id, 44.0, "percent", False), (cobalt.id, 1.0, "percent", True)],
+    )
+    clash = phone_file(
+        folder, "phone-recipes-2026-12-12.json", 50.0, saved_at=1765600000000
+    )
+    dialog3b = PhoneImportDialog(conn)
+    check("the newer file is read", dialog3b.load_file(clash) is True)
+    check(
+        "the row says the copy changed here",
+        cell(dialog3b, 0, 1)
+        == "Your copy changed here since the last import — kept as it is",
+        cell(dialog3b, 0, 1),
+    )
+    check(
+        "the replace box is shown, unticked",
+        not dialog3b.conflict_box.isHidden() and not dialog3b.conflict_box.isChecked(),
+    )
+    check("the button is off until the user answers",
+          not dialog3b.import_button.isEnabled())
+    check("the summary says nothing will be written",
+          "changed here since the last import" in dialog3b.summary_label.text(),
+          dialog3b.summary_label.text())
+    check("the file is kept", clash.exists())
+
+    dialog3b.conflict_box.setChecked(True)
+    check(
+        "a tick makes it an update",
+        cell(dialog3b, 0, 1) == "Update the recipe this phone recipe came in as before",
+        cell(dialog3b, 0, 1),
+    )
+    check("the button is on after the tick", dialog3b.import_button.isEnabled())
+    dialog3b.do_import()
+    check("the message says it updated", "1 updated." in messages.shown[-1], messages.shown[-1])
+    check("the file is gone", not clash.exists())
+    check("the phone's rows replaced the edit",
+          models.get_recipe(conn, recipe_id).items[0].amount == 50.0,
+          str(models.get_recipe(conn, recipe_id).items[0].amount))
+
     print("== a material the library does not have ==")
     unknown = phone_file(
         folder,

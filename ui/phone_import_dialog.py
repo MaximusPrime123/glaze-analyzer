@@ -12,6 +12,7 @@ from typing import Optional
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -70,6 +71,16 @@ class PhoneImportDialog(QDialog):
         self.table.setColumnWidth(1, 400)
         layout.addWidget(self.table, 1)
 
+        # Shown only when a phone recipe would overwrite a recipe that was
+        # edited here after the last import. Off by default: the safe answer is
+        # to keep the work done in this program.
+        self.conflict_box = QCheckBox(
+            "Replace your copy with the phone's rows", self
+        )
+        self.conflict_box.setVisible(False)
+        self.conflict_box.toggled.connect(self._on_conflict_toggled)
+        layout.addWidget(self.conflict_box)
+
         self.summary_label = QLabel("", self)
         self.summary_label.setWordWrap(True)
         layout.addWidget(self.summary_label)
@@ -120,15 +131,40 @@ class PhoneImportDialog(QDialog):
             for column, text in enumerate(cells):
                 self.table.setItem(index, column, QTableWidgetItem(text))
 
+        conflicts = sum(1 for row in rows if row.action == phone_import.CONFLICT)
+        self.conflict_box.setText(f"Replace your copy with the phone's rows ({conflicts})")
+        self.conflict_box.setChecked(False)
+        self.conflict_box.setVisible(conflicts > 0)
+        self._refresh()
+
+    def _on_conflict_toggled(self, checked: bool) -> None:
+        """Carry the tick's answer into the plan, then re-read the table."""
+        for row in self._rows:
+            if row.action == phone_import.CONFLICT:
+                row.replace = checked
+        for index, row in enumerate(self._rows):
+            if row.action == phone_import.CONFLICT:
+                self.table.item(index, 1).setText(row.action_text)
+        self._refresh()
+
+    def _refresh(self) -> None:
+        """Set the button and the summary line from what will really happen."""
+        rows = self._rows
         ready = sum(
-            1 for row in rows if row.action in (phone_import.ADD, phone_import.COPY, phone_import.UPDATE)
+            1
+            for row in rows
+            if row.effective_action in (phone_import.ADD, phone_import.COPY, phone_import.UPDATE)
         )
         # Nothing to write is still worth pressing: the press records the phone
         # ids and removes the file, so a later changed export updates the
         # recipe instead of adding a copy. A file with a recipe that matched
-        # nothing keeps its button off -- it is kept for another try.
+        # nothing, or that would overwrite work done here, keeps its button off
+        # until the user answers.
         settled = bool(rows) and all(
-            row.action in (phone_import.SAME, phone_import.OLD) for row in rows
+            row.effective_action in (phone_import.SAME, phone_import.OLD) for row in rows
+        )
+        conflicts = sum(
+            1 for row in rows if row.effective_action == phone_import.CONFLICT
         )
         self.import_button.setEnabled(bool(ready) or settled)
         if not rows:
@@ -136,6 +172,12 @@ class PhoneImportDialog(QDialog):
         elif ready:
             self.summary_label.setText(
                 f"{len(rows)} recipe(s) in the file. {ready} will be brought in."
+            )
+        elif conflicts:
+            self.summary_label.setText(
+                f"{len(rows)} recipe(s) in the file. Nothing will be written: your "
+                "copy changed here since the last import. Tick the box to replace "
+                "it with the phone's rows."
             )
         else:
             self.summary_label.setText(

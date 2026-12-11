@@ -830,6 +830,10 @@ Two things to know:
   history entry, even if you changed its name or cone here. A recipe whose
   rows changed on the phone is updated, and that change goes into **File →
   Recipe history…**.
+- If you changed that recipe here after the last import, the window keeps
+  your copy and says so. Nothing is written. To use the phone's rows
+  instead, tick **Replace your copy with the phone's rows**, then press
+  **Bring these in**.
 
 ## 32. Library archive
 

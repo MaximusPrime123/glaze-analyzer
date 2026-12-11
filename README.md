@@ -1875,13 +1875,20 @@ nothing, records each phone id and removes the file, so a later changed export
 updates that recipe instead of adding "Name (phone)". Only a file with a
 recipe that matched nothing keeps its button off, so it can be tried again.
 
+The phone's save time cannot know about an edit made in this program after the
+last import, so each import also records what the desktop copy looked like
+(`phone_imports.desktop_signature`). A newer phone file whose recipe differs
+from that record is shown as "Your copy changed here since the last import —
+kept as it is", and nothing is written: the file is kept and a replace box,
+off by default, lets you choose the phone's rows instead.
+
 A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (64 checks) and
-`verify_phone_import_dialog` (32 checks).
-All 3445 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (73 checks) and
+`verify_phone_import_dialog` (43 checks).
+All 3465 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 
