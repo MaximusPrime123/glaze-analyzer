@@ -834,6 +834,9 @@ Two things to know:
   your copy and says so. Nothing is written. To use the phone's rows
   instead, tick **Replace your copy with the phone's rows**, then press
   **Bring these in**.
+- If an import was wrong, open **Edit → Undo bulk change…** and choose
+  **Phone import**. It puts the library back in one step. An import that
+  wrote nothing does not appear in that list.
 
 ## 32. Library archive
 

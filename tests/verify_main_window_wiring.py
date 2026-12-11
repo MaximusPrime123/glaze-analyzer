@@ -437,6 +437,97 @@ def main() -> int:
             str(after),
         )
 
+        print("== a phone import is one undoable change ==")
+
+        class _FakeSignal:
+            def __init__(self) -> None:
+                self._slots = []
+
+            def connect(self, slot) -> None:
+                self._slots.append(slot)
+
+            def emit(self, value) -> None:
+                for slot in self._slots:
+                    slot(value)
+
+        class _PhoneDialog:
+            """Writes a recipe, as the real dialog would, and reports it."""
+
+            changed = True
+
+            def __init__(self, conn, *_args):
+                self.conn = conn
+                self.imported = _FakeSignal()
+
+            def exec(self) -> int:
+                save_recipe(
+                    self.conn,
+                    Recipe(
+                        id=None,
+                        name="From the phone",
+                        target_cone="cone 6",
+                        amount_unit="percent",
+                    ),
+                    [(target_id, 50.0, "percent", False)],
+                )
+                self.imported.emit("Phone recipes: 1 added.")
+                return 1
+
+        original_phone_dialog = main_window_module.PhoneImportDialog
+        main_window_module.PhoneImportDialog = _PhoneDialog
+        try:
+            window._on_import_phone_recipes()
+        finally:
+            main_window_module.PhoneImportDialog = original_phone_dialog
+
+        check(
+            "the import wrote its recipe",
+            window.conn.execute(
+                "SELECT id FROM recipes WHERE name = 'From the phone'"
+            ).fetchone()
+            is not None,
+        )
+        phone_labels = [point.label for point in list_undo_points(window.conn)]
+        check(
+            "the import left one undo point named for it, newest first",
+            phone_labels == ["Phone import", "Merge materials"],
+            str(phone_labels),
+        )
+        check(
+            "the import reports what it did",
+            window.statusBar().currentMessage() == "Phone recipes: 1 added.",
+            window.statusBar().currentMessage(),
+        )
+
+        restore_point(window.conn, list_undo_points(window.conn)[0].id)
+        check(
+            "undo takes the imported recipe back",
+            window.conn.execute(
+                "SELECT id FROM recipes WHERE name = 'From the phone'"
+            ).fetchone()
+            is None,
+        )
+        before_noop = [point.label for point in list_undo_points(window.conn)]
+
+        class _NothingToDoDialog(_PhoneDialog):
+            changed = False
+
+            def exec(self) -> int:
+                self.imported.emit("Phone recipes: 1 already in your library.")
+                return 1
+
+        main_window_module.PhoneImportDialog = _NothingToDoDialog
+        try:
+            window._on_import_phone_recipes()
+        finally:
+            main_window_module.PhoneImportDialog = original_phone_dialog
+        leftovers = [point.label for point in list_undo_points(window.conn)]
+        check(
+            "an import that wrote nothing leaves no undo point",
+            leftovers == before_noop,
+            str(leftovers),
+        )
+
         print("== a bulk undo reloads the open recipe ==")
         undo_recipe = save_recipe(
             window.conn,

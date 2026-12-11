@@ -1574,10 +1574,29 @@ class MainWindow(QMainWindow):
         return dialog
 
     def _on_import_phone_recipes(self) -> None:
-        """Bring in the recipes made on the phone (File -> Import phone recipes)."""
+        """Bring in the recipes made on the phone, as one undoable change.
+
+        The journal point is taken before the dialog opens, so a wrong copy or
+        a wrong update can be put back in one step from Edit -> Undo bulk
+        change. A dialog that writes nothing discards its point instead of
+        offering an undo that would change nothing.
+        """
+        if not self._confirm_editor_not_lost():
+            return
+        point_id, dialog = run_bulk_operation(
+            self.conn, "Phone import", self._run_phone_import_dialog
+        )
+        if not dialog.changed:
+            discard_undo_point(self.conn, point_id)
+            return
+        # The import may have written the recipe the editor is holding.
+        self._reload_open_recipe()
+
+    def _run_phone_import_dialog(self) -> PhoneImportDialog:
         dialog = PhoneImportDialog(self.conn, self)
         dialog.imported.connect(self._on_phone_recipes_imported)
         dialog.exec()
+        return dialog
 
     def _on_phone_recipes_imported(self, summary: str) -> None:
         self.statusBar().showMessage(summary, 8000)

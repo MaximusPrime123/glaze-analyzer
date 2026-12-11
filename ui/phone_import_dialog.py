@@ -38,6 +38,10 @@ class PhoneImportDialog(QDialog):
         self._conn = conn
         self._export: Optional[phone_import.PhoneExport] = None
         self._rows: list[phone_import.PlannedRow] = []
+        # True once an import wrote something. The window wraps the whole
+        # dialog in one undoable bulk change and drops the point when nothing
+        # was written.
+        self.changed = False
 
         self.setWindowTitle("Import phone recipes")
         self.resize(780, 470)
@@ -197,6 +201,7 @@ class PhoneImportDialog(QDialog):
                 self, "Import phone recipes", f"Nothing was imported: {exc}"
             )
             return
+        self.changed = summary.changed
         message = summary.message
         if self._export.path is not None:
             if phone_import.may_delete_source(self._rows):

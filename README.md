@@ -1888,13 +1888,17 @@ update cannot clear fields the phone file does not carry. Because those fields
 are kept rather than overwritten, editing them here does not need to count as a
 conflict.
 
+The whole import is one undo point: *Edit → Undo bulk change…* lists "Phone
+import" and puts the library back in one step, and an import that wrote nothing
+discards its point instead of offering an undo that would do nothing.
+
 A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (79 checks) and
 `verify_phone_import_dialog` (43 checks).
-All 3471 automated checks pass across 83 suites.
+All 3476 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 
