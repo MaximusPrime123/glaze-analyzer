@@ -19,6 +19,9 @@ Three rules keep a second import from making copies:
 * a phone id that came in before updates its recipe, unless the phone saved it
   no later than the copy that came in before -- then the file is an older
   copy and it is left alone ("old");
+* a recipe the phone copied out of this library (its id is "desktop-<id>",
+  saved again as "desktop-desktop-<id>") updates that recipe the first time
+  it comes back, instead of being added as a copy;
 * a recipe with the same name and the same rows, or rows already in the
   library, is left alone ("same");
 * a phone recipe whose desktop copy was edited here after the last import is
@@ -34,6 +37,7 @@ back by accident (see may_delete_source).
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,6 +47,12 @@ from core import models
 
 FORMAT = "glaze-phone-recipes"
 VERSION = 1
+
+# A recipe the phone copied out of this library keeps this program's id in its
+# own id: the phone names it "desktop-<id>" when it reads the database, and
+# saving it prefixes that again ("desktop-desktop-<id>"). One or more prefixes,
+# then a number, is a recipe that started here.
+_ORIGIN_ID = re.compile(r"^(?:desktop-)+(\d+)$")
 
 ADD = "add"
 COPY = "copy"
@@ -328,6 +338,20 @@ def _stored_saved_at(conn: sqlite3.Connection, phone_id: str) -> int:
     return int(row["saved_at"] or 0) if row is not None else 0
 
 
+def _origin_recipe_id(conn: sqlite3.Connection, phone_id: str) -> Optional[int]:
+    """The recipe here that the phone copied, from its own id; None if none.
+
+    Only a plain "desktop-...-<number>" id counts, and only when that recipe
+    still exists: a phone recipe made on the phone itself has a different id
+    and must never be tied to a recipe here by a guess.
+    """
+    match = _ORIGIN_ID.match((phone_id or "").strip().lower())
+    if match is None:
+        return None
+    recipe_id = int(match.group(1))
+    return recipe_id if models.get_recipe(conn, recipe_id) else None
+
+
 def _previous_recipe_id(conn: sqlite3.Connection, phone_id: str) -> Optional[int]:
     if not phone_id:
         return None
@@ -361,6 +385,11 @@ def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRo
             continue
 
         previous = _previous_recipe_id(conn, recipe.phone_id)
+        if previous is None:
+            # The first time a recipe the phone copied out of this library comes
+            # back, there is no link yet; its own id says where it started, so
+            # update that recipe instead of adding "Name (phone)".
+            previous = _origin_recipe_id(conn, recipe.phone_id)
         if previous is not None:
             stored = _stored_saved_at(conn, recipe.phone_id)
             older = bool(recipe.saved_at and stored and recipe.saved_at <= stored)

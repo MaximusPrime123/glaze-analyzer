@@ -386,6 +386,60 @@ def run_plan_checks() -> None:
     check("the same rows are still nothing to do",
           same_after_rename.action == phone_import.SAME, same_after_rename.action)
 
+    print("== a recipe made from one here comes back to it ==")
+    conn10 = seeded_conn("phone_import_origin")
+    silica10 = models.get_material_by_name(conn10, "Silica").id
+    origin_id = models.save_recipe(
+        conn10,
+        models.Recipe(id=None, name="Origin", target_cone="cone 6"),
+        [(silica10, 100.0, "percent", False)],
+    )
+
+    def copied(phone_id: str, name: str, amount: float) -> dict:
+        return {
+            "format": "glaze-phone-recipes", "version": 1, "made": "2026-12-10",
+            "recipes": [{
+                "id": phone_id, "name": name, "cone": "cone 6",
+                "items": [{"name": "Silica", "amount": amount}],
+            }],
+        }
+
+    first_send = phone_import.parse_export(
+        text_of(copied(f"desktop-desktop-{origin_id}", "Origin", 90.0))
+    )
+    origin_row = phone_import.plan_import(conn10, first_send)[0]
+    check("a changed copy of a recipe here is not duplicated",
+          origin_row.action == phone_import.UPDATE, origin_row.action)
+    check("it points at the recipe it came from",
+          origin_row.recipe_id == origin_id, str(origin_row.recipe_id))
+    phone_import.apply_import(conn10, first_send)
+    check("the recipe here takes the phone's rows",
+          models.get_recipe(conn10, origin_id).items[0].amount == 90.0)
+    check("no (phone) copy is added",
+          [r.name for r in models.list_recipes(conn10)] == ["Origin"],
+          str([r.name for r in models.list_recipes(conn10)]))
+    check("the phone id is remembered for next time",
+          phone_import._previous_recipe_id(conn10, f"desktop-desktop-{origin_id}")
+          == origin_id)
+
+    same_send = phone_import.parse_export(
+        text_of(copied(f"desktop-desktop-{origin_id}", "Origin", 90.0))
+    )
+    check("the same copy sent again is nothing to do",
+          phone_import.plan_import(conn10, same_send)[0].action == phone_import.SAME)
+
+    unknown_origin = phone_import.plan_import(
+        conn10, phone_import.parse_export(text_of(copied("desktop-desktop-999", "Other", 10.0)))
+    )[0]
+    check("an id with no recipe here is not tied to one",
+          unknown_origin.action == phone_import.ADD and unknown_origin.recipe_id is None,
+          unknown_origin.action)
+    phone_only = phone_import.plan_import(
+        conn10, phone_import.parse_export(text_of(copied("1765400000000", "Phone only", 10.0)))
+    )[0]
+    check("an ordinary phone id is not read as an id here",
+          phone_only.action == phone_import.ADD)
+
     print("== when the file can go ==")
     check("a file with nothing skipped can be removed",
           phone_import.may_delete_source([older_row]) is True)

@@ -1858,7 +1858,11 @@ before updates its recipe (schema 8 adds `phone_imports` for that), a recipe
 with the same name and the same rows is left alone, and a recipe with the same
 name but different rows is added as "Name (phone)". Rows are matched to
 materials by name, then by alias; a material the library does not have is
-refused and named in the summary, never invented.
+refused and named in the summary, never invented. A recipe the phone copied
+out of this library carries this program's id in its own (`desktop-<id>`,
+saved again as `desktop-desktop-<id>`), so its first changed send updates that
+recipe instead of adding a copy; the link is then remembered as for any other
+phone recipe.
 
 The file is removed after a good import, so it cannot be brought in a second
 time by accident; a file with a recipe that could not be matched is kept, so
@@ -1896,9 +1900,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (79 checks) and
+New suites: `verify_phone_import` (87 checks) and
 `verify_phone_import_dialog` (43 checks).
-All 3476 automated checks pass across 83 suites.
+All 3484 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 
