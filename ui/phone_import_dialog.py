@@ -297,10 +297,9 @@ class PhoneImportDialog(QDialog):
                         "old copy cannot come back."
                     )
             else:
-                message += (
-                    " The file was kept, because a recipe in it could not be "
-                    "matched to your materials."
-                )
+                reason = phone_import.kept_reason(self._rows)
+                if reason:
+                    message += " " + reason
         self.imported.emit(message)
         QMessageBox.information(self, "Import phone recipes", message)
         self.accept()

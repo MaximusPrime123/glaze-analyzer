@@ -1873,7 +1873,10 @@ is an update, not "the same", even when the numbers match.
 
 The file is removed after a good import, so it cannot be brought in a second
 time by accident; a file with a recipe that could not be matched is kept, so
-the material can be fixed and the same file tried again. Each phone recipe
+the material can be fixed and the same file tried again. A file with a recipe
+still in conflict is kept as well, and the message after the import names
+which of the two kept it (`kept_reason`), so an unticked row is never reported
+as a material that was not found. Each phone recipe
 carries the time the phone last saved it, and a file that is not newer than
 the copy in the library is skipped as an older copy -- an old file cannot
 write over newer work. A phone recipe whose rows match the copy that came in
@@ -1931,9 +1934,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (130 checks) and
-`verify_phone_import_dialog` (82 checks).
-All 3567 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (138 checks) and
+`verify_phone_import_dialog` (84 checks).
+All 3577 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

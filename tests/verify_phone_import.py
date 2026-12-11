@@ -630,6 +630,51 @@ def run_find_checks() -> None:
           phone_import.default_downloads_dir() == Path.home() / "Downloads")
 
 
+def run_kept_reason_checks() -> None:
+    print("== why a file is kept ==")
+    export = phone_import.parse_export(text_of(PHONE_FILE))
+    recipe = export.recipes[0]
+    plain = phone_import.PlannedRow(recipe=recipe, action=phone_import.UPDATE)
+    check("a file that can go has no reason", phone_import.kept_reason([plain]) == "")
+
+    clash = phone_import.PlannedRow(recipe=recipe, action=phone_import.CONFLICT)
+    clash_text = phone_import.kept_reason([clash])
+    check("a conflict says it is still in conflict", "still in conflict" in clash_text, clash_text)
+    check(
+        "and names the tick that would settle it",
+        "Replace?" in clash_text and "tick" in clash_text.lower(),
+        clash_text,
+    )
+    check(
+        "and does not blame a missing material",
+        "matched to your materials" not in clash_text,
+        clash_text,
+    )
+
+    skipped = phone_import.PlannedRow(recipe=recipe, action=phone_import.SKIP)
+    skip_text = phone_import.kept_reason([skipped])
+    check(
+        "a missing material says that instead",
+        "could not be matched to your materials" in skip_text and "Replace?" not in skip_text,
+        skip_text,
+    )
+
+    both_text = phone_import.kept_reason([clash, skipped])
+    check(
+        "both reasons are named when both apply",
+        "still in conflict" in both_text and "could not be matched" in both_text,
+        both_text,
+    )
+    check("the count is right", both_text.startswith("The file was kept: 1 recipe"), both_text)
+
+    replaced = phone_import.PlannedRow(recipe=recipe, action=phone_import.CONFLICT, replace=True)
+    check(
+        "a ticked conflict is not a reason to keep the file",
+        phone_import.kept_reason([replaced]) == "",
+        phone_import.kept_reason([replaced]),
+    )
+
+
 def run_unit_checks() -> None:
     print("== a gram recipe keeps its unit ==")
     conn = seeded_conn("phone_units")
@@ -722,6 +767,7 @@ def main() -> int:
     run_list_checks()
     run_history_checks()
     run_unit_checks()
+    run_kept_reason_checks()
     print()
     for failure in failures:
         print(f"[FAIL] {failure}")

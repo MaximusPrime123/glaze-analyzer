@@ -362,6 +362,17 @@ try:
         "the file is kept while one recipe is still in conflict",
         (folder / "phone-recipes-pair.json").exists(),
     )
+    kept_message = messages.shown[-1]
+    check(
+        "the message names the unticked conflict",
+        "still in conflict" in kept_message and "Replace?" in kept_message,
+        kept_message,
+    )
+    check(
+        "the message does not blame a missing material",
+        "could not be matched" not in kept_message,
+        kept_message,
+    )
 
     print("== the newest file in Downloads is loaded by itself ==")
     downloads = folder / "Downloads"

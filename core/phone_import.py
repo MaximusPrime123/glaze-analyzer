@@ -751,6 +751,39 @@ def may_delete_source(rows: list[PlannedRow]) -> bool:
     )
 
 
+def _count(count: int, word: str) -> str:
+    return f"{count} {word}" if count == 1 else f"{count} {word}s"
+
+
+def kept_reason(rows: list[PlannedRow]) -> str:
+    """Why the file stays, in the words the window shows. Empty when it can go.
+
+    Two things keep it: a recipe still in conflict (the copy changed here and
+    its Replace? tick is off), and a recipe with no row that matched a
+    material. They are different problems and are named as such; the conflict
+    used to be reported as a material that was not found.
+    """
+    conflicts = sum(1 for row in rows if row.effective_action == CONFLICT)
+    skipped = sum(1 for row in rows if row.effective_action == SKIP)
+    if not conflicts and not skipped:
+        return ""
+    if conflicts and skipped:
+        return (
+            f"The file was kept: {_count(conflicts, 'recipe')} still in conflict "
+            "(tick Replace? to use the phone's rows), and "
+            f"{_count(skipped, 'recipe')} could not be matched to your materials."
+        )
+    if conflicts:
+        return (
+            f"The file was kept: {_count(conflicts, 'recipe')} still in conflict. "
+            "Tick Replace? to use the phone's rows, or delete the file."
+        )
+    return (
+        f"The file was kept: {_count(skipped, 'recipe')} could not be matched to "
+        "your materials."
+    )
+
+
 def delete_file(path: Path | str) -> bool:
     """Remove the phone file after a good import. False when it cannot be removed."""
     try:
