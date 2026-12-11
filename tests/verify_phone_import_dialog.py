@@ -68,7 +68,7 @@ def phone_file(
     material: str = "Silica",
     phone_id: str = "phone-a",
     with_cobalt: bool = True,
-    materials: str = "builtin",
+    materials: str | None = "builtin",
 ) -> Path:
     items = [{"name": material, "amount": amount}]
     if with_cobalt:
@@ -81,19 +81,16 @@ def phone_file(
     }
     if saved_at is not None:
         recipe["savedAt"] = saved_at
+    data = {
+        "format": "glaze-phone-recipes",
+        "version": 1,
+        "made": "2026-12-10",
+        "recipes": [recipe],
+    }
+    if materials is not None:
+        data["materials"] = materials
     path = folder / name
-    path.write_text(
-        json.dumps(
-            {
-                "format": "glaze-phone-recipes",
-                "version": 1,
-                "made": "2026-12-10",
-                "materials": materials,
-                "recipes": [recipe],
-            }
-        ),
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps(data), encoding="utf-8")
     return path
 
 
@@ -316,6 +313,39 @@ try:
     quiet_db = PhoneImportDialog(conn)
     check("the database file is read", quiet_db.load_file(from_db) is True)
     check("a database file does not warn", quiet_db.builtin_label.isHidden())
+
+    print("== a file that does not say which list it used ==")
+    silent = phone_file(
+        folder,
+        "phone-recipes-old.json",
+        5.0,
+        material="Unobtainium",
+        phone_id="phone-silent",
+        with_cobalt=False,
+        materials=None,
+    )
+    old = PhoneImportDialog(conn)
+    check("the old file is read", old.load_file(silent) is True)
+    check("the window warns", not old.builtin_label.isHidden())
+    old_warning = old.builtin_label.text()
+    check(
+        "the warning says the file does not say which list it used",
+        "does not say which material list" in old_warning,
+        old_warning,
+    )
+    check("the warning names the row", "Unobtainium" in old_warning, old_warning)
+    quiet_silent = phone_file(
+        folder,
+        "phone-recipes-old-clean.json",
+        5.0,
+        material="Silica",
+        phone_id="phone-silent-clean",
+        with_cobalt=False,
+        materials=None,
+    )
+    clean = PhoneImportDialog(conn)
+    check("a clean old file is read", clean.load_file(quiet_silent) is True)
+    check("it still warns that the list is unknown", not clean.builtin_label.isHidden())
 
     print("== the earlier imports ==")
     check("the window lists the imports already made", dialog4.history.rowCount() == 4,

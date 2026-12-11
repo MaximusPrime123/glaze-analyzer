@@ -168,21 +168,15 @@ class PhoneImportDialog(QDialog):
 
     def _show_list_warning(self) -> None:
         """Say when the file's names may not be the names in this library."""
-        if self._export is None or not phone_import.used_built_in_list(self._export):
+        if self._export is None:
             self.builtin_label.setVisible(False)
             return
-        missing = sorted({name for row in self._rows for name in row.unmatched})
-        text = (
-            "This file was made with the phone's built-in material list, not "
-            "your library. A row whose name is not in your library here is left "
-            "out of its recipe"
+        text = phone_import.list_warning(
+            self._export,
+            [name for row in self._rows for name in row.unmatched],
         )
-        if missing:
-            text += ": " + ", ".join(missing) + "."
-        else:
-            text += "; every row in it matched a material here."
         self.builtin_label.setText(text)
-        self.builtin_label.setVisible(True)
+        self.builtin_label.setVisible(bool(text))
 
     def _fill_history(self) -> None:
         """Show the last five files that came in."""

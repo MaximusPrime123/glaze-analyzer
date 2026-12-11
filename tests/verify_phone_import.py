@@ -152,6 +152,41 @@ def run_list_checks() -> None:
     check("a database file does not", phone_import.used_built_in_list(
         phone_import.parse_export(text_of({**PHONE_FILE, "materials": "database"}))) is False)
 
+    builtin_export = phone_import.parse_export(text_of(PHONE_FILE))
+    check(
+        "a built-in file's warning names the list and the row",
+        "built-in material list" in phone_import.list_warning(
+            builtin_export, ["CMC (Gum Solution)"])
+        and "CMC (Gum Solution)" in phone_import.list_warning(
+            builtin_export, ["CMC (Gum Solution)"]),
+        phone_import.list_warning(builtin_export, ["CMC (Gum Solution)"]),
+    )
+    quiet_export = phone_import.parse_export(
+        text_of({**PHONE_FILE, "materials": "database"})
+    )
+    check("a database file gets no warning", phone_import.list_warning(quiet_export, []) == "")
+    check(
+        "even with a row it cannot match",
+        phone_import.list_warning(quiet_export, ["Unobtainium"]) == "",
+    )
+
+    silent_export = phone_import.parse_export(
+        text_of({k: v for k, v in PHONE_FILE.items() if k != "materials"})
+    )
+    silent_warning = phone_import.list_warning(silent_export, ["Unobtainium"])
+    check("a file that does not say still warns", bool(silent_warning), silent_warning)
+    check(
+        "and says it does not say which list",
+        "does not say which material list" in silent_warning,
+        silent_warning,
+    )
+    check("and names the row it cannot match", "Unobtainium" in silent_warning, silent_warning)
+    check(
+        "a file that does not say, with every row matched, still warns",
+        "every row in it matched" in phone_import.list_warning(silent_export, []),
+        phone_import.list_warning(silent_export, []),
+    )
+
 
 def run_history_checks() -> None:
     print("== the short history ==")

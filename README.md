@@ -1906,7 +1906,9 @@ The file says which material list made it. When that is the phone's built-in
 list rather than this program's database, the window says so above the table,
 before the press: the built-in names are the ones this program ships with, so a
 row whose name is not in the library here is left out of its recipe, and the
-warning names those rows.
+warning names those rows. An older phone file that does not say which list it
+used warns as well, in its own words, because its names may be just as far from
+this library's.
 
 Every press that brings a file in adds one line to a short history
 (`phone_import_runs`, schema 9): the file's name, the day the phone made it and
@@ -1919,9 +1921,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (111 checks) and
-`verify_phone_import_dialog` (61 checks).
-All 3527 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (118 checks) and
+`verify_phone_import_dialog` (67 checks).
+All 3540 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

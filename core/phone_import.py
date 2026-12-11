@@ -325,6 +325,35 @@ def used_built_in_list(export: PhoneExport) -> bool:
     return library_source(export) == BUILT_IN_LIST
 
 
+def list_warning(export: PhoneExport, missing=()) -> str:
+    """The sentence the window shows about the file's material list.
+
+    Empty when the file came from this database: its names are this library's,
+    so a row that does not match means a real gap, not a different list. A file
+    made with the built-in list, or an older one that does not say, can carry
+    names this library does not have, so it says so before the press.
+    """
+    source = library_source(export)
+    if source == DATABASE_LIST:
+        return ""
+    names = sorted({str(name).strip() for name in missing if str(name).strip()})
+    if source == BUILT_IN_LIST:
+        text = (
+            "This file was made with the phone's built-in material list, not "
+            "your library. A row whose name is not in your library here is left "
+            "out of its recipe"
+        )
+    else:
+        text = (
+            "This file does not say which material list it used, so its names may "
+            "not be the names in your library. A row whose name is not in your "
+            "library here is left out of its recipe"
+        )
+    if names:
+        return text + ": " + ", ".join(names) + "."
+    return text + "; every row in it matched a material here."
+
+
 # ---------------------------------------------------------------------
 # Planning
 # ---------------------------------------------------------------------

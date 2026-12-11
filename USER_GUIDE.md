@@ -827,7 +827,8 @@ Things to know:
   list, the window shows a warning above the table before you press **Bring
   these in**. That list is the one this program ships with, so a row whose
   name is not in your library is left out of its recipe. The warning names
-  those rows.
+  those rows. An older phone file that does not say which list it used
+  warns too.
 - The file is removed after a good import, so it cannot come in twice. If a
   recipe names a material this program does not have, the file is kept. Fix the
   material, then import the same file again.
