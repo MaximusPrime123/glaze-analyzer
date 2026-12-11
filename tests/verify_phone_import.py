@@ -494,11 +494,60 @@ def run_file_checks() -> None:
     check("the plan reads a real database", rows[0].action == phone_import.ADD, rows[0].action)
 
 
+def run_find_checks() -> None:
+    print("== finding the newest file in Downloads ==")
+    folder = Path(tempfile.mkdtemp(prefix="phone_find_"))
+    older = folder / "phone-recipes-2026-12-01.json"
+    older.write_text("{}", encoding="utf-8")
+    os.utime(older, (1_000, 1_000))
+    newer = folder / "phone-recipes-2026-12-02.json"
+    newer.write_text("{}", encoding="utf-8")
+    os.utime(newer, (2_000, 2_000))
+    check("the newest file wins, not the last name",
+          phone_import.find_newest_export(folder) == newer)
+
+    deep = folder / "Mobile Devices"
+    deep.mkdir()
+    deepest = deep / "phone-recipes-2026-12-03.json"
+    deepest.write_text("{}", encoding="utf-8")
+    os.utime(deepest, (3_000, 3_000))
+    check("a file in a subfolder is found",
+          phone_import.find_newest_export(folder) == deepest)
+
+    (folder / "notes.json").write_text("{}", encoding="utf-8")
+    check("another .json file is ignored",
+          phone_import.find_newest_export(folder) == deepest)
+
+    two_down = folder / "a" / "b"
+    two_down.mkdir(parents=True)
+    second_level = two_down / "phone-recipes-2026-12-04.json"
+    second_level.write_text("{}", encoding="utf-8")
+    os.utime(second_level, (4_000, 4_000))
+    check("two levels of subfolders are searched",
+          phone_import.find_newest_export(folder) == second_level)
+    three_down = two_down / "c"
+    three_down.mkdir()
+    too_deep = three_down / "phone-recipes-2026-12-05.json"
+    too_deep.write_text("{}", encoding="utf-8")
+    os.utime(too_deep, (5_000, 5_000))
+    check("a third level of subfolders is not searched",
+          phone_import.find_newest_export(folder) == second_level)
+
+    empty = folder / "empty"
+    empty.mkdir()
+    check("an empty folder finds nothing", phone_import.find_newest_export(empty) is None)
+    check("a folder that is not there finds nothing",
+          phone_import.find_newest_export(folder / "missing") is None)
+    check("Downloads is under the home folder",
+          phone_import.default_downloads_dir() == Path.home() / "Downloads")
+
+
 def main() -> int:
     run_schema_checks()
     run_reading_checks()
     run_plan_checks()
     run_file_checks()
+    run_find_checks()
     print()
     for failure in failures:
         print(f"[FAIL] {failure}")

@@ -1595,6 +1595,9 @@ class MainWindow(QMainWindow):
     def _run_phone_import_dialog(self) -> PhoneImportDialog:
         dialog = PhoneImportDialog(self.conn, self)
         dialog.imported.connect(self._on_phone_recipes_imported)
+        # The file the phone just sent is usually the newest one in Downloads;
+        # loading it here saves the trip to the picker. Choosing by hand stays.
+        dialog.load_newest()
         dialog.exec()
         return dialog
 

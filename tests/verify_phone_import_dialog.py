@@ -237,6 +237,39 @@ try:
           models.get_recipe(conn, recipe_id).items[0].amount == 50.0,
           str(models.get_recipe(conn, recipe_id).items[0].amount))
 
+    print("== the newest file in Downloads is loaded by itself ==")
+    downloads = folder / "Downloads"
+    (downloads / "Mobile Devices").mkdir(parents=True)
+    older_file = phone_file(
+        downloads, "phone-recipes-2026-12-01.json", 30.0, phone_id="phone-old"
+    )
+    newer_file = phone_file(
+        downloads / "Mobile Devices",
+        "phone-recipes-2026-12-13.json",
+        30.0,
+        phone_id="phone-new",
+    )
+    os.utime(older_file, (1_000, 1_000))
+    os.utime(newer_file, (2_000, 2_000))
+    auto = PhoneImportDialog(conn)
+    check("the newest file is found", auto.load_newest(downloads) is True)
+    check(
+        "it is the newer one from the subfolder",
+        auto.path_label.text().startswith("phone-recipes-2026-12-13"),
+        auto.path_label.text(),
+    )
+    check("the table is filled from it", auto.table.rowCount() == 1)
+    check("choosing a file by hand still works", auto.load_file(older_file) is True)
+    empty = folder / "empty-downloads"
+    empty.mkdir()
+    quiet = PhoneImportDialog(conn)
+    check("an empty Downloads says so", quiet.load_newest(empty) is False)
+    check(
+        "and points at the picker",
+        "choose the file" in quiet.path_label.text().lower(),
+        quiet.path_label.text(),
+    )
+
     print("== a material the library does not have ==")
     unknown = phone_file(
         folder,

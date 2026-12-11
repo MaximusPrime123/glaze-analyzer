@@ -1896,13 +1896,19 @@ The whole import is one undo point: *Edit → Undo bulk change…* lists "Phone
 import" and puts the library back in one step, and an import that wrote nothing
 discards its point instead of offering an undo that would do nothing.
 
+Opening the window loads the newest `phone-recipes-*.json` in Downloads by
+itself: the folder, plus the two levels of subfolders under it, which covers
+the "Mobile Devices" folder an iPhone saves into. **Choose the phone file…**
+still opens the picker for any other file, and nothing is written until
+**Bring these in** is pressed.
+
 A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (87 checks) and
-`verify_phone_import_dialog` (43 checks).
-All 3484 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (95 checks) and
+`verify_phone_import_dialog` (49 checks).
+All 3499 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

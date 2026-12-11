@@ -454,10 +454,15 @@ def main() -> int:
             """Writes a recipe, as the real dialog would, and reports it."""
 
             changed = True
+            asked: list[str] = []
 
             def __init__(self, conn, *_args):
                 self.conn = conn
                 self.imported = _FakeSignal()
+
+            def load_newest(self) -> bool:
+                _PhoneDialog.asked.append("newest")
+                return False
 
             def exec(self) -> int:
                 save_recipe(
@@ -480,6 +485,11 @@ def main() -> int:
         finally:
             main_window_module.PhoneImportDialog = original_phone_dialog
 
+        check(
+            "the window asks for the newest file in Downloads",
+            _PhoneDialog.asked == ["newest"],
+            str(_PhoneDialog.asked),
+        )
         check(
             "the import wrote its recipe",
             window.conn.execute(

@@ -111,6 +111,23 @@ class PhoneImportDialog(QDialog):
         if path:
             self.load_file(Path(path))
 
+    def load_newest(self, folder: Optional[Path] = None) -> bool:
+        """Load the newest phone file in Downloads, without being asked.
+
+        This saves the trip to the picker when the file the phone just sent is
+        already there. Choosing a file by hand still works and is what the
+        button is for; nothing is written until Bring these in is pressed.
+        """
+        found = phone_import.find_newest_export(
+            folder if folder is not None else phone_import.default_downloads_dir()
+        )
+        if found is None:
+            self.path_label.setText(
+                "No phone-recipes file in Downloads \u2014 choose the file."
+            )
+            return False
+        return self.load_file(found)
+
     def load_file(self, path: Path) -> bool:
         """Read one file and fill the table. Returns False when the file is refused."""
         try:

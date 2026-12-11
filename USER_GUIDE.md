@@ -814,7 +814,9 @@ The phone app can save a recipe and send it back to this program.
    file named `phone-recipes-YYYY-MM-DD.json`.
 2. Send the file to this computer. Mail it to yourself, or put it in OneDrive
    and copy it here.
-3. Here, open **File → Import phone recipes…** and choose the file.
+3. Here, open **File → Import phone recipes…**. The window finds the
+   newest phone file in Downloads by itself, so choosing is optional. Press
+   **Choose the phone file…** only for a different file.
 4. The window shows each recipe and what will happen to it: **Add**,
    **Update**, **Already in your library**, or **Older than the copy in your
    library**. Press **Bring these in**.

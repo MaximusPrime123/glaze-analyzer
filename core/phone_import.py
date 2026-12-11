@@ -243,6 +243,51 @@ def parse_export(text: str, path: Optional[Path] = None) -> PhoneExport:
     )
 
 
+def default_downloads_dir() -> Path:
+    """Where the phone's file lands on this computer."""
+    return Path.home() / "Downloads"
+
+
+def _is_export_name(name: str) -> bool:
+    lowered = name.lower()
+    return lowered.startswith("phone-recipes-") and lowered.endswith(".json")
+
+
+def find_newest_export(folder: Path | str, depth: int = 3) -> Optional[Path]:
+    """The newest phone-recipes-*.json in a folder or its subfolders.
+
+    Safari can save the file into a subfolder of Downloads (an iPhone uses
+    "Mobile Devices"), so the top level alone is not enough. `depth` counts
+    levels: 3 means the folder itself and the two levels of subfolders under
+    it, which covers that case and keeps the search bounded on a Downloads
+    folder with a lot in it. Returns None when there is nothing to find.
+    """
+    root = Path(folder)
+    newest: Optional[Path] = None
+    newest_time = 0.0
+    level_folders = [(root, 1)]
+    while level_folders:
+        current, level = level_folders.pop()
+        try:
+            entries = list(current.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if entry.is_dir():
+                    if level < depth:
+                        level_folders.append((entry, level + 1))
+                    continue
+                if not entry.is_file() or not _is_export_name(entry.name):
+                    continue
+                modified = entry.stat().st_mtime
+            except OSError:
+                continue
+            if modified >= newest_time:
+                newest, newest_time = entry, modified
+    return newest
+
+
 def read_export(path: Path | str) -> PhoneExport:
     """Read a phone file from disk. Raises ValueError for a file it cannot use."""
     path = Path(path)
