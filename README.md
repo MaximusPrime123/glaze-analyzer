@@ -1848,8 +1848,8 @@ which does the same with the message box.
 ### Recipes from the phone
 
 The phone app can export the recipes made on it as one small JSON file
-(`phone-recipes-YYYY-MM-DD.json`): names, amounts and additions, no
-chemistry. *File → Import phone recipes…* reads it (`core/phone_import.py`),
+(`phone-recipes-YYYY-MM-DD.json`): names, cone, unit, amounts and additions,
+no chemistry. *File → Import phone recipes…* reads it (`core/phone_import.py`),
 shows what will happen to each recipe, and writes nothing until **Bring these
 in** is pressed.
 
@@ -1863,6 +1863,13 @@ out of this library carries this program's id in its own (`desktop-<id>`,
 saved again as `desktop-desktop-<id>`), so its first changed send updates that
 recipe instead of adding a copy; the link is then remembered as for any other
 phone recipe.
+
+Each recipe carries its unit (`grams` or `percent`), so a fixed-gram recipe
+kept on the phone comes back a gram recipe instead of the same numbers read as
+percentages -- 300 g no longer becomes 300 %. A file from an older phone app
+says nothing; then the copy here keeps the unit it already has, and a new
+recipe is a percent recipe. A file that names a different unit from the copy
+is an update, not "the same", even when the numbers match.
 
 The file is removed after a good import, so it cannot be brought in a second
 time by accident; a file with a recipe that could not be matched is kept, so
@@ -1921,9 +1928,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (118 checks) and
+New suites: `verify_phone_import` (130 checks) and
 `verify_phone_import_dialog` (67 checks).
-All 3540 automated checks pass across 83 suites.
+All 3552 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

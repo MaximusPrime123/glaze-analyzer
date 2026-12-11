@@ -630,6 +630,89 @@ def run_find_checks() -> None:
           phone_import.default_downloads_dir() == Path.home() / "Downloads")
 
 
+def run_unit_checks() -> None:
+    print("== a gram recipe keeps its unit ==")
+    conn = seeded_conn("phone_units")
+    silica = models.get_material_by_name(conn, "Silica")
+    cobalt = models.get_material_by_name(conn, "Cobalt Oxide")
+    recipe_id = models.save_recipe(
+        conn,
+        Recipe(id=None, name="Grams Glaze", target_cone="cone 6", amount_unit="grams"),
+        [(silica.id, 300.0, "grams", False), (cobalt.id, 1.0, "grams", True)],
+    )
+
+    def file_with(unit=None, name: str = "Grams Glaze", phone_id: str = ""):
+        recipe = {
+            "id": phone_id or f"desktop-{recipe_id}",
+            "name": name,
+            "cone": "cone 6",
+            "items": [
+                {"name": "Silica", "amount": 300},
+                {"name": "Cobalt Oxide", "amount": 1, "isAddition": True},
+            ],
+        }
+        if unit is not None:
+            recipe["unit"] = unit
+        return phone_import.parse_export(text_of({
+            "format": "glaze-phone-recipes",
+            "version": 1,
+            "made": "2026-12-11",
+            "materials": "database",
+            "recipes": [recipe],
+        }))
+
+    check("the file's unit is read", file_with("grams").recipes[0].unit == "grams")
+    check("a file that does not say has no unit", file_with().recipes[0].unit is None)
+    check("an unknown unit is not guessed", file_with("ounces").recipes[0].unit is None)
+
+    old_rows = phone_import.plan_import(conn, file_with())
+    check(
+        "an old file does not turn a gram recipe into percent",
+        old_rows[0].action == phone_import.SAME,
+        old_rows[0].action,
+    )
+    phone_import.apply_import(conn, file_with())
+    check(
+        "the recipe is still grams after it",
+        models.get_recipe(conn, recipe_id).amount_unit == "grams",
+        str(models.get_recipe(conn, recipe_id).amount_unit),
+    )
+
+    grams_rows = phone_import.plan_import(conn, file_with("grams"))
+    check(
+        "a file that says grams matches the gram copy",
+        grams_rows[0].action == phone_import.SAME,
+        grams_rows[0].action,
+    )
+    percent_rows = phone_import.plan_import(conn, file_with("percent"))
+    check(
+        "a file that says percent is a change, even with the same numbers",
+        percent_rows[0].action == phone_import.UPDATE,
+        percent_rows[0].action,
+    )
+    phone_import.apply_import(conn, file_with("percent"), percent_rows)
+    after = models.get_recipe(conn, recipe_id)
+    check("the copy becomes a percent recipe", after.amount_unit == "percent", after.amount_unit)
+    check(
+        "the numbers stay as the file wrote them",
+        after.items[0].amount == 300.0,
+        str(after.items[0].amount),
+    )
+
+    fresh = seeded_conn("phone_units_new")
+    new_rows = phone_import.plan_import(
+        fresh, file_with("grams", name="Bone Ash Test", phone_id="phone-grams")
+    )
+    check("a new gram recipe is added", new_rows[0].action == phone_import.ADD, new_rows[0].action)
+    phone_import.apply_import(fresh, file_with("grams", name="Bone Ash Test", phone_id="phone-grams"), new_rows)
+    added = [r for r in models.list_recipes(fresh) if r.name == "Bone Ash Test"][0]
+    check("and written as a gram recipe", added.amount_unit == "grams", added.amount_unit)
+    check(
+        "with its gram rows",
+        models.get_recipe(fresh, added.id).items[0].amount == 300.0,
+    )
+
+
 def main() -> int:
     run_schema_checks()
     run_reading_checks()
@@ -638,6 +721,7 @@ def main() -> int:
     run_find_checks()
     run_list_checks()
     run_history_checks()
+    run_unit_checks()
     print()
     for failure in failures:
         print(f"[FAIL] {failure}")

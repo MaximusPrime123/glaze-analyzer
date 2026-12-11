@@ -829,6 +829,9 @@ Things to know:
   name is not in your library is left out of its recipe. The warning names
   those rows. An older phone file that does not say which list it used
   warns too.
+- The file names each recipe's unit, **grams** or **percent**, so a fixed-gram
+  recipe comes back a gram recipe. An older file that does not say keeps the
+  unit your copy already has.
 - The file is removed after a good import, so it cannot come in twice. If a
   recipe names a material this program does not have, the file is kept. Fix the
   material, then import the same file again.

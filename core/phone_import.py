@@ -7,6 +7,7 @@ The phone app writes one small JSON file (see the phone app's core/export.js):
     {"format": "glaze-phone-recipes", "version": 1, "made": "2026-12-10",
      "materials": "database",
      "recipes": [{"id": "...", "name": "Floating Blue", "cone": "cone 6",
+                  "unit": "percent",
                   "items": [{"name": "Silica", "amount": 25,
                              "isAddition": false}]}]}
 
@@ -81,6 +82,9 @@ class PhoneRecipe:
     phone_id: str
     name: str
     cone: str = ""
+    # "grams" or "percent"; None when the file does not say (an older app).
+    # Without this, a 300 g recipe comes back as 300 %.
+    unit: Optional[str] = None
     items: list[dict] = field(default_factory=list)  # name, amount, is_addition
     saved_at: int = 0  # when the phone last saved it, in ms; 0 = not in the file
 
@@ -197,6 +201,12 @@ def _saved_at(value: object) -> int:
         return 0
 
 
+def _unit(value: object) -> Optional[str]:
+    """The file's unit for its amounts; None when it does not say or is not known."""
+    text = str(value or "").strip().lower()
+    return text if text in ("grams", "percent") else None
+
+
 def parse_export(text: str, path: Optional[Path] = None) -> PhoneExport:
     """Read the file's text. Raises ValueError with a sentence the user can act on."""
     try:
@@ -231,6 +241,7 @@ def parse_export(text: str, path: Optional[Path] = None) -> PhoneExport:
                 phone_id=str(entry.get("id") or "").strip() or f"unnamed-{len(recipes)}",
                 name=str(entry.get("name") or "").strip() or "Untitled",
                 cone=str(entry.get("cone") or "").strip(),
+                unit=_unit(entry.get("unit")),
                 items=items,
                 saved_at=_saved_at(entry.get("savedAt")),
             )
@@ -498,7 +509,13 @@ def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRo
             here = models.get_recipe(conn, previous)
             if older:
                 row.action = OLD
-            elif here is not None and _existing_signature(here) == _matched_signature(matched):
+            elif (
+                here is not None
+                and _existing_signature(here) == _matched_signature(matched)
+                # A file that says grams for a percent copy is a change, even
+                # with the same numbers: 300 g is not 300 %.
+                and (recipe.unit is None or (here.amount_unit or "percent") == recipe.unit)
+            ):
                 # The rows did not change on the phone. Write nothing: a save
                 # would bump the recipe and could add a history entry for an
                 # edit nobody made. A real phone edit has different rows, and
@@ -589,22 +606,31 @@ def apply_import(
                 summary.skipped += 1
             continue
 
+        # The phone file holds names, cone, unit and amounts only. An update
+        # must not clear the recipe's other fields -- notes, tags, the batch it
+        # is mixed at -- so they are carried over from the copy being updated.
+        here = models.get_recipe(conn, row.recipe_id) if action == UPDATE else None
+
+        # A file that does not say keeps the copy's unit (an older file cannot
+        # mean to change it); a new recipe is a percent recipe unless it says.
+        if row.recipe.unit is not None:
+            unit = row.recipe.unit
+        elif here is not None:
+            unit = here.amount_unit or "percent"
+        else:
+            unit = "percent"
+
         items = []
         for item in row.recipe.items:
             material_id = materials.get(item["name"].strip().lower())
             if material_id is None:
                 continue
-            items.append((material_id, item["amount"], "percent", item["is_addition"]))
-
-        # The phone file holds names, cone and amounts only. An update must
-        # not clear the recipe's other fields -- notes, tags, the batch it is
-        # mixed at -- so they are carried over from the copy being updated.
-        here = models.get_recipe(conn, row.recipe_id) if action == UPDATE else None
+            items.append((material_id, item["amount"], unit, item["is_addition"]))
         recipe = models.Recipe(
             id=row.recipe_id if action == UPDATE else None,
             name=row.new_name or row.recipe.name,
             target_cone=row.recipe.cone or None,
-            amount_unit="percent",
+            amount_unit=unit,
             notes=here.notes if here is not None else "",
             tags=here.tags if here is not None else "",
             batch_weight=here.batch_weight if here is not None else 1000.0,
