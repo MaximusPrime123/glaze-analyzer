@@ -171,6 +171,18 @@ try:
         and json.loads(kept.read_text(encoding="utf-8"))["format"] == "glaze-phone-recipes",
     )
     check(
+        "the copy is linked to the import, for an undo to offer it",
+        conn.execute(
+            "SELECT copy_path FROM phone_import_runs ORDER BY id DESC LIMIT 1"
+        ).fetchone()["copy_path"]
+        == str(kept),
+        str(
+            conn.execute(
+                "SELECT copy_path FROM phone_import_runs ORDER BY id DESC LIMIT 1"
+            ).fetchone()["copy_path"]
+        ),
+    )
+    check(
         "the message says where the copy is",
         "phone_imports" in text and first.name in text,
         text,

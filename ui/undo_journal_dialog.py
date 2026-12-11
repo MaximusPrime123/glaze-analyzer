@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core import phone_import
 from core.undo_journal import UndoPoint, list_undo_points, restore_point
 from ui.table_cells import compact_table, tooltip_cells
 
@@ -80,6 +81,12 @@ class UndoJournalDialog(QDialog):
         compact_table(self.table, fit_columns=(0, 2), stretch_columns=(1,))
         self.table.itemSelectionChanged.connect(self._update_buttons)
         layout.addWidget(self.table, 1)
+
+        # Says what happened to a phone copy after an undo, when there was one.
+        self.status_label = QLabel("", self)
+        self.status_label.setWordWrap(True)
+        self.status_label.setVisible(False)
+        layout.addWidget(self.status_label)
 
         buttons = QHBoxLayout()
         self.undo_button = QPushButton("Undo selected change", self)
@@ -144,9 +151,33 @@ class UndoJournalDialog(QDialog):
             self.refresh()
             return ""
         self.refresh()
+        self._offer_copy_removal(point.id)
         self.points_changed.emit()
         self.undone.emit(label)
         return label
+
+    def _offer_copy_removal(self, point_id: int) -> None:
+        """Ask once whether to remove the copy a phone import kept."""
+        self.status_label.setVisible(False)
+        copies = phone_import.copies_for_point(self._conn, point_id)
+        if not copies:
+            return
+        names = "\n".join(path.name for path in copies)
+        folder = copies[0].parent.name
+        if not self.confirm(
+            "Remove the phone copy too?",
+            f"The undo took the imported recipes back, but the copy the import "
+            f"kept is still in {folder}:\n\n{names}\n\nRemove it? That file "
+            "could not be brought in again.",
+        ):
+            return
+        removed = phone_import.remove_copies(self._conn, point_id)
+        if removed:
+            word = "copy" if len(removed) == 1 else "copies"
+            self.status_label.setText(
+                f"Removed {len(removed)} {word} from {folder}."
+            )
+            self.status_label.setVisible(True)
 
     def _ask_confirmation(self, title: str, text: str) -> bool:
         answer = QMessageBox.question(

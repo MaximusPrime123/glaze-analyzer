@@ -856,8 +856,10 @@ Things to know:
 - If an import was wrong, open **Edit → Undo bulk change…** and choose
   **Phone import**. It puts the library back in one step, and the history
   line for that import then ends **undone**, so the list does not claim
-  recipes that are gone. An import that wrote nothing does not appear in
-  that list.
+  recipes that are gone. It then asks once whether to remove the copy the
+  import kept: say **Yes** and that file goes from `data\phone_imports`
+  too, so it cannot be brought in again. An import that wrote nothing does
+  not appear in that list.
 - The window keeps a short list of the last five imports under the table:
   the file's name, the day the phone made it, and what it changed, such as
   "1 added" or "2 updated". A good import removes the file, but the copy

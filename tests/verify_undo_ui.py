@@ -183,6 +183,89 @@ try:
 finally:
     conn.close()
 
+print()
+print("== undoing a phone import offers to remove its copy ==")
+from core import phone_import
+
+conn = seeded_conn("undo_phone_copy")
+try:
+    class Answers:
+        """Stand in for the question box: one answer per question, in order."""
+
+        def __init__(self, replies: list[bool]) -> None:
+            self.replies = list(replies)
+            self.asked: list[tuple[str, str]] = []
+
+        def __call__(self, title: str, text: str) -> bool:
+            self.asked.append((title, text))
+            return self.replies.pop(0)
+
+    def linked_import(label: str) -> tuple[int, Path]:
+        """A point with one history line that names a real copy, as an import leaves."""
+        point = record_undo_point(conn, label)
+        copies_folder = phone_import.copy_folder(conn)
+        copies_folder.mkdir(parents=True, exist_ok=True)
+        copy = copies_folder / f"phone-recipes-2026-12-1{point}.json"
+        copy.write_text("{}", encoding="utf-8")
+        conn.execute(
+            "INSERT INTO phone_import_runs (file_name, made, added, undo_point, copy_path) "
+            "VALUES (?, '2026-12-10', 1, ?, ?)",
+            (copy.name, point, str(copy)),
+        )
+        conn.commit()
+        return point, copy
+
+    point, copy = linked_import("Phone import")
+    dialog = UndoJournalDialog(conn)
+    dialog.table.selectRow(0)
+    answers = Answers([True, False])
+    dialog.confirm = answers
+    dialog.undo_selected()
+    check("it asks about the undo first, then the copy", len(answers.asked) == 2, str(answers.asked))
+    check(
+        "the second question is the copy question",
+        "copy" in answers.asked[1][0].lower(),
+        answers.asked[1][0],
+    )
+    check("the question names the file", copy.name in answers.asked[1][1], answers.asked[1][1])
+    check("the question names the folder", copy.parent.name in answers.asked[1][1], answers.asked[1][1])
+    check("a No keeps the copy", copy.is_file())
+    check(
+        "and the window says nothing was removed",
+        dialog.status_label.isHidden() and dialog.status_label.text() == "",
+        dialog.status_label.text(),
+    )
+
+    point, copy = linked_import("Phone import")
+    dialog = UndoJournalDialog(conn)
+    dialog.table.selectRow(0)
+    answers = Answers([True, True])
+    dialog.confirm = answers
+    dialog.undo_selected()
+    check("a Yes removes the copy", not copy.is_file())
+    check(
+        "and says so",
+        not dialog.status_label.isHidden()
+        and "Removed 1 copy" in dialog.status_label.text(),
+        dialog.status_label.text(),
+    )
+
+    # Any other bulk change asks once, about the undo only.
+    point = record_undo_point(conn, "Merge materials")
+    dialog = UndoJournalDialog(conn)
+    dialog.table.selectRow(0)
+    answers = Answers([True])
+    dialog.confirm = answers
+    dialog.undo_selected()
+    check(
+        "a change with no copy asks one question only",
+        len(answers.asked) == 1,
+        str(answers.asked),
+    )
+    check("and the copy line stays hidden", dialog.status_label.isHidden())
+finally:
+    conn.close()
+
 total = len(passed) + len(failures)
 print(f"\n{len(passed)} passed, {len(failures)} failed")
 if failures:

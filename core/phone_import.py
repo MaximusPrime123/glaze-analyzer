@@ -724,6 +724,65 @@ def link_run_to_point(conn: sqlite3.Connection, point_id: int) -> None:
     conn.commit()
 
 
+def link_copy(conn: sqlite3.Connection, path: Optional[Path]) -> None:
+    """Remember which copy the newest history line left in the folder.
+
+    The copy is written after the import is recorded, so it is linked here
+    rather than in `record_import`. A file that was not copied leaves the
+    column empty, and an undo then has nothing to offer to remove.
+    """
+    if path is None:
+        return
+    conn.execute(
+        "UPDATE phone_import_runs SET copy_path = ? "
+        "WHERE id = (SELECT max(id) FROM phone_import_runs)",
+        (str(Path(path)),),
+    )
+    conn.commit()
+
+
+def copies_for_point(conn: sqlite3.Connection, point_id: int) -> list[Path]:
+    """The copies the imports for an undo point left behind, newest first.
+
+    Only files that are still in this database's copy folder count: a row that
+    names somewhere else must never lead an undo to delete it.
+    """
+    folder = copy_folder(conn)
+    if folder is None:
+        return []
+    try:
+        folder = folder.resolve()
+    except OSError:
+        return []
+    rows = conn.execute(
+        "SELECT copy_path FROM phone_import_runs "
+        "WHERE undo_point = ? AND copy_path <> '' ORDER BY id DESC",
+        (int(point_id),),
+    ).fetchall()
+    copies = []
+    for row in rows:
+        try:
+            path = Path(str(row["copy_path"])).resolve()
+        except (IndexError, KeyError, OSError, TypeError):
+            continue
+        if path.parent == folder and path.is_file():
+            copies.append(path)
+    return copies
+
+
+def remove_copies(conn: sqlite3.Connection, point_id: int) -> list[Path]:
+    """Delete the copies an undo point left behind. Returns the files removed."""
+    removed = [path for path in copies_for_point(conn, point_id) if delete_file(path)]
+    if removed:
+        conn.execute(
+            "UPDATE phone_import_runs SET copy_path = '' "
+            "WHERE undo_point = ? AND copy_path <> ''",
+            (int(point_id),),
+        )
+        conn.commit()
+    return removed
+
+
 def mark_runs_undone(conn: sqlite3.Connection, point_id: int) -> int:
     """Mark the history lines an undo has taken back. Returns how many changed."""
     cursor = conn.execute(

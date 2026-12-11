@@ -294,6 +294,8 @@ class PhoneImportDialog(QDialog):
                 # Keep a copy before the original goes: the import can be
                 # wrong, and undo is not the only way back such a file.
                 copy = phone_import.keep_copy(self._conn, self._export.path)
+                # Linked to this import, so an undo can offer to remove it.
+                phone_import.link_copy(self._conn, copy)
                 if phone_import.delete_file(self._export.path):
                     message += (
                         f" The file {self._export.path.name} was removed, so an "

@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -162,7 +162,10 @@ CREATE TABLE IF NOT EXISTS phone_import_runs (
     -- The journal does not snapshot this table, so the line would otherwise
     -- keep claiming recipes an undo has taken away.
     undo_point          INTEGER NOT NULL DEFAULT 0,
-    undone_at           TEXT NOT NULL DEFAULT ''
+    undone_at           TEXT NOT NULL DEFAULT '',
+    -- The copy this import left in phone_imports, so an undo can offer to
+    -- remove that one file and not another import's copy.
+    copy_path           TEXT NOT NULL DEFAULT ''
 );
 
 -- ---------------------------------------------------------------------
@@ -483,6 +486,7 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     _add_missing_columns(conn, "phone_import_runs", {
         "undo_point": "undo_point INTEGER NOT NULL DEFAULT 0",
         "undone_at": "undone_at TEXT NOT NULL DEFAULT ''",
+        "copy_path": "copy_path TEXT NOT NULL DEFAULT ''",
     })
     _add_missing_columns(conn, "inventory", {
         "supplier_id": "supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",

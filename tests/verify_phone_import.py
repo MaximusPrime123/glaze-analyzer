@@ -813,6 +813,75 @@ def run_undo_checks() -> None:
     )
 
 
+def run_copy_undo_checks() -> None:
+    print("== the copy an undone import kept ==")
+    from core.undo_journal import record_undo_point, restore_point
+
+    conn = seeded_conn("phone_copy_undo")
+    folder = Path(tempfile.mkdtemp(prefix="phone_copy_undo_"))
+    phone_file = folder / "phone-recipes-2026-12-10.json"
+    phone_file.write_text(text_of(PHONE_FILE), encoding="utf-8")
+
+    point = record_undo_point(conn, "Phone import")
+    phone_import.apply_import(conn, phone_import.read_export(phone_file))
+    phone_import.link_run_to_point(conn, point)
+    copy = phone_import.keep_copy(conn, phone_file)
+    phone_import.link_copy(conn, copy)
+    copies_folder = phone_import.copy_folder(conn)
+
+    check("the import kept a copy", copy is not None and copy.is_file(), str(copy))
+    check("in the copies folder", copy.parent == copies_folder, str(copy.parent))
+    check(
+        "the undo point names that one copy",
+        phone_import.copies_for_point(conn, point) == [copy],
+        str(phone_import.copies_for_point(conn, point)),
+    )
+    check(
+        "another point has none",
+        phone_import.copies_for_point(conn, point + 99) == [],
+        str(phone_import.copies_for_point(conn, point + 99)),
+    )
+    check("nothing is removed until you agree", copy.is_file())
+
+    # A row that names a file outside the folder must never lead an undo to
+    # delete it: the column is text, and an old or edited row could say anything.
+    outside = folder / "somewhere-else.json"
+    outside.write_text("{}", encoding="utf-8")
+    conn.execute(
+        "UPDATE phone_import_runs SET copy_path = ? WHERE undo_point = ?",
+        (str(outside), point),
+    )
+    conn.commit()
+    check(
+        "a file outside the folder is not offered",
+        phone_import.copies_for_point(conn, point) == [],
+        str(phone_import.copies_for_point(conn, point)),
+    )
+    check(
+        "and nothing outside is removed",
+        phone_import.remove_copies(conn, point) == [],
+        str(phone_import.remove_copies(conn, point)),
+    )
+    check("the outside file is untouched", outside.is_file())
+
+    conn.execute(
+        "UPDATE phone_import_runs SET copy_path = ? WHERE undo_point = ?",
+        (str(copy), point),
+    )
+    conn.commit()
+    restore_point(conn, point)
+    check("the undo on its own keeps the copy", copy.is_file())
+    check("the copy is offered after the undo", phone_import.copies_for_point(conn, point) == [copy])
+    removed = phone_import.remove_copies(conn, point)
+    check("removing takes that copy", removed == [copy], str(removed))
+    check("the file is gone", not copy.is_file())
+    check(
+        "a second removal has nothing to do",
+        phone_import.remove_copies(conn, point) == [],
+        str(phone_import.remove_copies(conn, point)),
+    )
+
+
 def run_kept_reason_checks() -> None:
     print("== why a file is kept ==")
     export = phone_import.parse_export(text_of(PHONE_FILE))
@@ -954,6 +1023,7 @@ def main() -> int:
     run_copy_checks()
     run_prune_checks()
     run_undo_checks()
+    run_copy_undo_checks()
     print()
     for failure in failures:
         print(f"[FAIL] {failure}")
