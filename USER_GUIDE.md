@@ -944,6 +944,11 @@ Back up first. Then delete the recipes you do not want, or use
 **Tools → Library archive…** to export what you want to keep and start a fresh
 database.
 
+**The phone page says "A newer version is ready."**
+Your phone still holds the old copy of the page. Tap **Reload** on that
+note. The phone then opens the new copy. If the note comes back, the phone
+has no signal: open the page again when you are online.
+
 ## 39. Words used in this guide
 
 **Batch weight** — the total grams of base materials you are going to mix.
