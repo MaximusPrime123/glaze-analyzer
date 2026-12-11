@@ -299,6 +299,33 @@ def read_export(path: Path | str) -> PhoneExport:
 
 
 # ---------------------------------------------------------------------
+# Which material list the phone used
+# ---------------------------------------------------------------------
+
+DATABASE_LIST = "database"
+BUILT_IN_LIST = "builtin"
+
+
+def library_source(export: PhoneExport) -> str:
+    """Which material list the file was made with.
+
+    "database" means the phone was given this program's database, so its names
+    should be here. "builtin" means it used the phone's own starting list (the
+    materials this program ships with), whose names may since have changed
+    here. "unknown" is an older file that does not say.
+    """
+    value = (export.materials or "").strip().lower()
+    if value in (DATABASE_LIST, BUILT_IN_LIST):
+        return value
+    return "unknown"
+
+
+def used_built_in_list(export: PhoneExport) -> bool:
+    """True when the file may carry names this library no longer has."""
+    return library_source(export) == BUILT_IN_LIST
+
+
+# ---------------------------------------------------------------------
 # Planning
 # ---------------------------------------------------------------------
 
@@ -570,8 +597,92 @@ def apply_import(
         else:
             summary.added += 1
 
+    record_import(conn, export, summary)
     conn.commit()
     return summary
+
+
+def change_text(
+    added: int = 0,
+    copied: int = 0,
+    updated: int = 0,
+    same: int = 0,
+    skipped: int = 0,
+    older: int = 0,
+    conflicts: int = 0,
+) -> str:
+    """What an import changed, in the words the window shows."""
+    parts = []
+    if added:
+        parts.append(f"{added} added")
+    if copied:
+        parts.append(f"{copied} added as copies")
+    if updated:
+        parts.append(f"{updated} updated")
+    if same:
+        parts.append(f"{same} already in your library")
+    if skipped:
+        parts.append(f"{skipped} skipped")
+    if older:
+        parts.append(f"{older} older copy kept as it is")
+    if conflicts:
+        parts.append(f"{conflicts} kept because your copy changed here")
+    return ", ".join(parts) if parts else "nothing to do"
+
+
+def record_import(
+    conn: sqlite3.Connection, export: PhoneExport, summary: ImportSummary
+) -> None:
+    """Keep one line of history: which file came in and what it changed."""
+    conn.execute(
+        "INSERT INTO phone_import_runs (file_name, made, added, copied, updated, "
+        "same, skipped, older, conflicts, unmatched) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            export.path.name if export.path is not None else "",
+            export.made,
+            summary.added,
+            summary.copied,
+            summary.updated,
+            summary.same,
+            summary.skipped,
+            summary.older,
+            summary.conflicts,
+            json.dumps(sorted(set(summary.unmatched))),
+        ),
+    )
+
+
+def history_entries(conn: sqlite3.Connection, limit: int = 5) -> list[dict]:
+    """The last few imports, newest first, ready to show in the window."""
+    entries: list[dict] = []
+    for row in conn.execute(
+        "SELECT * FROM phone_import_runs ORDER BY id DESC LIMIT ?", (max(0, int(limit)),)
+    ).fetchall():
+        try:
+            unmatched = json.loads(row["unmatched"] or "[]")
+        except (TypeError, ValueError):
+            unmatched = []
+        text = change_text(
+            added=row["added"],
+            copied=row["copied"],
+            updated=row["updated"],
+            same=row["same"],
+            skipped=row["skipped"],
+            older=row["older"],
+            conflicts=row["conflicts"],
+        )
+        if unmatched:
+            text += " \u2014 not in your library: " + ", ".join(str(n) for n in unmatched)
+        entries.append(
+            {
+                "file_name": str(row["file_name"] or "a file"),
+                "made": str(row["made"] or ""),
+                "imported_at": str(row["imported_at"] or ""),
+                "what_changed": text,
+            }
+        )
+    return entries
 
 
 def may_delete_source(rows: list[PlannedRow]) -> bool:

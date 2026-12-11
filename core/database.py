@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -137,6 +137,27 @@ CREATE TABLE IF NOT EXISTS phone_imports (
     -- newer phone file must not overwrite that edit without being asked.
     desktop_signature   TEXT NOT NULL DEFAULT '',
     imported_at         TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ---------------------------------------------------------------------
+-- Phone import runs: one row per file brought in, so the window can show
+-- a short history of which file came in and what it changed. The counts
+-- are what the import did at that moment; they are a record, not a source
+-- of truth for the library.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS phone_import_runs (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    file_name           TEXT NOT NULL DEFAULT '',
+    made                TEXT NOT NULL DEFAULT '',   -- the day the phone wrote it
+    imported_at         TEXT NOT NULL DEFAULT (datetime('now')),
+    added               INTEGER NOT NULL DEFAULT 0,
+    copied              INTEGER NOT NULL DEFAULT 0,
+    updated             INTEGER NOT NULL DEFAULT 0,
+    same                INTEGER NOT NULL DEFAULT 0,
+    skipped             INTEGER NOT NULL DEFAULT 0,
+    older               INTEGER NOT NULL DEFAULT 0,
+    conflicts           INTEGER NOT NULL DEFAULT 0,
+    unmatched           TEXT NOT NULL DEFAULT '[]'  -- JSON list of names, for the line
 );
 
 -- ---------------------------------------------------------------------

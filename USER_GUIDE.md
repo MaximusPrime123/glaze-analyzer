@@ -821,8 +821,13 @@ The phone app can save a recipe and send it back to this program.
    **Update**, **Already in your library**, or **Older than the copy in your
    library**. Press **Bring these in**.
 
-Two things to know:
+Things to know:
 
+- The file says which material list it used. If it was the phone's built-in
+  list, the window shows a warning above the table before you press **Bring
+  these in**. That list is the one this program ships with, so a row whose
+  name is not in your library is left out of its recipe. The warning names
+  those rows.
 - The file is removed after a good import, so it cannot come in twice. If a
   recipe names a material this program does not have, the file is kept. Fix the
   material, then import the same file again.
@@ -839,6 +844,10 @@ Two things to know:
 - If an import was wrong, open **Edit → Undo bulk change…** and choose
   **Phone import**. It puts the library back in one step. An import that
   wrote nothing does not appear in that list.
+- The window keeps a short list of the last five imports under the table:
+  the file's name, the day the phone made it, and what it changed, such as
+  "1 added" or "2 updated". A good import removes the file, so that line
+  is the only record of it. Undo does not remove the line.
 
 ## 32. Library archive
 

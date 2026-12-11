@@ -68,6 +68,7 @@ def phone_file(
     material: str = "Silica",
     phone_id: str = "phone-a",
     with_cobalt: bool = True,
+    materials: str = "builtin",
 ) -> Path:
     items = [{"name": material, "amount": amount}]
     if with_cobalt:
@@ -87,7 +88,7 @@ def phone_file(
                 "format": "glaze-phone-recipes",
                 "version": 1,
                 "made": "2026-12-10",
-                "materials": "builtin",
+                "materials": materials,
                 "recipes": [recipe],
             }
         ),
@@ -290,6 +291,57 @@ try:
     check("the button is off, so the file stays for another try",
           not dialog4.import_button.isEnabled())
     check("the file is still there", unknown.exists())
+
+    print("== a file made with the built-in material list ==")
+    check(
+        "the window warns before the press",
+        not dialog4.builtin_label.isHidden(),
+    )
+    warning = dialog4.builtin_label.text()
+    check("the warning names the built-in list", "built-in material list" in warning, warning)
+    check("the warning names the row that cannot match", "Unobtainium" in warning, warning)
+    check(
+        "the warning says the row is left out",
+        "left out of its recipe" in warning,
+        warning,
+    )
+    from_db = phone_file(
+        folder,
+        "phone-recipes-db.json",
+        5.0,
+        material="Silica",
+        phone_id="phone-db",
+        materials="database",
+    )
+    quiet_db = PhoneImportDialog(conn)
+    check("the database file is read", quiet_db.load_file(from_db) is True)
+    check("a database file does not warn", quiet_db.builtin_label.isHidden())
+
+    print("== the earlier imports ==")
+    check("the window lists the imports already made", dialog4.history.rowCount() == 4,
+          str(dialog4.history.rowCount()))
+    from_db.unlink()
+    newest = PhoneImportDialog(conn)
+    check("earlier imports are shown in a new window", newest.history.rowCount() >= 3,
+          str(newest.history.rowCount()))
+    files = [
+        newest.history.item(row, 0).text() if newest.history.item(row, 0) else ""
+        for row in range(newest.history.rowCount())
+    ]
+    check("one line names a file that came in",
+          any("phone-recipes-2026-12-10.json" == name for name in files), str(files))
+    changed_column = newest.history.item(0, 2).text() if newest.history.item(0, 2) else ""
+    check("the line says what changed", bool(changed_column), changed_column)
+
+    fresh = get_connection(folder / "fresh.db")
+    try:
+        seed_materials(fresh)
+        bare = PhoneImportDialog(fresh)
+        check("with no imports the table is hidden", bare.history.isHidden())
+        check("and the label says so", "no phone file has come in yet" in bare.history_label.text(),
+              bare.history_label.text())
+    finally:
+        fresh.close()
 finally:
     conn.close()
     shutil.rmtree(folder, ignore_errors=True)

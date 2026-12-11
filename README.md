@@ -1902,13 +1902,26 @@ the "Mobile Devices" folder an iPhone saves into. **Choose the phone file…**
 still opens the picker for any other file, and nothing is written until
 **Bring these in** is pressed.
 
+The file says which material list made it. When that is the phone's built-in
+list rather than this program's database, the window says so above the table,
+before the press: the built-in names are the ones this program ships with, so a
+row whose name is not in the library here is left out of its recipe, and the
+warning names those rows.
+
+Every press that brings a file in adds one line to a short history
+(`phone_import_runs`, schema 9): the file's name, the day the phone made it and
+what it changed ("1 added", "2 updated", "1 already in your library", and any
+row it could not match). The window shows the last five. Because a good import
+removes the file, that line is the only record of it, and undoing the import
+does not remove it.
+
 A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (95 checks) and
-`verify_phone_import_dialog` (49 checks).
-All 3499 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (111 checks) and
+`verify_phone_import_dialog` (61 checks).
+All 3527 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

@@ -44,7 +44,7 @@ class PhoneImportDialog(QDialog):
         self.changed = False
 
         self.setWindowTitle("Import phone recipes")
-        self.resize(780, 470)
+        self.resize(780, 580)
 
         layout = QVBoxLayout(self)
         intro = QLabel(
@@ -65,6 +65,15 @@ class PhoneImportDialog(QDialog):
         self.path_label.setStyleSheet("color: #666;")
         pick.addWidget(self.path_label, 1)
         layout.addLayout(pick)
+
+        # Shown only for a file made with the phone's own material list: the
+        # names in it may not be the names in this library, and a row that
+        # cannot be matched is left out of its recipe. Said before the press.
+        self.builtin_label = QLabel("", self)
+        self.builtin_label.setWordWrap(True)
+        self.builtin_label.setStyleSheet("color: #8a5a00;")
+        self.builtin_label.setVisible(False)
+        layout.addWidget(self.builtin_label)
 
         self.table = QTableWidget(0, 3, self)
         self.table.setHorizontalHeaderLabels(["Recipe", "What will happen", "Not in your library"])
@@ -88,6 +97,21 @@ class PhoneImportDialog(QDialog):
         self.summary_label = QLabel("", self)
         self.summary_label.setWordWrap(True)
         layout.addWidget(self.summary_label)
+
+        # The last few files that came in, with what each one changed. A file
+        # is removed after a good import, so this is the only record of it.
+        self.history_label = QLabel("Earlier imports", self)
+        layout.addWidget(self.history_label)
+        self.history = QTableWidget(0, 3, self)
+        self.history.setHorizontalHeaderLabels(["File", "Made", "What it changed"])
+        self.history.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.history.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self.history.horizontalHeader().setStretchLastSection(True)
+        self.history.setColumnWidth(0, 240)
+        self.history.setColumnWidth(1, 100)
+        self.history.setMaximumHeight(112)
+        layout.addWidget(self.history)
+        self._fill_history()
 
         buttons = QDialogButtonBox(self)
         self.import_button = buttons.addButton(
@@ -139,7 +163,43 @@ class PhoneImportDialog(QDialog):
         self._export, self._rows = export, rows
         self.path_label.setText(f"{path.name} — made {export.made or 'on an unknown day'}")
         self._fill(rows)
+        self._show_list_warning()
         return True
+
+    def _show_list_warning(self) -> None:
+        """Say when the file's names may not be the names in this library."""
+        if self._export is None or not phone_import.used_built_in_list(self._export):
+            self.builtin_label.setVisible(False)
+            return
+        missing = sorted({name for row in self._rows for name in row.unmatched})
+        text = (
+            "This file was made with the phone's built-in material list, not "
+            "your library. A row whose name is not in your library here is left "
+            "out of its recipe"
+        )
+        if missing:
+            text += ": " + ", ".join(missing) + "."
+        else:
+            text += "; every row in it matched a material here."
+        self.builtin_label.setText(text)
+        self.builtin_label.setVisible(True)
+
+    def _fill_history(self) -> None:
+        """Show the last five files that came in."""
+        entries = phone_import.history_entries(self._conn, 5)
+        self.history.setRowCount(len(entries))
+        for index, entry in enumerate(entries):
+            cells = [
+                entry["file_name"],
+                entry["made"] or entry["imported_at"][:10],
+                entry["what_changed"],
+            ]
+            for column, text in enumerate(cells):
+                self.history.setItem(index, column, QTableWidgetItem(text))
+        self.history.setVisible(bool(entries))
+        self.history_label.setText(
+            "Earlier imports" if entries else "Earlier imports: no phone file has come in yet."
+        )
 
     def _fill(self, rows: list[phone_import.PlannedRow]) -> None:
         self.table.setRowCount(len(rows))
@@ -219,6 +279,7 @@ class PhoneImportDialog(QDialog):
             )
             return
         self.changed = summary.changed
+        self._fill_history()
         message = summary.message
         if self._export.path is not None:
             if phone_import.may_delete_source(self._rows):

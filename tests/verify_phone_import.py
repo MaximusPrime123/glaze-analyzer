@@ -89,7 +89,12 @@ def run_schema_checks() -> None:
     conn = seeded_conn("phone_import_schema")
     tables = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     check("a fresh database has a phone_imports table", "phone_imports" in tables, str(sorted(tables)))
-    check("the schema version covers phone imports", SCHEMA_VERSION >= 8, str(SCHEMA_VERSION))
+    check(
+        "a fresh database has a phone_import_runs table",
+        "phone_import_runs" in tables,
+        str(sorted(tables)),
+    )
+    check("the schema version covers the import history", SCHEMA_VERSION >= 9, str(SCHEMA_VERSION))
 
 
 def run_reading_checks() -> None:
@@ -132,6 +137,54 @@ def run_reading_checks() -> None:
         lambda: phone_import.read_export(Path(tempfile.gettempdir()) / "no-such-phone-file.json"),
         "could not read",
     )
+
+
+def run_list_checks() -> None:
+    print("== which material list the file used ==")
+    check("the built-in list is recognised", phone_import.library_source(
+        phone_import.parse_export(text_of(PHONE_FILE))) == "builtin")
+    check("the database list is recognised", phone_import.library_source(
+        phone_import.parse_export(text_of({**PHONE_FILE, "materials": "database"}))) == "database")
+    check("a file that does not say is unknown", phone_import.library_source(
+        phone_import.parse_export(text_of({k: v for k, v in PHONE_FILE.items() if k != "materials"}))) == "unknown")
+    check("a built-in file warns", phone_import.used_built_in_list(
+        phone_import.parse_export(text_of(PHONE_FILE))) is True)
+    check("a database file does not", phone_import.used_built_in_list(
+        phone_import.parse_export(text_of({**PHONE_FILE, "materials": "database"}))) is False)
+
+
+def run_history_checks() -> None:
+    print("== the short history ==")
+    folder = Path(tempfile.mkdtemp(prefix="phone_history_"))
+    path = folder / "phone-recipes-2026-12-10.json"
+    path.write_text(text_of(PHONE_FILE), encoding="utf-8")
+    conn = seeded_conn("phone_history")
+
+    export = phone_import.read_export(path)
+    phone_import.apply_import(conn, export)
+    entries = phone_import.history_entries(conn)
+    check("the import is remembered", len(entries) == 1, str(entries))
+    check("with the file's name", entries[0]["file_name"] == path.name, entries[0]["file_name"])
+    check("and the day the phone made it", entries[0]["made"] == "2026-12-10", entries[0]["made"])
+    check("and what it changed", entries[0]["what_changed"].startswith("1 added"),
+          entries[0]["what_changed"])
+    check("and the row it could not match", "CMC (Gum Solution)" in entries[0]["what_changed"],
+          entries[0]["what_changed"])
+
+    again = phone_import.read_export(path)
+    phone_import.apply_import(conn, again)
+    entries = phone_import.history_entries(conn)
+    check("a second import adds a line", len(entries) == 2, str(len(entries)))
+    check("newest first", entries[0]["what_changed"].startswith("1 already in your library"),
+          entries[0]["what_changed"])
+    check("the limit is respected", len(phone_import.history_entries(conn, 1)) == 1)
+    check("nothing to do is said in words",
+          phone_import.change_text() == "nothing to do", phone_import.change_text())
+    no_path = phone_import.parse_export(text_of(PHONE_FILE))
+    phone_import.apply_import(conn, no_path)
+    check("a file read without a path says so",
+          phone_import.history_entries(conn)[0]["file_name"] == "a file",
+          phone_import.history_entries(conn)[0]["file_name"])
 
 
 def run_plan_checks() -> None:
@@ -548,6 +601,8 @@ def main() -> int:
     run_plan_checks()
     run_file_checks()
     run_find_checks()
+    run_list_checks()
+    run_history_checks()
     print()
     for failure in failures:
         print(f"[FAIL] {failure}")
