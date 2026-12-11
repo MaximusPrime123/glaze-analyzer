@@ -50,8 +50,9 @@ class PhoneCopiesDialog(QDialog):
         intro = QLabel(
             "A copy of each phone file is kept in data\\phone_imports, so an "
             "import can be tried again: pick a copy and press Bring this one "
-            "in… to open the import window on it. Clearing removes the oldest "
-            f"copies and keeps the newest {phone_import.KEEP_COPIES}.",
+            "in… to open the import window on it, or delete just that copy. "
+            "Clearing removes the oldest copies and keeps the newest "
+            f"{phone_import.KEEP_COPIES}.",
             self,
         )
         intro.setWordWrap(True)
@@ -78,6 +79,13 @@ class PhoneCopiesDialog(QDialog):
             "Open the import window on the copy you selected, without a file picker"
         )
         self.bring_button.clicked.connect(self.bring_in)
+        self.delete_button = buttons.addButton(
+            "Delete this copy", QDialogButtonBox.ButtonRole.ActionRole
+        )
+        self.delete_button.setToolTip(
+            "Remove only the copy you selected; the recipes in your library do not change"
+        )
+        self.delete_button.clicked.connect(self.delete_selected)
         self.clear_button = buttons.addButton(
             f"Delete all but the newest {phone_import.KEEP_COPIES}",
             QDialogButtonBox.ButtonRole.ActionRole,
@@ -108,6 +116,7 @@ class PhoneCopiesDialog(QDialog):
             # selected and the button works without a click first.
             self.table.selectRow(0)
         self.bring_button.setEnabled(bool(self._copies))
+        self.delete_button.setEnabled(bool(self._copies))
 
         keep = phone_import.KEEP_COPIES
         self.clear_button.setEnabled(len(self._copies) > keep)
@@ -138,6 +147,27 @@ class PhoneCopiesDialog(QDialog):
             return
         self.chosen = path
         self.accept()
+
+    def delete_selected(self) -> None:
+        """Delete just the copy under the selection, after asking."""
+        path = self.selected_copy()
+        if path is None:
+            return
+        answer = QMessageBox.question(
+            self,
+            "Phone import copies",
+            f"Delete the copy {path.name}? The recipes already in your library "
+            "do not change, but this file could not be brought in again.",
+            YES | NO,
+            NO,
+        )
+        if answer != YES:
+            return
+        if not phone_import.remove_copy(self._conn, path):
+            self.summary_label.setText(f"Could not remove {path.name}.")
+            return
+        self._fill()
+        self.summary_label.setText(f"Removed {path.name}.")
 
     def clear_old(self) -> None:
         """Delete all but the newest few, after asking."""

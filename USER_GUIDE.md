@@ -840,8 +840,9 @@ Things to know:
 - Each kept copy adds a file to that folder, so **File → Phone import copies…**
   lists them with their size and date. **Bring this one in…** opens the import
   window on the copy you picked, so you do not have to find the file. **Delete
-  all but the newest 5** removes the older ones after it asks; the recipes in
-  your library do not change.
+  this copy** removes only the one you picked, after it asks. **Delete all but
+  the newest 5** removes the older ones after it asks; the recipes in your
+  library do not change.
 - Each recipe carries the time the phone saved it. A file that is not newer
   than your copy is skipped, so an old file cannot write over newer work.
 - A recipe whose rows are the same as your copy is skipped, so it adds no

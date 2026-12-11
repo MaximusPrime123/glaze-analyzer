@@ -783,6 +783,25 @@ def remove_copies(conn: sqlite3.Connection, point_id: int) -> list[Path]:
     return removed
 
 
+def remove_copy(conn: sqlite3.Connection, path: Path | str) -> bool:
+    """Delete one kept copy. False when it is not a file in the copy folder.
+
+    The window only offers copies it listed, but the path is still checked:
+    this deletes a file, and a wrong one cannot be put back.
+    """
+    folder = copy_folder(conn)
+    if folder is None:
+        return False
+    try:
+        folder = folder.resolve()
+        target = Path(path).resolve()
+    except OSError:
+        return False
+    if target.parent != folder or not target.is_file():
+        return False
+    return delete_file(target)
+
+
 def mark_runs_undone(conn: sqlite3.Connection, point_id: int) -> int:
     """Mark the history lines an undo has taken back. Returns how many changed."""
     cursor = conn.execute(

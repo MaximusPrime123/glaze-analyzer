@@ -565,6 +565,7 @@ try:
         )
         check("and offers nothing to clear", not empty.clear_button.isEnabled())
         check("and nothing to bring in", not empty.bring_button.isEnabled())
+        check("and nothing to delete", not empty.delete_button.isEnabled())
         empty.bring_in()
         check("so it hands back no file", empty.chosen is None, str(empty.chosen))
 
@@ -660,6 +661,49 @@ try:
             str(after_pick.selected_copy()),
         )
         check("and a copy is not removed by bringing it in", len(left) == 5, str(left))
+
+        # Deleting just the one you picked, after asking.
+        one = PhoneCopiesDialog(copies_conn)
+        check("there is a way to delete one copy", one.delete_button.isEnabled())
+        row = [path.name for path in one._copies].index(
+            "phone-recipes-2026-12-05.json"
+        )
+        one.table.selectRow(row)
+        target = one.selected_copy()
+        check(
+            "the selection is the copy to delete",
+            target.name == "phone-recipes-2026-12-05.json",
+            str(target),
+        )
+        one_no = Answers(copies_module.NO)
+        copies_module.QMessageBox = one_no
+        try:
+            one.delete_selected()
+        finally:
+            copies_module.QMessageBox = original_box
+        check("it asks before deleting one copy", len(one_no.asked) == 1, str(one_no.asked))
+        check("the question names the file", target.name in one_no.asked[0], one_no.asked[0])
+        check("a No keeps that copy", target.is_file())
+        check("and the list still has five", one.table.rowCount() == 5)
+
+        one_yes = Answers(copies_module.YES)
+        copies_module.QMessageBox = one_yes
+        try:
+            one.delete_selected()
+        finally:
+            copies_module.QMessageBox = original_box
+        check("a Yes removes just that copy", not target.is_file())
+        check("the other four stay", len(list(copies_folder.iterdir())) == 4)
+        check("the list is down to four", one.table.rowCount() == 4, str(one.table.rowCount()))
+        check(
+            "the summary names the file",
+            one.summary_label.text() == "Removed phone-recipes-2026-12-05.json.",
+            one.summary_label.text(),
+        )
+        check(
+            "with four left there is nothing to clear",
+            not one.clear_button.isEnabled(),
+        )
     finally:
         copies_conn.close()
 finally:

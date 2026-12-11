@@ -882,6 +882,29 @@ def run_copy_undo_checks() -> None:
     )
 
 
+def run_single_copy_checks() -> None:
+    print("== deleting one copy ==")
+    conn = seeded_conn("phone_one_copy")
+    folder = phone_import.copy_folder(conn)
+    folder.mkdir(parents=True, exist_ok=True)
+    keep = folder / "phone-recipes-2026-12-09.json"
+    drop = folder / "phone-recipes-2026-12-10.json"
+    for path in (keep, drop):
+        path.write_text("{}", encoding="utf-8")
+    outside = folder.parent / "somewhere-else.json"
+    outside.write_text("{}", encoding="utf-8")
+
+    check("the copy you picked is removed", phone_import.remove_copy(conn, drop) is True)
+    check("and it is gone", not drop.is_file())
+    check("the other copy stays", keep.is_file())
+    check("a file outside the folder is refused", phone_import.remove_copy(conn, outside) is False)
+    check("and it is untouched", outside.is_file())
+    check(
+        "a copy that is not there is refused",
+        phone_import.remove_copy(conn, folder / "gone.json") is False,
+    )
+
+
 def run_kept_reason_checks() -> None:
     print("== why a file is kept ==")
     export = phone_import.parse_export(text_of(PHONE_FILE))
@@ -1024,6 +1047,7 @@ def main() -> int:
     run_prune_checks()
     run_undo_checks()
     run_copy_undo_checks()
+    run_single_copy_checks()
     print()
     for failure in failures:
         print(f"[FAIL] {failure}")
