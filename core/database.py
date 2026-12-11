@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -122,6 +122,18 @@ CREATE TABLE IF NOT EXISTS recipe_revisions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_recipe_revisions_recipe ON recipe_revisions(recipe_id, id DESC);
+
+-- ---------------------------------------------------------------------
+-- Phone imports: which recipe each recipe from the phone app became, so
+-- importing the same phone file twice updates instead of copying. The id
+-- comes from the phone (see core/phone_import.py).
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS phone_imports (
+    phone_id            TEXT PRIMARY KEY,
+    recipe_id           INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    saved_at            INTEGER NOT NULL DEFAULT 0,   -- the phone's save time, in ms
+    imported_at         TEXT NOT NULL DEFAULT (datetime('now'))
+);
 
 -- ---------------------------------------------------------------------
 -- Firing tests: one row per test-firing of a recipe (Phase 5) -- a
@@ -432,6 +444,9 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     })
     # Suppliers arrived after inventory did: the column is added in place and
     # existing stock rows simply start without a supplier.
+    _add_missing_columns(conn, "phone_imports", {
+        "saved_at": "saved_at INTEGER NOT NULL DEFAULT 0",
+    })
     _add_missing_columns(conn, "inventory", {
         "supplier_id": "supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",
     })

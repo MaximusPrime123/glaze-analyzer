@@ -1,0 +1,161 @@
+"""Bring in the recipes made on the phone (File -> Import phone recipes...).
+
+The reading and the plan live in core/phone_import.py, which has no Qt. This
+window only chooses a file, shows what will happen to each recipe and asks
+before anything is written.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Optional
+
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+)
+
+from core import phone_import
+
+
+class PhoneImportDialog(QDialog):
+    """Choose a phone file, look at the plan, then bring it in."""
+
+    imported = Signal(str)
+
+    def __init__(self, conn, parent=None):
+        super().__init__(parent)
+        self._conn = conn
+        self._export: Optional[phone_import.PhoneExport] = None
+        self._rows: list[phone_import.PlannedRow] = []
+
+        self.setWindowTitle("Import phone recipes")
+        self.resize(780, 470)
+
+        layout = QVBoxLayout(self)
+        intro = QLabel(
+            "Choose the file the phone app made: phone-recipes-YYYY-MM-DD.json. "
+            "Nothing is written until you press Bring these in. After a good "
+            "import the file is removed, so an old copy cannot overwrite your "
+            "changes.",
+            self,
+        )
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+
+        pick = QHBoxLayout()
+        self.choose_btn = QPushButton("Choose the phone file…", self)
+        self.choose_btn.clicked.connect(self.choose_file)
+        pick.addWidget(self.choose_btn)
+        self.path_label = QLabel("No file chosen.", self)
+        self.path_label.setStyleSheet("color: #666;")
+        pick.addWidget(self.path_label, 1)
+        layout.addLayout(pick)
+
+        self.table = QTableWidget(0, 3, self)
+        self.table.setHorizontalHeaderLabels(["Recipe", "What will happen", "Not in your library"])
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setColumnWidth(0, 220)
+        self.table.setColumnWidth(1, 400)
+        layout.addWidget(self.table, 1)
+
+        self.summary_label = QLabel("", self)
+        self.summary_label.setWordWrap(True)
+        layout.addWidget(self.summary_label)
+
+        buttons = QDialogButtonBox(self)
+        self.import_button = buttons.addButton(
+            "Bring these in", QDialogButtonBox.ButtonRole.AcceptRole
+        )
+        self.import_button.setEnabled(False)
+        close_button = buttons.addButton("Close", QDialogButtonBox.ButtonRole.RejectRole)
+        self.import_button.clicked.connect(self.do_import)
+        close_button.clicked.connect(self.reject)
+        layout.addWidget(buttons)
+
+    # -- reading ------------------------------------------------------
+
+    def choose_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Choose the phone's recipe file",
+            "",
+            "Phone recipe file (*.json);;All files (*)",
+        )
+        if path:
+            self.load_file(Path(path))
+
+    def load_file(self, path: Path) -> bool:
+        """Read one file and fill the table. Returns False when the file is refused."""
+        try:
+            export = phone_import.read_export(path)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Import phone recipes", str(exc))
+            return False
+        rows = phone_import.plan_import(self._conn, export)
+        self._export, self._rows = export, rows
+        self.path_label.setText(f"{path.name} — made {export.made or 'on an unknown day'}")
+        self._fill(rows)
+        return True
+
+    def _fill(self, rows: list[phone_import.PlannedRow]) -> None:
+        self.table.setRowCount(len(rows))
+        for index, row in enumerate(rows):
+            cells = [
+                row.recipe.name,
+                row.action_text,
+                ", ".join(sorted(set(row.unmatched))),
+            ]
+            for column, text in enumerate(cells):
+                self.table.setItem(index, column, QTableWidgetItem(text))
+
+        ready = sum(
+            1 for row in rows if row.action in (phone_import.ADD, phone_import.COPY, phone_import.UPDATE)
+        )
+        self.import_button.setEnabled(bool(ready))
+        if not rows:
+            self.summary_label.setText("This file holds no recipes.")
+        else:
+            self.summary_label.setText(
+                f"{len(rows)} recipe(s) in the file. {ready} will be brought in."
+            )
+
+    # -- writing ------------------------------------------------------
+
+    def do_import(self) -> None:
+        if self._export is None:
+            return
+        try:
+            summary = phone_import.apply_import(self._conn, self._export, self._rows)
+        except Exception as exc:  # noqa: BLE001 - say why, change nothing
+            QMessageBox.warning(
+                self, "Import phone recipes", f"Nothing was imported: {exc}"
+            )
+            return
+        message = summary.message
+        if self._export.path is not None:
+            if phone_import.may_delete_source(self._rows):
+                if phone_import.delete_file(self._export.path):
+                    message += (
+                        f" The file {self._export.path.name} was removed, so an "
+                        "old copy cannot come back."
+                    )
+            else:
+                message += (
+                    " The file was kept, because a recipe in it could not be "
+                    "matched to your materials."
+                )
+        self.imported.emit(message)
+        QMessageBox.information(self, "Import phone recipes", message)
+        self.accept()

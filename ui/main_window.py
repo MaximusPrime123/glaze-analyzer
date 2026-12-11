@@ -116,6 +116,7 @@ from ui.tag_manager_dialog import TagManagerDialog
 from ui.variants_screen import VariantsScreen
 from ui.inventory_logic import shopping_list_items
 from ui.archive_dialog import ArchiveDialog
+from ui.phone_import_dialog import PhoneImportDialog
 from ui.backup_verify_dialog import BackupVerifyDialog
 from ui.bulk_operation import discard_undo_point, run_bulk_operation
 from ui.chemistry_filter_dialog import ChemistryFilterDialog
@@ -449,6 +450,12 @@ class MainWindow(QMainWindow):
             "instead of retyping it row by row"
         )
         import_action.triggered.connect(self._on_import_recipe_text)
+        phone_action = file_menu.addAction("Import phone recipes…")
+        phone_action.setToolTip(
+            "Bring in the recipes made on the phone: choose its "
+            "phone-recipes-YYYY-MM-DD.json file"
+        )
+        phone_action.triggered.connect(self._on_import_phone_recipes)
 
         # -- Edit menu: the editor's own undo history -----------------------------
         edit_menu = self.menuBar().addMenu("&Edit")
@@ -1565,6 +1572,16 @@ class MainWindow(QMainWindow):
         dialog = MaterialImportDialog(self.cache, self)
         dialog.exec()
         return dialog
+
+    def _on_import_phone_recipes(self) -> None:
+        """Bring in the recipes made on the phone (File -> Import phone recipes)."""
+        dialog = PhoneImportDialog(self.conn, self)
+        dialog.imported.connect(self._on_phone_recipes_imported)
+        dialog.exec()
+
+    def _on_phone_recipes_imported(self, summary: str) -> None:
+        self.statusBar().showMessage(summary, 8000)
+        self._on_materials_changed()
 
     def _on_merge_materials(self) -> None:
         if not self._confirm_editor_not_lost():

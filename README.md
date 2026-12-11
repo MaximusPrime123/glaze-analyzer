@@ -26,6 +26,7 @@ glaze_analyzer/
     database.py             # SQLite schema + connection setup + migrations (Phase 1, extended every phase since)
     models.py                # dataclasses + CRUD repository functions (Phase 1, extended every phase since)
     recipe_files.py           # per-recipe on-disk folder for firing-test photos (Phase 5)
+    phone_import.py           # the phone app's recipe file -> planned recipes (schema 8)
     seed_data.py                # ~90 common studio materials with oxide analyses (Phase 1)
     seed.py                      # idempotent seeding logic (Phase 1)
     chemistry/                # Phase 2 — pure calculation engine, built on core.models
@@ -65,6 +66,7 @@ glaze_analyzer/
     verify_phase3_logic.py  # validation suite for the UI's non-Qt logic modules
     verify_phase4_logic.py   # validation suite for unit_conversion.py + inventory_logic.py
     verify_phase5_logic.py    # validation suite for recipe_log_logic.py
+    verify_phone_import.py    # the phone app's recipe file: read, plan, import
   main.py              # Phase 3 desktop app entry point: `python main.py`
   init_db.py           # CLI: creates + seeds data/glaze_analyzer.db
   requirements.txt
@@ -1842,7 +1844,34 @@ points at the one beside the exe.
 New suites: `verify_user_guide` (18 checks), which triggers the menu entry
 with the file opener swapped for a recorder, and `verify_about` (12 checks),
 which does the same with the message box.
-All 3349 automated checks pass across 81 suites.
+### Recipes from the phone
+
+The phone app can export the recipes made on it as one small JSON file
+(`phone-recipes-YYYY-MM-DD.json`): names, amounts and additions, no
+chemistry. *File → Import phone recipes…* reads it (`core/phone_import.py`),
+shows what will happen to each recipe, and writes nothing until **Bring these
+in** is pressed.
+
+Three rules keep a second import from making copies: a phone id that came in
+before updates its recipe (schema 8 adds `phone_imports` for that), a recipe
+with the same name and the same rows is left alone, and a recipe with the same
+name but different rows is added as "Name (phone)". Rows are matched to
+materials by name, then by alias; a material the library does not have is
+refused and named in the summary, never invented.
+
+The file is removed after a good import, so it cannot be brought in a second
+time by accident; a file with a recipe that could not be matched is kept, so
+the material can be fixed and the same file tried again. Each phone recipe
+carries the time the phone last saved it, and a file that is not newer than
+the copy in the library is skipped as an older copy -- an old file cannot
+write over newer work.
+
+A run against the user's real file (one recipe, 8 rows, one of them a CMC row
+only their library has) planned "already in your library, the same rows —
+nothing to do" and wrote nothing.
+
+New suite: `verify_phone_import` (55 checks).
+All 3404 automated checks pass across 82 suites.
 
 ## Not built yet / known limitations
 

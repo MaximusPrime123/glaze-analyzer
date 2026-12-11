@@ -1,0 +1,323 @@
+"""
+Phone recipes: reading the file the phone app writes, planning the import, and
+bringing it in without making copies.
+
+Why this suite exists: the phone can now export its recipes (a small JSON file
+of names and amounts). This suite is the other half -- it proves the file is
+read, that every row is matched against the library by name, that a recipe
+that is already here is not duplicated, and that a material the library does
+not have is named instead of guessed.
+
+Run: python tests/verify_phone_import.py
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from core import models, phone_import
+from core.database import SCHEMA_VERSION
+from core.models import Recipe
+
+from support import seeded_conn
+
+failures: list[str] = []
+passed: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = "") -> bool:
+    if condition:
+        passed.append(name)
+        print(f"[PASS] {name}")
+        return True
+    failures.append(name)
+    print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
+    return False
+
+
+def expect_error(name: str, action, message_part: str = "") -> None:
+    try:
+        action()
+    except ValueError as exc:
+        check(name, message_part.lower() in str(exc).lower(), str(exc))
+    except Exception as exc:  # noqa: BLE001 - the type is the point
+        check(name, False, f"{type(exc).__name__}: {exc}")
+    else:
+        check(name, False, "no error raised")
+
+
+# The shape the phone app writes, with one material the seeded library does not
+# have (the user's own CMC row), one addition, and a name that already exists
+# on the desktop in the later checks.
+PHONE_FILE = {
+    "format": "glaze-phone-recipes",
+    "version": 1,
+    "made": "2026-12-10",
+    "materials": "builtin",
+    "recipes": [
+        {
+            "id": "phone-1",
+            "name": "Floating Blue",
+            "cone": "cone 6",
+            "items": [
+                {"name": "Nepheline Syenite", "amount": 47.3, "isAddition": False},
+                {"name": "Gerstley Borate", "amount": 27, "isAddition": False},
+                {"name": "Silica", "amount": 20.3, "isAddition": False},
+                {"name": "EPK Kaolin", "amount": 5.4, "isAddition": False},
+                {"name": "Cobalt Oxide", "amount": 1, "isAddition": True},
+                {"name": "CMC (Gum Solution)", "amount": 0.05, "isAddition": True},
+            ],
+        }
+    ],
+}
+
+
+def text_of(data: dict) -> str:
+    return json.dumps(data, indent=1)
+
+
+def run_schema_checks() -> None:
+    print("== schema ==")
+    conn = seeded_conn("phone_import_schema")
+    tables = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    check("a fresh database has a phone_imports table", "phone_imports" in tables, str(sorted(tables)))
+    check("the schema version covers phone imports", SCHEMA_VERSION >= 8, str(SCHEMA_VERSION))
+
+
+def run_reading_checks() -> None:
+    print("== reading the file ==")
+    export = phone_import.parse_export(text_of(PHONE_FILE))
+    check("the file is read", len(export.recipes) == 1, str(len(export.recipes)))
+    check("the day the phone made it is kept", export.made == "2026-12-10", export.made)
+    recipe = export.recipes[0]
+    check("the recipe keeps its name and cone", recipe.name == "Floating Blue" and recipe.cone == "cone 6")
+    check("every row comes across", len(recipe.items) == 6, str(len(recipe.items)))
+    check("an addition is still an addition", recipe.items[4]["is_addition"] is True)
+
+    check(
+        "a row with no amount is dropped",
+        len(phone_import.parse_export(text_of({
+            "format": "glaze-phone-recipes", "version": 1,
+            "recipes": [{"name": "X", "items": [{"name": "Silica", "amount": 0}]}],
+        })).recipes[0].items) == 0,
+    )
+    check(
+        "a recipe with no name is named",
+        phone_import.parse_export(text_of({
+            "format": "glaze-phone-recipes", "version": 1, "recipes": [{"items": []}],
+        })).recipes[0].name == "Untitled",
+    )
+
+    expect_error("a file that is not JSON is refused", lambda: phone_import.parse_export("{ not json"), "not readable")
+    expect_error(
+        "a file with no mark is refused",
+        lambda: phone_import.parse_export(text_of({"recipes": []})),
+        "not a phone recipe file",
+    )
+    expect_error(
+        "a file from a newer phone app is refused",
+        lambda: phone_import.parse_export(text_of({"format": "glaze-phone-recipes", "version": 9})),
+        "newer phone app",
+    )
+    expect_error(
+        "a missing file says so",
+        lambda: phone_import.read_export(Path(tempfile.gettempdir()) / "no-such-phone-file.json"),
+        "could not read",
+    )
+
+
+def run_plan_checks() -> None:
+    print("== the plan ==")
+    conn = seeded_conn("phone_import_plan")
+    export = phone_import.parse_export(text_of(PHONE_FILE))
+
+    rows = phone_import.plan_import(conn, export)
+    check("a new recipe is added", rows[0].action == phone_import.ADD, rows[0].action)
+    check(
+        "a material the library does not have is named and refused",
+        rows[0].unmatched == ["CMC (Gum Solution)"],
+        str(rows[0].unmatched),
+    )
+
+    summary = phone_import.apply_import(conn, export, rows)
+    check("the import writes one recipe", summary.added == 1, summary.message)
+    check(
+        "the unmatched material is named in the summary",
+        "CMC (Gum Solution)" in summary.message,
+        summary.message,
+    )
+    saved = [r for r in models.list_recipes(conn) if r.name == "Floating Blue"]
+    check("the recipe is in the library", len(saved) == 1, str([r.name for r in models.list_recipes(conn)]))
+    full = models.get_recipe(conn, saved[0].id)
+    check("the matched rows are written", len(full.items) == 5, str(len(full.items)))
+    check("the refused row is not invented", all(i.material_name != "CMC (Gum Solution)" for i in full.items))
+    check("the colorant is an addition", [i.material_name for i in full.items if i.is_addition] == ["Cobalt Oxide"])
+    check("the cone comes across", full.target_cone == "cone 6", str(full.target_cone))
+
+    print("== a second import of the same file ==")
+    again = phone_import.apply_import(conn, export)
+    check("the second import updates and does not copy", again.updated == 1 and again.added == 0, again.message)
+    check(
+        "there is still one recipe with that name",
+        len([r for r in models.list_recipes(conn) if r.name == "Floating Blue"]) == 1,
+    )
+    check(
+        "the phone id points at the recipe",
+        conn.execute("SELECT recipe_id FROM phone_imports WHERE phone_id = 'phone-1'").fetchone()["recipe_id"]
+        == saved[0].id,
+    )
+    check("a third import changes nothing", phone_import.apply_import(conn, export).updated == 1)
+
+    print("== a recipe that is already here ==")
+    conn2 = seeded_conn("phone_import_same")
+    existing_id = models.save_recipe(
+        conn2,
+        Recipe(id=None, name="Floating Blue", target_cone="cone 6"),
+        [
+            (models.get_material_by_name(conn2, "Nepheline Syenite").id, 47.3, "percent", False),
+            (models.get_material_by_name(conn2, "Gerstley Borate").id, 27.0, "percent", False),
+            (models.get_material_by_name(conn2, "Silica").id, 20.3, "percent", False),
+            (models.get_material_by_name(conn2, "EPK Kaolin").id, 5.4, "percent", False),
+            (models.get_material_by_name(conn2, "Cobalt Oxide").id, 1.0, "percent", True),
+        ],
+    )
+    same_rows = phone_import.plan_import(conn2, export)[0]
+    check("the same name and the same rows means nothing to do", same_rows.action == phone_import.SAME, same_rows.action)
+    check("the plan points at the recipe that is here", same_rows.recipe_id == existing_id)
+    before = len(models.list_recipes(conn2))
+    summary = phone_import.apply_import(conn2, export)
+    check("a recipe that is here is skipped", summary.skipped == 1 and summary.message.startswith("Phone recipes: 1 skipped"), summary.message)
+    check("nothing new is written", len(models.list_recipes(conn2)) == before)
+    check(
+        "the phone id is remembered, so the next import updates",
+        phone_import.apply_import(conn2, export).updated == 1,
+    )
+
+    print("== the same name, different rows ==")
+    conn3 = seeded_conn("phone_import_copy")
+    models.save_recipe(
+        conn3,
+        Recipe(id=None, name="Floating Blue"),
+        [(models.get_material_by_name(conn3, "Silica").id, 50.0, "percent", False)],
+    )
+    copy_row = phone_import.plan_import(conn3, export)[0]
+    check("a different recipe with that name is added as a copy", copy_row.action == phone_import.COPY, copy_row.action)
+    check("the copy gets a clear name", copy_row.new_name == "Floating Blue (phone)", copy_row.new_name)
+    summary = phone_import.apply_import(conn3, export, [copy_row])
+    check("the copy is written", summary.copied == 1, summary.message)
+    names = [r.name for r in models.list_recipes(conn3)]
+    check("the old recipe is untouched", "Floating Blue" in names and "Floating Blue (phone)" in names, str(names))
+
+    print("== an older file cannot overwrite newer work ==")
+    conn5 = seeded_conn("phone_import_older")
+
+    def timed(saved_at: int, silica_amount: float) -> dict:
+        return {
+            "format": "glaze-phone-recipes", "version": 1, "made": "2026-12-10",
+            "recipes": [{
+                "id": "t1", "name": "Timed", "savedAt": saved_at,
+                "items": [{"name": "Silica", "amount": silica_amount}],
+            }],
+        }
+
+    check("the phone's save time is read",
+          phone_import.parse_export(text_of(timed(1765400000000, 100))).recipes[0].saved_at
+          == 1765400000000)
+    first = phone_import.apply_import(conn5, phone_import.parse_export(text_of(timed(2000, 100))))
+    check("the first timed file is added", first.added == 1, first.message)
+    recipe_id = conn5.execute("SELECT id FROM recipes WHERE name = 'Timed'").fetchone()["id"]
+
+    older_row = phone_import.plan_import(conn5, phone_import.parse_export(text_of(timed(1000, 55))))[0]
+    check("an older file is recognised as older", older_row.action == phone_import.OLD, older_row.action)
+    older = phone_import.apply_import(conn5, phone_import.parse_export(text_of(timed(1000, 55))))
+    check("an older file writes nothing", older.older == 1 and not older.changed, older.message)
+    kept = models.get_recipe(conn5, recipe_id)
+    check("the newer rows are still there",
+          len(kept.items) == 1 and kept.items[0].amount == 100, str([i.amount for i in kept.items]))
+    check("the older file is named in the summary", "older copy" in older.message, older.message)
+
+    same_time = phone_import.plan_import(conn5, phone_import.parse_export(text_of(timed(2000, 100))))[0]
+    check("the same save time is not newer", same_time.action == phone_import.OLD, same_time.action)
+
+    newer_row = phone_import.plan_import(conn5, phone_import.parse_export(text_of(timed(3000, 40))))[0]
+    check("a newer file updates", newer_row.action == phone_import.UPDATE, newer_row.action)
+    phone_import.apply_import(conn5, phone_import.parse_export(text_of(timed(3000, 40))))
+    check("the newer rows are written",
+          models.get_recipe(conn5, recipe_id).items[0].amount == 40)
+
+    print("== when the file can go ==")
+    check("a file with nothing skipped can be removed",
+          phone_import.may_delete_source([older_row]) is True)
+    skipped_row = phone_import.plan_import(
+        conn5,
+        phone_import.parse_export(text_of({
+            "format": "glaze-phone-recipes", "version": 1,
+            "recipes": [{"id": "s1", "name": "Unknown",
+                         "items": [{"name": "Unobtainium", "amount": 5}]}],
+        })),
+    )[0]
+    check("a file with a skipped recipe is kept",
+          phone_import.may_delete_source([older_row, skipped_row]) is False)
+    check("an empty plan does not remove anything", phone_import.may_delete_source([]) is False)
+
+    print("== matching by another name ==")
+    conn4 = seeded_conn("phone_import_alias")
+    silica = models.get_material_by_name(conn4, "Silica")
+    silica.aliases = ["Quartz 325"]
+    models.update_material(conn4, silica)
+    alias_file = {
+        "format": "glaze-phone-recipes", "version": 1,
+        "recipes": [{"id": "a1", "name": "Alias Test",
+                     "items": [{"name": "Quartz 325", "amount": 100}]}],
+    }
+    row = phone_import.plan_import(conn4, phone_import.parse_export(text_of(alias_file)))[0]
+    check("a material is matched by its other name", row.action == phone_import.ADD and not row.unmatched, row.action_text)
+
+    print("== nothing matched ==")
+    nothing = {
+        "format": "glaze-phone-recipes", "version": 1,
+        "recipes": [{"id": "z1", "name": "Mystery", "items": [{"name": "Unobtainium", "amount": 10}]}],
+    }
+    row = phone_import.plan_import(conn4, phone_import.parse_export(text_of(nothing)))[0]
+    check("a recipe with no known material is skipped", row.action == phone_import.SKIP, row.action)
+    summary = phone_import.apply_import(conn4, phone_import.parse_export(text_of(nothing)))
+    check("a skipped recipe writes nothing", summary.skipped == 1 and not summary.changed, summary.message)
+
+
+def run_file_checks() -> None:
+    print("== a file on disk ==")
+    folder = Path(tempfile.mkdtemp(prefix="phone_import_"))
+    path = folder / "phone-recipes-2026-12-10.json"
+    path.write_text(text_of(PHONE_FILE), encoding="utf-8")
+    export = phone_import.read_export(path)
+    check("a saved file is read", len(export.recipes) == 1 and export.path == path)
+    check("the file can be removed after the import", phone_import.delete_file(path) is True)
+    check("the file is gone", not path.exists())
+    check("a file that is gone cannot be removed twice", phone_import.delete_file(path) is False)
+    conn = seeded_conn("phone_import_file")
+    rows = phone_import.plan_import(conn, export)
+    check("the plan reads a real database", rows[0].action == phone_import.ADD, rows[0].action)
+
+
+def main() -> int:
+    run_schema_checks()
+    run_reading_checks()
+    run_plan_checks()
+    run_file_checks()
+    print()
+    for failure in failures:
+        print(f"[FAIL] {failure}")
+    print(f"{len(passed)} passed, {len(failures)} failed")
+    return 0 if not failures else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
