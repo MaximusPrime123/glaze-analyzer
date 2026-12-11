@@ -853,8 +853,9 @@ Things to know:
   wrote nothing does not appear in that list.
 - The window keeps a short list of the last five imports under the table:
   the file's name, the day the phone made it, and what it changed, such as
-  "1 added" or "2 updated". A good import removes the file, so that line
-  is the only record of it. Undo does not remove the line.
+  "1 added" or "2 updated". A good import removes the file, but the copy
+  in `data\phone_imports` stays, so that line and that copy are what is left
+  of it. Undo does not remove the line.
 
 ## 32. Library archive
 

@@ -1933,9 +1933,9 @@ this library's.
 Every press that brings a file in adds one line to a short history
 (`phone_import_runs`, schema 9): the file's name, the day the phone made it and
 what it changed ("1 added", "2 updated", "1 already in your library", and any
-row it could not match). The window shows the last five. Because a good import
-removes the file, that line is the only record of it, and undoing the import
-does not remove it.
+row it could not match). The window shows the last five. A good import removes
+the file, so the line and the copy in `data/phone_imports` are what is left
+of it; undoing the import does not remove the line.
 
 A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
