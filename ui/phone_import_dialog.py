@@ -291,11 +291,19 @@ class PhoneImportDialog(QDialog):
         message = summary.message
         if self._export.path is not None:
             if phone_import.may_delete_source(self._rows):
+                # Keep a copy before the original goes: the import can be
+                # wrong, and undo is not the only way back such a file.
+                copy = phone_import.keep_copy(self._conn, self._export.path)
                 if phone_import.delete_file(self._export.path):
                     message += (
                         f" The file {self._export.path.name} was removed, so an "
                         "old copy cannot come back."
                     )
+                    if copy is not None:
+                        message += (
+                            f" A copy is kept in {copy.parent.name}\\{copy.name}, "
+                            "in case the import was wrong."
+                        )
             else:
                 reason = phone_import.kept_reason(self._rows)
                 if reason:

@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -749,6 +750,56 @@ def may_delete_source(rows: list[PlannedRow]) -> bool:
     return bool(rows) and all(
         row.effective_action not in (SKIP, CONFLICT) for row in rows
     )
+
+
+COPY_FOLDER = "phone_imports"
+
+
+def database_folder(conn: sqlite3.Connection) -> Optional[Path]:
+    """The folder that holds the open database, asked of SQLite itself."""
+    try:
+        rows = conn.execute("PRAGMA database_list").fetchall()
+    except sqlite3.Error:
+        return None
+    for row in rows:
+        try:
+            path = str(row["file"] or "")
+        except (IndexError, KeyError, TypeError):
+            # A connection built elsewhere may return plain tuples.
+            path = str(row[2] or "") if len(row) > 2 else ""
+        if path:
+            return Path(path).parent
+    return None
+
+
+def keep_copy(conn: sqlite3.Connection, source: Path | str) -> Optional[Path]:
+    """Copy a phone file beside the database before the original is removed.
+
+    A good import deletes the file, so a wrong import had no way back except
+    undo. The copy goes into `phone_imports` next to the database and can be
+    chosen by hand for a second try. A name that is taken gets a number
+    ("phone-recipes-2026-12-10 (2).json") so an earlier copy is never lost.
+
+    Returns the copy's path, or None when there is nowhere to put it (an
+    in-memory database) or the copy cannot be written. A failed copy must not
+    fail the import, which has already been written.
+    """
+    source = Path(source)
+    folder = database_folder(conn)
+    if folder is None:
+        return None
+    target_folder = folder / COPY_FOLDER
+    try:
+        target_folder.mkdir(parents=True, exist_ok=True)
+        target = target_folder / source.name
+        number = 2
+        while target.exists():
+            target = target_folder / f"{source.stem} ({number}){source.suffix}"
+            number += 1
+        shutil.copy2(source, target)
+    except OSError:
+        return None
+    return target
 
 
 def _count(count: int, word: str) -> str:

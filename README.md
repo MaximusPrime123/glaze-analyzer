@@ -1871,6 +1871,13 @@ says nothing; then the copy here keeps the unit it already has, and a new
 recipe is a percent recipe. A file that names a different unit from the copy
 is an update, not "the same", even when the numbers match.
 
+Before a good import removes the file, a copy is written into
+`data/phone_imports` next to the database (a name that is taken gets a `(2)`
+suffix), and the message after the import names it. **Choose the phone file…**
+brings that copy in again if the import was wrong. A copy that cannot be
+written does not fail the import, and an in-memory database has nowhere to put
+one.
+
 The file is removed after a good import, so it cannot be brought in a second
 time by accident; a file with a recipe that could not be matched is kept, so
 the material can be fixed and the same file tried again. A file with a recipe
@@ -1934,9 +1941,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (138 checks) and
-`verify_phone_import_dialog` (84 checks).
-All 3577 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (149 checks) and
+`verify_phone_import_dialog` (87 checks).
+All 3591 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

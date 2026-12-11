@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -630,6 +631,75 @@ def run_find_checks() -> None:
           phone_import.default_downloads_dir() == Path.home() / "Downloads")
 
 
+def run_copy_checks() -> None:
+    print("== a copy of the file is kept ==")
+    conn = seeded_conn("phone_copy")
+    folder = Path(tempfile.mkdtemp(prefix="phone_copy_src_"))
+    source = folder / "phone-recipes-2026-12-10.json"
+    source.write_text(text_of(PHONE_FILE), encoding="utf-8")
+
+    db_folder = phone_import.database_folder(conn)
+    check(
+        "the database's own folder is found",
+        db_folder is not None and (db_folder / "test.db").exists(),
+        str(db_folder),
+    )
+
+    copied = phone_import.keep_copy(conn, source)
+    check("a copy is made", copied is not None and copied.exists(), str(copied))
+    check(
+        "it sits in a phone_imports folder",
+        copied is not None and copied.parent.name == phone_import.COPY_FOLDER,
+        str(copied),
+    )
+    check(
+        "it keeps the file's name",
+        copied is not None and copied.name == source.name,
+        str(copied),
+    )
+    check(
+        "it holds the same text, so it can be imported again",
+        copied is not None
+        and copied.read_text(encoding="utf-8") == source.read_text(encoding="utf-8")
+        and phone_import.parse_export(copied.read_text(encoding="utf-8")).recipes[0].name
+        == "Floating Blue",
+    )
+
+    second = phone_import.keep_copy(conn, source)
+    check(
+        "a second copy with the same name gets a number",
+        second is not None and second.name == "phone-recipes-2026-12-10 (2).json",
+        str(second),
+    )
+    check("the first copy is still there", copied is not None and copied.exists())
+
+    check(
+        "a file that cannot be copied is not an error",
+        phone_import.keep_copy(conn, folder / "not-there.json") is None,
+    )
+    memory = sqlite3.connect(":memory:")
+    check(
+        "a database with no file has nowhere to put a copy",
+        phone_import.keep_copy(memory, source) is None,
+    )
+    memory.close()
+
+    conn2 = seeded_conn("phone_copy_flow")
+    flow = folder / "phone-recipes-2026-12-12.json"
+    flow.write_text(text_of(PHONE_FILE), encoding="utf-8")
+    rows = phone_import.plan_import(conn2, phone_import.read_export(flow))
+    check("the plan would remove the file", phone_import.may_delete_source(rows) is True)
+    copy_before_delete = phone_import.keep_copy(conn2, flow)
+    phone_import.delete_file(flow)
+    check(
+        "the copy outlives the file it came from",
+        copy_before_delete is not None
+        and copy_before_delete.exists()
+        and not flow.exists(),
+        str(copy_before_delete),
+    )
+
+
 def run_kept_reason_checks() -> None:
     print("== why a file is kept ==")
     export = phone_import.parse_export(text_of(PHONE_FILE))
@@ -768,6 +838,7 @@ def main() -> int:
     run_history_checks()
     run_unit_checks()
     run_kept_reason_checks()
+    run_copy_checks()
     print()
     for failure in failures:
         print(f"[FAIL] {failure}")

@@ -161,6 +161,18 @@ try:
         text,
     )
     check("the file is gone", not first.exists())
+    kept = folder / "phone_imports" / first.name
+    check("a copy of the file is kept", kept.exists(), str(kept))
+    check(
+        "the copy can be read again",
+        kept.exists()
+        and json.loads(kept.read_text(encoding="utf-8"))["format"] == "glaze-phone-recipes",
+    )
+    check(
+        "the message says where the copy is",
+        "phone_imports" in text and first.name in text,
+        text,
+    )
     stored = conn.execute(
         "SELECT recipe_id, saved_at FROM phone_imports WHERE phone_id = 'phone-a'"
     ).fetchone()

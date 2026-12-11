@@ -832,9 +832,11 @@ Things to know:
 - The file names each recipe's unit, **grams** or **percent**, so a fixed-gram
   recipe comes back a gram recipe. An older file that does not say keeps the
   unit your copy already has.
-- The file is removed after a good import, so it cannot come in twice. If a
-  recipe names a material this program does not have, the file is kept. Fix the
-  material, then import the same file again.
+- The file is removed after a good import, so it cannot come in twice. First a
+  copy goes into `data\phone_imports` beside the database, so you can press
+  **Choose the phone file…** and bring it in again if the import was wrong. If
+  a recipe names a material this program does not have, the file is kept. Fix
+  the material, then import the same file again.
 - Each recipe carries the time the phone saved it. A file that is not newer
   than your copy is skipped, so an old file cannot write over newer work.
 - A recipe whose rows are the same as your copy is skipped, so it adds no
