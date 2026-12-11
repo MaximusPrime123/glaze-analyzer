@@ -806,6 +806,27 @@ you had open is not touched.
 Text it understands includes `Silica 25`, `Silica: 25`, `Silica 25%`,
 `Silica 250 g`, `25 Silica`, `+ Cobalt Oxide 2`, and a `Colorants` heading.
 
+**Recipes from the phone**
+
+The phone app can save a recipe and send it back to this program.
+
+1. On the phone, open **Saved recipes** and tap **Export…**. The phone saves a
+   file named `phone-recipes-YYYY-MM-DD.json`.
+2. Send the file to this computer. Mail it to yourself, or put it in OneDrive
+   and copy it here.
+3. Here, open **File → Import phone recipes…** and choose the file.
+4. The window shows each recipe and what will happen to it: **Add**,
+   **Update**, **Already in your library**, or **Older than the copy in your
+   library**. Press **Bring these in**.
+
+Two things to know:
+
+- The file is removed after a good import, so it cannot come in twice. If a
+  recipe names a material this program does not have, the file is kept. Fix the
+  material, then import the same file again.
+- Each recipe carries the time the phone saved it. A file that is not newer
+  than your copy is skipped, so an old file cannot write over newer work.
+
 ## 32. Library archive
 
 **Tools → Library archive…** moves the whole library as one file.
