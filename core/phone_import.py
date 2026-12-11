@@ -753,6 +753,8 @@ def may_delete_source(rows: list[PlannedRow]) -> bool:
 
 
 COPY_FOLDER = "phone_imports"
+# How many kept copies the window leaves alone when it clears the old ones.
+KEEP_COPIES = 5
 
 
 def database_folder(conn: sqlite3.Connection) -> Optional[Path]:
@@ -800,6 +802,52 @@ def keep_copy(conn: sqlite3.Connection, source: Path | str) -> Optional[Path]:
     except OSError:
         return None
     return target
+
+
+def copy_folder(conn: sqlite3.Connection) -> Optional[Path]:
+    """The folder that holds the kept copies, or None without a database file."""
+    folder = database_folder(conn)
+    return None if folder is None else folder / COPY_FOLDER
+
+
+def _modified(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
+def saved_copies(conn: sqlite3.Connection) -> list[Path]:
+    """The copies kept from phone files, newest first. Empty when there is none."""
+    folder = copy_folder(conn)
+    if folder is None:
+        return []
+    try:
+        files = [
+            path
+            for path in folder.iterdir()
+            if path.is_file() and path.suffix.lower() == ".json"
+        ]
+    except OSError:
+        return []
+    return sorted(files, key=_modified, reverse=True)
+
+
+def prune_copies(conn: sqlite3.Connection, keep: int = KEEP_COPIES) -> list[Path]:
+    """Delete all but the newest `keep` copies. Returns the paths that went.
+
+    The newest are kept, because they belong to the most recent imports. A file
+    that cannot be removed is left where it is, and the rest still go.
+    """
+    keep = max(0, int(keep))
+    removed: list[Path] = []
+    for path in saved_copies(conn)[keep:]:
+        try:
+            path.unlink()
+        except OSError:
+            continue
+        removed.append(path)
+    return removed
 
 
 def _count(count: int, word: str) -> str:

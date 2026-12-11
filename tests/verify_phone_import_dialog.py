@@ -31,7 +31,9 @@ from core import models
 from core.database import get_connection
 from core.models import Recipe
 from core.seed import seed_materials
+import ui.phone_copies_dialog as copies_module
 import ui.phone_import_dialog as dialog_module
+from ui.phone_copies_dialog import PhoneCopiesDialog
 from ui.phone_import_dialog import PhoneImportDialog
 
 failures: list[str] = []
@@ -523,6 +525,81 @@ try:
               bare.history_label.text())
     finally:
         fresh.close()
+    print("== the copies kept from phone files ==")
+    copies_dir = folder / "copies_test"
+    copies_conn = get_connection(copies_dir / "copies.db")
+    try:
+        empty = PhoneCopiesDialog(copies_conn)
+        check(
+            "with no copies the window says so",
+            "No copies are kept yet" in empty.summary_label.text(),
+            empty.summary_label.text(),
+        )
+        check("and offers nothing to clear", not empty.clear_button.isEnabled())
+
+        copies_folder = copies_dir / "phone_imports"
+        copies_folder.mkdir(parents=True, exist_ok=True)
+        for day in range(1, 8):
+            path = copies_folder / f"phone-recipes-2026-12-0{day}.json"
+            path.write_text("{\"format\": \"glaze-phone-recipes\"}", encoding="utf-8")
+            os.utime(path, (1_700_000_000 + day * 60, 1_700_000_000 + day * 60))
+
+        shown = PhoneCopiesDialog(copies_conn)
+        check("every copy is listed", shown.table.rowCount() == 7, str(shown.table.rowCount()))
+        check(
+            "newest first",
+            cell(shown, 0, 0) == "phone-recipes-2026-12-07.json",
+            cell(shown, 0, 0),
+        )
+        check(
+            "the summary says what clearing would do",
+            "removes the 2 oldest" in shown.summary_label.text(),
+            shown.summary_label.text(),
+        )
+        check("there is something to clear", shown.clear_button.isEnabled())
+
+        class Answers:
+            def __init__(self, answer):
+                self.answer = answer
+                self.asked: list[str] = []
+
+            def question(self, _parent, _title, text, *_args):
+                self.asked.append(text)
+                return self.answer
+
+        original_box = copies_module.QMessageBox
+        refusing = Answers(copies_module.NO)
+        copies_module.QMessageBox = refusing
+        try:
+            shown.clear_old()
+        finally:
+            copies_module.QMessageBox = original_box
+        check("it asks first", len(refusing.asked) == 1, str(refusing.asked))
+        check("a No keeps every copy", len(list(copies_folder.iterdir())) == 7)
+
+        agreeing = Answers(copies_module.YES)
+        copies_module.QMessageBox = agreeing
+        try:
+            shown.clear_old()
+        finally:
+            copies_module.QMessageBox = original_box
+        left = sorted(path.name for path in copies_folder.iterdir())
+        check("a Yes removes the old copies", len(left) == 5, str(left))
+        check(
+            "the newest five stay",
+            left[0] == "phone-recipes-2026-12-03.json"
+            and left[-1] == "phone-recipes-2026-12-07.json",
+            str(left),
+        )
+        check(
+            "the summary says what went",
+            "Removed 2 copies. The newest 5 stay." in shown.summary_label.text(),
+            shown.summary_label.text(),
+        )
+        check("nothing is left to clear", not shown.clear_button.isEnabled())
+        check("the list is down to five", shown.table.rowCount() == 5, str(shown.table.rowCount()))
+    finally:
+        copies_conn.close()
 finally:
     conn.close()
     shutil.rmtree(folder, ignore_errors=True)

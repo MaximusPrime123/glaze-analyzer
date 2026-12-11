@@ -700,6 +700,64 @@ def run_copy_checks() -> None:
     )
 
 
+def run_prune_checks() -> None:
+    print("== clearing old copies ==")
+    conn = seeded_conn("phone_prune")
+    folder = Path(tempfile.mkdtemp(prefix="phone_prune_src_"))
+    source = folder / "phone-recipes-2026-12-01.json"
+    source.write_text(text_of(PHONE_FILE), encoding="utf-8")
+
+    keep_folder = phone_import.copy_folder(conn)
+    check(
+        "the copy folder is beside the database",
+        keep_folder is not None and keep_folder.parent == phone_import.database_folder(conn),
+        str(keep_folder),
+    )
+    check("it says nothing before a copy exists", phone_import.saved_copies(conn) == [])
+    check("and there is nothing to clear", phone_import.prune_copies(conn) == [])
+
+    assert keep_folder is not None
+    keep_folder.mkdir(parents=True, exist_ok=True)
+    made: list[Path] = []
+    for day in range(1, 8):
+        path = keep_folder / f"phone-recipes-2026-12-0{day}.json"
+        path.write_text(text_of(PHONE_FILE), encoding="utf-8")
+        os.utime(path, (1_700_000_000 + day * 60, 1_700_000_000 + day * 60))
+        made.append(path)
+    (keep_folder / "notes.txt").write_text("not a copy", encoding="utf-8")
+
+    found = phone_import.saved_copies(conn)
+    check("every copy is listed", len(found) == 7, str(len(found)))
+    check("newest first", found[0].name == "phone-recipes-2026-12-07.json", found[0].name)
+    check("another file in the folder is not a copy", all(p.suffix == ".json" for p in found))
+
+    kept = phone_import.prune_copies(conn, 3)
+    check("the old copies are removed", len(kept) == 4, str(len(kept)))
+    left = phone_import.saved_copies(conn)
+    check("the newest few are kept", len(left) == 3, str(len(left)))
+    check(
+        "and they are the newest three",
+        [p.name for p in left]
+        == [
+            "phone-recipes-2026-12-07.json",
+            "phone-recipes-2026-12-06.json",
+            "phone-recipes-2026-12-05.json",
+        ],
+        str([p.name for p in left]),
+    )
+    check("the other file is left alone", (keep_folder / "notes.txt").exists())
+    check(
+        "the default keeps five",
+        phone_import.KEEP_COPIES == 5
+        and len(phone_import.prune_copies(conn)) == 0
+        and len(phone_import.saved_copies(conn)) == 3,
+    )
+
+    no_db = sqlite3.connect(":memory:")
+    check("a database with no file has no copies", phone_import.saved_copies(no_db) == [])
+    no_db.close()
+
+
 def run_kept_reason_checks() -> None:
     print("== why a file is kept ==")
     export = phone_import.parse_export(text_of(PHONE_FILE))
@@ -839,6 +897,7 @@ def main() -> int:
     run_unit_checks()
     run_kept_reason_checks()
     run_copy_checks()
+    run_prune_checks()
     print()
     for failure in failures:
         print(f"[FAIL] {failure}")

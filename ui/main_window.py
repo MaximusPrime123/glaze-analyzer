@@ -117,6 +117,7 @@ from ui.variants_screen import VariantsScreen
 from ui.inventory_logic import shopping_list_items
 from ui.archive_dialog import ArchiveDialog
 from ui.phone_import_dialog import PhoneImportDialog
+from ui.phone_copies_dialog import PhoneCopiesDialog
 from ui.backup_verify_dialog import BackupVerifyDialog
 from ui.bulk_operation import discard_undo_point, run_bulk_operation
 from ui.chemistry_filter_dialog import ChemistryFilterDialog
@@ -456,6 +457,12 @@ class MainWindow(QMainWindow):
             "phone-recipes-YYYY-MM-DD.json file"
         )
         phone_action.triggered.connect(self._on_import_phone_recipes)
+        copies_action = file_menu.addAction("Phone import copies…")
+        copies_action.setToolTip(
+            "See the copies kept from each phone file, and delete all but the "
+            "newest few"
+        )
+        copies_action.triggered.connect(self._on_show_phone_copies)
 
         # -- Edit menu: the editor's own undo history -----------------------------
         edit_menu = self.menuBar().addMenu("&Edit")
@@ -1600,6 +1607,10 @@ class MainWindow(QMainWindow):
         dialog.load_newest()
         dialog.exec()
         return dialog
+
+    def _on_show_phone_copies(self) -> None:
+        """Show the copies kept from phone files and offer to clear the old ones."""
+        PhoneCopiesDialog(self.conn, self).exec()
 
     def _on_phone_recipes_imported(self, summary: str) -> None:
         self.statusBar().showMessage(summary, 8000)

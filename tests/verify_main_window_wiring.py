@@ -538,6 +538,38 @@ def main() -> int:
             str(leftovers),
         )
 
+        class _CopiesDialog:
+            shown = 0
+
+            def __init__(self, conn, *_args):
+                self.conn = conn
+
+            def exec(self) -> int:
+                _CopiesDialog.shown += 1
+                return 1
+
+        file_menu = next(
+            menu for menu in window.findChildren(QMenu) if "File" in menu.title()
+        )
+        file_actions = file_menu.actions()
+        labels = [action.text() for action in file_actions]
+        check(
+            "the File menu shows the copies kept from phone files",
+            "Phone import copies…" in labels,
+            str(labels),
+        )
+        original_copies = main_window_module.PhoneCopiesDialog
+        main_window_module.PhoneCopiesDialog = _CopiesDialog
+        try:
+            [
+                action
+                for action in file_actions
+                if action.text() == "Phone import copies…"
+            ][0].trigger()
+        finally:
+            main_window_module.PhoneCopiesDialog = original_copies
+        check("and it opens the window", _CopiesDialog.shown == 1, str(_CopiesDialog.shown))
+
         print("== a bulk undo reloads the open recipe ==")
         undo_recipe = save_recipe(
             window.conn,

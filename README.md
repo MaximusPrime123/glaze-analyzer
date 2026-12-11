@@ -1878,6 +1878,12 @@ brings that copy in again if the import was wrong. A copy that cannot be
 written does not fail the import, and an in-memory database has nowhere to put
 one.
 
+The folder grows by one file per import, so **File → Phone import copies…**
+lists what is in it (name, size, date, newest first) and **Delete all but the
+newest 5** clears the rest after asking; the library itself does not change.
+`prune_copies(conn, keep=5)` in `core/phone_import.py` does the removing, so it
+can be tested without a window.
+
 The file is removed after a good import, so it cannot be brought in a second
 time by accident; a file with a recipe that could not be matched is kept, so
 the material can be fixed and the same file tried again. A file with a recipe
@@ -1941,9 +1947,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (149 checks) and
-`verify_phone_import_dialog` (87 checks).
-All 3591 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (161 checks) and
+`verify_phone_import_dialog` (100 checks).
+All 3618 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 
