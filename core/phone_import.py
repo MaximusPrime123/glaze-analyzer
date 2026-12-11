@@ -312,8 +312,18 @@ def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRo
         if previous is not None:
             stored = _stored_saved_at(conn, recipe.phone_id)
             older = bool(recipe.saved_at and stored and recipe.saved_at <= stored)
-            row.action = OLD if older else UPDATE
             row.recipe_id = previous
+            here = models.get_recipe(conn, previous)
+            if older:
+                row.action = OLD
+            elif here is not None and _existing_signature(here) == _matched_signature(matched):
+                # The rows did not change on the phone. Write nothing: a save
+                # would bump the recipe and could add a history entry for an
+                # edit nobody made. A real phone edit has different rows, and
+                # a newer save time on its own is not a reason to write.
+                row.action = SAME
+            else:
+                row.action = UPDATE
             rows.append(row)
             continue
 

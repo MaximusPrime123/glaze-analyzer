@@ -1864,14 +1864,17 @@ time by accident; a file with a recipe that could not be matched is kept, so
 the material can be fixed and the same file tried again. Each phone recipe
 carries the time the phone last saved it, and a file that is not newer than
 the copy in the library is skipped as an older copy -- an old file cannot
-write over newer work.
+write over newer work. A phone recipe whose rows match the copy that came in
+before is skipped as the same, even when its name or cone changed on the phone,
+so an unchanged recipe never adds a history entry. A changed row still updates
+the recipe and records one entry.
 
 A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suite: `verify_phone_import` (55 checks).
-All 3404 automated checks pass across 82 suites.
+New suite: `verify_phone_import` (64 checks).
+All 3413 automated checks pass across 82 suites.
 
 ## Not built yet / known limitations
 

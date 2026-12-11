@@ -164,7 +164,11 @@ def run_plan_checks() -> None:
 
     print("== a second import of the same file ==")
     again = phone_import.apply_import(conn, export)
-    check("the second import updates and does not copy", again.updated == 1 and again.added == 0, again.message)
+    check(
+        "the second import writes nothing, because the rows are the same",
+        not again.changed and again.added == 0 and again.skipped == 1,
+        again.message,
+    )
     check(
         "there is still one recipe with that name",
         len([r for r in models.list_recipes(conn) if r.name == "Floating Blue"]) == 1,
@@ -174,7 +178,7 @@ def run_plan_checks() -> None:
         conn.execute("SELECT recipe_id FROM phone_imports WHERE phone_id = 'phone-1'").fetchone()["recipe_id"]
         == saved[0].id,
     )
-    check("a third import changes nothing", phone_import.apply_import(conn, export).updated == 1)
+    check("a third import changes nothing", phone_import.apply_import(conn, export).changed is False)
 
     print("== a recipe that is already here ==")
     conn2 = seeded_conn("phone_import_same")
@@ -197,8 +201,8 @@ def run_plan_checks() -> None:
     check("a recipe that is here is skipped", summary.skipped == 1 and summary.message.startswith("Phone recipes: 1 skipped"), summary.message)
     check("nothing new is written", len(models.list_recipes(conn2)) == before)
     check(
-        "the phone id is remembered, so the next import updates",
-        phone_import.apply_import(conn2, export).updated == 1,
+        "the phone id is remembered, so the next import is skipped as the same",
+        phone_import.apply_import(conn2, export).skipped == 1,
     )
 
     print("== the same name, different rows ==")
@@ -252,6 +256,48 @@ def run_plan_checks() -> None:
     phone_import.apply_import(conn5, phone_import.parse_export(text_of(timed(3000, 40))))
     check("the newer rows are written",
           models.get_recipe(conn5, recipe_id).items[0].amount == 40)
+
+    print("== the same rows add no history entry ==")
+    conn6 = seeded_conn("phone_import_same_rows")
+
+    def named(saved_at: int, name: str, cone: str, amount: float) -> dict:
+        return {
+            "format": "glaze-phone-recipes", "version": 1, "made": "2026-12-10",
+            "recipes": [{
+                "id": "n1", "name": name, "cone": cone, "savedAt": saved_at,
+                "items": [{"name": "Silica", "amount": amount}],
+            }],
+        }
+
+    phone_import.apply_import(
+        conn6, phone_import.parse_export(text_of(named(1000, "Plain", "", 100)))
+    )
+    plain_id = conn6.execute("SELECT id FROM recipes WHERE name = 'Plain'").fetchone()["id"]
+    history_before = len(models.list_recipe_revisions(conn6, plain_id))
+    renamed = phone_import.parse_export(text_of(named(2000, "Plain renamed", "6", 100)))
+    same_row = phone_import.plan_import(conn6, renamed)[0]
+    check("the same rows with a new name are still the same",
+          same_row.action == phone_import.SAME, same_row.action)
+    same_result = phone_import.apply_import(conn6, renamed)
+    check("nothing is written for the same rows",
+          not same_result.changed and same_result.skipped == 1, same_result.message)
+    kept_plain = models.get_recipe(conn6, plain_id)
+    check("the desktop name is kept", kept_plain.name == "Plain", kept_plain.name)
+    check("the desktop cone is kept", not kept_plain.target_cone, str(kept_plain.target_cone))
+    check("no history entry is added",
+          len(models.list_recipe_revisions(conn6, plain_id)) == history_before)
+    check("the newer save time is remembered",
+          phone_import._stored_saved_at(conn6, "n1") == 2000)
+
+    edited = phone_import.parse_export(text_of(named(3000, "Plain", "", 60)))
+    check("changed rows still update",
+          phone_import.plan_import(conn6, edited)[0].action == phone_import.UPDATE)
+    edited_result = phone_import.apply_import(conn6, edited)
+    check("the changed rows are written",
+          edited_result.updated == 1
+          and models.get_recipe(conn6, plain_id).items[0].amount == 60)
+    check("the changed rows add one history entry",
+          len(models.list_recipe_revisions(conn6, plain_id)) == history_before + 1)
 
     print("== when the file can go ==")
     check("a file with nothing skipped can be removed",

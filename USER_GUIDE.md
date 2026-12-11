@@ -826,6 +826,10 @@ Two things to know:
   material, then import the same file again.
 - Each recipe carries the time the phone saved it. A file that is not newer
   than your copy is skipped, so an old file cannot write over newer work.
+- A recipe whose rows are the same as your copy is skipped, so it adds no
+  history entry, even if you changed its name or cone here. A recipe whose
+  rows changed on the phone is updated, and that change goes into **File →
+  Recipe history…**.
 
 ## 32. Library archive
 
