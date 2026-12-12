@@ -2063,6 +2063,20 @@ and plans again, so the file, the plan and the ticks survive a trip that used
 to mean closing the window. A cancelled box adds nothing, and the list goes
 back to **Leave it out**.
 
+The answer is kept for the next file in `phone_name_matches` (schema 15):
+`remember_match` stores the name in lower case with the material id, and
+`saved_matches` reads them back joined to `materials`, so a deleted material
+takes its answers with it. `load_file` starts the window's `matches` from that
+map, so a name answered in one file needs no click in the next.
+
+A saved answer is not hidden: `_saved_names_for` finds the row's names that one
+settles, and `_match_box` shows them on a line of their own, `Name — saved
+answer`, with the pick below it. The list holds this library's materials plus
+`Add this material to your library...` and `Forget this saved answer`
+(`FORGET`): a change calls `remember_match` again, and a forget calls
+`forget_match`, drops the answer from the window and plans again, so the name
+is one to answer and the next file asks for it too.
+
 Each row also shows the time the phone saved that recipe, in the **Phone
 saved** column: `phone_import.saved_text` writes it as `YYYY-MM-DD HH:MM`, or
 `no time in the file` when an older phone app did not send one. A row kept as
@@ -2095,9 +2109,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (395 checks) and
-`verify_phone_import_dialog` (252 checks).
-All 4020 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (403 checks) and
+`verify_phone_import_dialog` (267 checks).
+All 4039 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

@@ -682,6 +682,48 @@ def _previous_recipe_id(conn: sqlite3.Connection, phone_id: str) -> Optional[int
     return row["recipe_id"] if models.get_recipe(conn, row["recipe_id"]) else None
 
 
+def remember_match(conn: sqlite3.Connection, name: str, material_id: int) -> None:
+    """Keep the user's answer for one phone name, for the next file.
+
+    The name is stored in lower case, which is how a file's names are
+    compared, so `Frostite` and `frostite` share one answer. A blank name or
+    no material is not an answer, so nothing is written for it.
+    """
+    key = str(name or "").strip().lower()
+    if not key or not material_id:
+        return
+    conn.execute(
+        "INSERT INTO phone_name_matches (name_lower, material_id) VALUES (?, ?) "
+        "ON CONFLICT(name_lower) DO UPDATE SET material_id = excluded.material_id, "
+        "made_at = datetime('now')",
+        (key, int(material_id)),
+    )
+    conn.commit()
+
+
+def forget_match(conn: sqlite3.Connection, name: str) -> None:
+    """Drop the saved answer for one phone name, so the next file asks again."""
+    key = str(name or "").strip().lower()
+    if not key:
+        return
+    conn.execute("DELETE FROM phone_name_matches WHERE name_lower = ?", (key,))
+    conn.commit()
+
+
+def saved_matches(conn: sqlite3.Connection) -> dict[str, int]:
+    """The phone names answered before: lower-case name to a material here.
+
+    A name whose material has gone is left out by the join, so a file is never
+    answered with something the library no longer holds.
+    """
+    rows = conn.execute(
+        "SELECT matches.name_lower, matches.material_id "
+        "FROM phone_name_matches AS matches "
+        "JOIN materials ON materials.id = matches.material_id"
+    ).fetchall()
+    return {str(row["name_lower"]): int(row["material_id"]) for row in rows}
+
+
 def plan_import(
     conn: sqlite3.Connection,
     export: PhoneExport,

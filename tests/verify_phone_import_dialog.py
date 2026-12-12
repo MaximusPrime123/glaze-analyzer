@@ -27,7 +27,7 @@ os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox as RealMessageBox
 
-from core import models
+from core import models, phone_import
 from core.database import get_connection
 from core.models import Recipe
 from core.seed import seed_materials
@@ -1066,6 +1066,34 @@ try:
             "1 will be brought in" in pick.summary_label.text(),
             pick.summary_label.text(),
         )
+        # The answer outlives this window: the next file with that name needs
+        # no click at all.
+        another = PhoneImportDialog(pick_conn)
+        next_file = phone_file(
+            folder,
+            "phone-recipes-next.json",
+            7.0,
+            material="Obtainium",
+            phone_id="phone-next",
+            with_cobalt=False,
+            materials="database",
+        )
+        check("the next file is read in a new window", another.load_file(next_file) is True)
+        next_box = another.table.cellWidget(0, 2)
+        next_labels = (
+            next_box.findChildren(dialog_module.QLabel) if next_box is not None else []
+        )
+        check(
+            "a name answered before needs no click",
+            cell(another, 0, 1) == "Add as a new recipe",
+            cell(another, 0, 1),
+        )
+        check(
+            "and the row says the answer was saved",
+            any("saved answer" in label.text() for label in next_labels),
+            str([label.text() for label in next_labels]),
+        )
+
         # An answered name takes its list away, so a matched row does not
         # still look missing.
         box = pick.table.cellWidget(0, 2)
@@ -1196,8 +1224,8 @@ try:
                                 "savedAt": 1766200000000,
                                 "unit": "percent",
                                 "items": [
-                                    {"name": "Obtainium", "amount": 5},
-                                    {"name": "Unobtainium", "amount": 5},
+                                    {"name": "Mysterium", "amount": 5},
+                                    {"name": "Wondrium", "amount": 5},
                                 ],
                             }
                         ],
@@ -1224,6 +1252,70 @@ try:
                 "and the cell is empty once both are matched",
                 two_names.table.cellWidget(0, 2) is None,
                 "a list is still there",
+            )
+
+            # A name an earlier file answered says so on the row, and the pick
+            # can be changed or forgotten right there.
+            # A name the library still does not have, with one answer kept.
+            phone_import.remember_match(pick_conn, "Kryptonite", pick_silica.id)
+            saved_file = phone_file(
+                folder,
+                "phone-recipes-saved-answer.json",
+                5.0,
+                material="Kryptonite",
+                phone_id="phone-saved-answer",
+                with_cobalt=False,
+                materials="database",
+            )
+            saved_view = PhoneImportDialog(pick_conn)
+            check(
+                "a file with a name answered before is read",
+                saved_view.load_file(saved_file) is True,
+            )
+            box = saved_view.table.cellWidget(0, 2)
+            combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+            labels = box.findChildren(dialog_module.QLabel) if box is not None else []
+            check(
+                "the row says the answer is from an earlier file",
+                any("saved answer" in label.text() for label in labels),
+                str([label.text() for label in labels]),
+            )
+            check(
+                "and it shows the material that answer picked",
+                bool(combos) and combos[0].currentText() == "Silica",
+                combos[0].currentText() if combos else "no list",
+            )
+            cobalt = models.get_material_by_name(pick_conn, "Cobalt Oxide")
+            combos[0].setCurrentIndex(combos[0].findData(cobalt.id))
+            check(
+                "the answer can be changed from the row",
+                phone_import.saved_matches(pick_conn).get("kryptonite") == cobalt.id,
+                str(phone_import.saved_matches(pick_conn)),
+            )
+            check(
+                "and the row still comes in",
+                not cell(saved_view, 0, 1).startswith("Skip"),
+                cell(saved_view, 0, 1),
+            )
+            box = saved_view.table.cellWidget(0, 2)
+            combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+            check(
+                "the list offers to forget the answer",
+                bool(combos) and combos[0].itemText(combos[0].count() - 1)
+                == "Forget this saved answer",
+                combos[0].itemText(combos[0].count() - 1) if combos else "no list",
+            )
+            combos[0].setCurrentIndex(combos[0].count() - 1)
+            check(
+                "forgetting the answer drops it",
+                "kryptonite" not in phone_import.saved_matches(pick_conn),
+                str(phone_import.saved_matches(pick_conn)),
+            )
+            check(
+                "and the row asks for the name again",
+                cell(saved_view, 0, 1).startswith("Skip")
+                and cell(saved_view, 0, 2) == "Kryptonite",
+                cell(saved_view, 0, 1) + " / " + cell(saved_view, 0, 2),
             )
         finally:
             dialog_module.AddMaterialDialog = original_add

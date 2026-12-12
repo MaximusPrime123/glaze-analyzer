@@ -2559,6 +2559,89 @@ def run_failure_checks() -> None:
     )
 
 
+def run_saved_match_checks() -> None:
+    print("== a name answered once is answered for the next file ==")
+    conn = seeded_conn("phone_saved_match")
+    folder = Path(tempfile.mkdtemp(prefix="phone_saved_match_"))
+    silica = models.get_material_by_name(conn, "Silica")
+
+    def one_file(file_name: str, material: str) -> Path:
+        path = folder / file_name
+        path.write_text(
+            json.dumps(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-12",
+                    "materials": "database",
+                    "recipes": [
+                        {
+                            "id": "saved-1",
+                            "name": "Saved Name",
+                            "savedAt": 1766200000000,
+                            "items": [{"name": material, "amount": 10}],
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    check(
+        "a new database has no saved name answers",
+        phone_import.saved_matches(conn) == {},
+        str(phone_import.saved_matches(conn)),
+    )
+    phone_import.remember_match(conn, "  ", silica.id)
+    check(
+        "a blank name is not an answer",
+        phone_import.saved_matches(conn) == {},
+        str(phone_import.saved_matches(conn)),
+    )
+    phone_import.remember_match(conn, "Frostite", silica.id)
+    check(
+        "an answer is kept, in lower case",
+        phone_import.saved_matches(conn) == {"frostite": silica.id},
+        str(phone_import.saved_matches(conn)),
+    )
+
+    # The next file writes the name in another case; the answer still fits.
+    export = phone_import.read_export(one_file("phone-recipes-saved.json", "frostite"))
+    row = phone_import.plan_import(conn, export, phone_import.saved_matches(conn))[0]
+    check(
+        "a name answered before is matched without a click",
+        row.action == phone_import.ADD and row.unmatched == [],
+        row.action + " " + str(row.unmatched),
+    )
+    check(
+        "and the row uses that material",
+        [item[0] for item in row.items] == [silica.id],
+        str(row.items),
+    )
+
+    phone_import.forget_match(conn, "FROSTITE")
+    check(
+        "forgetting a name drops its answer",
+        phone_import.saved_matches(conn) == {},
+        str(phone_import.saved_matches(conn)),
+    )
+    phone_import.forget_match(conn, "never saved")
+    check(
+        "forgetting a name never saved changes nothing",
+        phone_import.saved_matches(conn) == {},
+        str(phone_import.saved_matches(conn)),
+    )
+    phone_import.remember_match(conn, "Frostite", silica.id)
+
+    models.delete_material(conn, silica.id)
+    check(
+        "a deleted material takes its answer with it",
+        phone_import.saved_matches(conn) == {},
+        str(phone_import.saved_matches(conn)),
+    )
+
+
 def main() -> int:
     run_schema_checks()
     run_reading_checks()
@@ -2574,6 +2657,7 @@ def main() -> int:
     run_undo_checks()
     run_copy_undo_checks()
     run_match_checks()
+    run_saved_match_checks()
     run_include_checks()
     run_undo_record_checks()
     run_undo_button_checks()

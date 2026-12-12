@@ -34,6 +34,9 @@ from ui.materials_cache import MaterialsCache
 # The last item of each match list: make the material here, then use it for
 # this phone name. None of the library's ids can equal this string.
 ADD_MATERIAL = "__add_material__"
+# The last item of a list for a name answered in an earlier file: drop that
+# answer, so the next file asks for it again.
+FORGET = "__forget__"
 
 
 class PhoneImportDialog(QDialog):
@@ -47,9 +50,13 @@ class PhoneImportDialog(QDialog):
         self._export: Optional[phone_import.PhoneExport] = None
         self._rows: list[phone_import.PlannedRow] = []
         # The user's own answer for a phone name this library does not have:
-        # the name, lower case, mapped to a material here. Cleared with the
-        # file, because the answer belongs to the file it was given for.
+        # the name, lower case, mapped to a material here. The answers given
+        # before come back with every file, so a name is answered once; a
+        # choice made in this window is kept for the next file too.
         self._matches: dict[str, int] = {}
+        # The answers that were already kept when the file was read: their rows
+        # say so, and can change or forget one here.
+        self._saved_answers: dict[str, int] = {}
         # True once an import wrote something. The window wraps the whole
         # dialog in one undoable bulk change and drops the point when nothing
         # was written.
@@ -258,7 +265,8 @@ class PhoneImportDialog(QDialog):
         except ValueError as exc:
             QMessageBox.warning(self, "Import phone recipes", str(exc))
             return False
-        self._matches = {}
+        self._saved_answers = phone_import.saved_matches(self._conn)
+        self._matches = dict(self._saved_answers)
         rows = phone_import.plan_import(self._conn, export, self._matches)
         self._export, self._rows = export, rows
         self.delete_button.setEnabled(True)
@@ -414,13 +422,14 @@ class PhoneImportDialog(QDialog):
                 # text above still names it, so the row says why it is skipped
                 # even when the lists are not open.
                 old_box = self.table.cellWidget(index, 2)
-                if row.unmatched:
+                saved_names = self._saved_names_for(row)
+                if row.unmatched or saved_names:
                     self.table.item(index, 2).setToolTip(
                         "Pick one of your materials for a name your library does "
                         "not have, or leave the row out."
                     )
                     self.table.setCellWidget(
-                        index, 2, self._match_box(index, row.unmatched)
+                        index, 2, self._match_box(index, row.unmatched, saved_names)
                     )
                 else:
                     # Every name in this row is answered, so the cell must not
@@ -473,7 +482,24 @@ class PhoneImportDialog(QDialog):
         self._refresh()
         self._show_selected_changes()
 
-    def _match_box(self, index: int, names: list[str]) -> QWidget:
+    def _saved_names_for(self, row: phone_import.PlannedRow) -> list[str]:
+        """The row's phone names that an answer from an earlier file settles.
+
+        A name the library now has is matched by its own name, not by a saved
+        answer, so it is not listed here.
+        """
+        names: list[str] = []
+        for item in row.recipe.items:
+            name = str(item.get("name") or "").strip()
+            if not name or name.lower() not in self._saved_answers:
+                continue
+            if models.get_material_by_name(self._conn, name) is None:
+                names.append(name)
+        return names
+
+    def _match_box(
+        self, index: int, names: list[str], saved_names: list[str] = ()
+    ) -> QWidget:
         """The lists that let the user match one phone name to a material here."""
         box = QWidget(self.table)
         column = QVBoxLayout(box)
@@ -509,6 +535,37 @@ class PhoneImportDialog(QDialog):
             line.addWidget(label)
             line.addWidget(combo, 1)
             column.addLayout(line)
+        # A name an earlier file answered says so and shows the pick, so the
+        # row is not a silent decision: it can be changed or forgotten here.
+        for name in sorted(set(saved_names)):
+            name_box = QVBoxLayout()
+            name_box.setSpacing(2)
+            label = QLabel(f"{name} \u2014 saved answer", box)
+            label.setWordWrap(True)
+            label.setToolTip(
+                "Answered in an earlier phone file. Change it, or forget it, here."
+            )
+            combo = QComboBox(box)
+            combo.setToolTip(f"Change the material for {name}, or forget the answer.")
+            for material in models.list_materials(self._conn):
+                combo.addItem(material.name, material.id)
+            combo.addItem("Add this material to your library\u2026", ADD_MATERIAL)
+            combo.addItem("Forget this saved answer", FORGET)
+            chosen = self._saved_answers.get(name.strip().lower())
+            if chosen is not None:
+                position = combo.findData(chosen)
+                if position >= 0:
+                    combo.setCurrentIndex(position)
+            combo.currentIndexChanged.connect(
+                lambda _index, key=name.strip().lower(), shown=name, widget=combo: self._pick_material(
+                    key, widget, shown
+                )
+            )
+            # The note and the pick take a line each: the cell is narrow, and
+            # a row of both would cut the note short.
+            name_box.addWidget(label)
+            name_box.addWidget(combo)
+            column.addLayout(name_box)
         return box
 
     def _pick_material(self, name: str, combo: QComboBox, display: str = "") -> None:
@@ -520,6 +577,14 @@ class PhoneImportDialog(QDialog):
         in file order.
         """
         material_id = combo.currentData()
+        if material_id == FORGET:
+            # The row goes back to a name to answer, and the next file asks
+            # for it again.
+            phone_import.forget_match(self._conn, name)
+            self._saved_answers.pop(name, None)
+            self._matches.pop(name, None)
+            self._replan_rows()
+            return
         if material_id == ADD_MATERIAL:
             # The key is lower case; the box is given the name as the file
             # writes it, which is what the user will read in the library.
@@ -529,6 +594,13 @@ class PhoneImportDialog(QDialog):
             self._matches.pop(name, None)
         else:
             self._matches[name] = int(material_id)
+            # Remembered for the next file: the same unknown name comes back
+            # with every export until the material is added.
+            phone_import.remember_match(self._conn, name, int(material_id))
+            if name in self._saved_answers:
+                # The row still says the answer is from before, with the pick
+                # the user has just made.
+                self._saved_answers[name] = int(material_id)
         self._replan_rows()
 
     def _add_material_for(self, name: str, combo: QComboBox, display: str) -> None:
@@ -548,6 +620,7 @@ class PhoneImportDialog(QDialog):
             combo.blockSignals(False)
             return
         self._matches[name] = dialog.created_material.id
+        phone_import.remember_match(self._conn, name, dialog.created_material.id)
         # The plan is made again, and the cell drops the list once its last
         # name is answered, so the row no longer looks missing.
         self._replan_rows()

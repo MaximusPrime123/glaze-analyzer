@@ -848,7 +848,13 @@ Things to know:
   so it only fills a gap. If you do not have that material yet, choose **Add
   this material to your library…** at the end of the list. The new-material
   form opens with the phone's name filled in, and the row uses the new
-  material as soon as you save it. The file, the plan and the ticks stay. The row, the line under the
+  material as soon as you save it. The file, the plan and the ticks stay.
+  The window keeps your answer for that name, so the next phone file that
+  sends it is matched without a click. The row then says **— saved answer**
+  and shows the material, so you can see where the answer came from. Change
+  it from the same list, or choose **Forget this saved answer**: the row then
+  asks for the name again, and so will the next file. The answer also goes if
+  you delete that material from your library. The row, the line under the
   table and **Bring these in** follow your choice at once.
 - The file names each recipe's unit, **grams** or **percent**, so a fixed-gram
   recipe comes back a gram recipe. An older file that does not say keeps the

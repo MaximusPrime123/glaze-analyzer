@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -178,6 +178,19 @@ CREATE TABLE IF NOT EXISTS phone_import_runs (
     -- The copy this import left in phone_imports, so an undo can offer to
     -- remove that one file and not another import's copy.
     copy_path           TEXT NOT NULL DEFAULT ''
+);
+
+-- ---------------------------------------------------------------------
+-- Phone name matches: the user's answer for a phone name this library does
+-- not have, kept so the next file does not ask again. The name is stored in
+-- lower case, which is how a file's names are compared. A material that is
+-- deleted takes its answers with it, so a file is never answered with a
+-- material the library no longer holds.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS phone_name_matches (
+    name_lower          TEXT PRIMARY KEY,
+    material_id         INTEGER NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+    made_at             TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 -- ---------------------------------------------------------------------
