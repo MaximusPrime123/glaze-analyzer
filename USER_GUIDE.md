@@ -823,6 +823,11 @@ The phone app can save a recipe and send it back to this program.
 
 Things to know:
 
+- Select a row to see what its note, tags or batch size would change. The line
+  under the table shows the value here and the value from the phone, for
+  example `Note: \u201ctyped here\u201d \u2192 \u201cfrom phone\u201d`. It also
+  says when those fields stay as they are.
+
 - The file says which material list it used. If it was the phone's built-in
   list, the window shows a warning above the table before you press **Bring
   these in**. That list is the one this program ships with, so a row whose
@@ -835,7 +840,13 @@ Things to know:
 - The file also carries each recipe's **Notes**, **Tags** and **Batch weight**,
   which you type on the phone in the card at the top. An older file that does
   not carry them keeps the note, tags and batch your copy already has, and an
-  empty one clears them here.
+  empty one clears them here. The batch unit may be `g`, `kg`, `lb` or `oz`;
+  the editor converts it to grams for its weight column, and the recipe keeps
+  the unit you entered.
+- Tag lists are cleaned the same way on both sides: each tag is trimmed and
+  made lower case, repeats are dropped, and the list is joined with a comma and
+  no space. `blue, matte` becomes `blue,matte`, so a round trip does not
+  change it.
 - The file is removed after a good import, so it cannot come in twice. First a
   copy goes into `data\phone_imports` beside the database, so you can press
   **Choose the phone file…** and bring it in again if the import was wrong. If
@@ -857,7 +868,9 @@ Things to know:
   your copy and says so. Nothing is written for it. Each such recipe has
   its own tick in the **Replace?** column, and it starts unticked. Tick only
   the recipes you want the phone's rows for, then press **Bring these in**.
-  The file is kept until no recipe in it is left in conflict.
+  Ticking asks once and shows your note and the phone's note. Press **No** to
+  keep your copy and leave the tick off. The file is kept until no recipe in it
+  is left in conflict.
 - If an import was wrong, open **Edit → Undo bulk change…** and choose
   **Phone import**. It puts the library back in one step, and the history
   line for that import then ends **undone**, so the list does not claim
@@ -867,9 +880,21 @@ Things to know:
   not appear in that list.
 - The window keeps a short list of the last five imports under the table:
   the file's name, the day the phone made it, and what it changed, such as
-  "1 added" or "2 updated". A good import removes the file, but the copy
+  "1 added" or "2 updated", and which carried fields moved, such as "note,
+  tags and batch size changed". A good import removes the file, but the copy
   in `data\phone_imports` stays, so that line and that copy are what is left
   of it. Undo does not remove the line; it marks it **undone**.
+
+**Example: a note from the phone**
+
+1. On the phone, open a recipe. Type `Fired well at cone 6` in **Notes**,
+   `blue, matte` in **Tags**, and `2000` with unit `g` in **Batch weight**.
+   Tap **Save recipe**, then **Export…**.
+2. Send the file here and open **File → Import phone recipes…**.
+3. Select the recipe's row. The line under the table says
+   `Note: “” → “Fired well at cone 6”` and `Tags: “” → “blue,matte”`.
+4. Press **Bring these in**. Open the recipe: the note, tags and batch are
+   there. The tags are stored as `blue,matte`, without the space.
 
 ## 32. Library archive
 

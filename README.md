@@ -1926,11 +1926,20 @@ phone rows you want; every other row keeps the copy made here, so one tick
 never answers for another recipe. The file stays until no recipe in it is left
 in conflict.
 
-An update writes the recipe's name, cone and rows only. Notes, tags, the batch
-weight and its unit are carried over from the copy in the library, so a phone
-update cannot clear fields the phone file does not carry. Because those fields
-are kept rather than overwritten, editing them here does not need to count as a
-conflict.
+An update writes the recipe's name, cone and rows, and also its note, tags,
+batch weight and batch unit. The file may leave a field out: an older phone app
+sends no note, so the copy here keeps its own. An empty value is different: it
+is the phone saying that field was cleared. `carried_changes` compares the two
+sides and the window shows the result when a row is selected, for example
+`Note: “typed here” → “from phone”`, so a stale phone note cannot overwrite a
+newer one unseen. Tags compare in their stored form: the phone now cleans them
+with the same rule as the desktop (`normalize_tags`), so `blue, matte` is not
+shown as a change when the copy here already says `blue,matte`.
+
+Ticking a recipe in the **Replace?** column asks once with both notes in the
+question, and No leaves the tick off. The whole recipe is replaced either way;
+*Edit → Undo bulk change…* puts the copy back, including its note, tags and
+batch size.
 
 The whole import is one undo point: *Edit → Undo bulk change…* lists "Phone
 import" and puts the library back in one step, and an import that wrote nothing
@@ -1951,9 +1960,11 @@ used warns as well, in its own words, because its names may be just as far from
 this library's.
 
 Every press that brings a file in adds one line to a short history
-(`phone_import_runs`, schema 11): the file's name, the day the phone made it and
+(`phone_import_runs`, schema 12): the file's name, the day the phone made it and
 what it changed ("1 added", "2 updated", "1 already in your library", and any
-row it could not match). The window shows the last five. A good import removes
+row it could not match). The line also names the carried fields that moved
+("note, tags and batch size changed"), from the `notes_changed`,
+`tags_changed` and `batch_changed` counts. The window shows the last five. A good import removes
 the file, so the line and the copy in `data/phone_imports` are what is left
 of it; undoing the import does not remove the line. Undo marks it instead:
 `mark_runs_undone` (called from `restore_point`) sets `undone_at`, and the line
@@ -1969,9 +1980,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (207 checks) and
-`verify_phone_import_dialog` (123 checks).
-All 3699 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (241 checks) and
+`verify_phone_import_dialog` (132 checks).
+All 3742 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

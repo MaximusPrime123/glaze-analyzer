@@ -25,7 +25,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox as RealMessageBox
 
 from core import models
 from core.database import get_connection
@@ -53,14 +53,28 @@ def check(name: str, condition: bool, detail: str = "") -> bool:
 class Messages:
     """Stands in for QMessageBox: records the boxes instead of showing them."""
 
+    # The dialog compares the answer with QMessageBox.StandardButton.Yes, so
+    # the stand-in carries the real enum.
+    StandardButton = RealMessageBox.StandardButton
+
     def __init__(self) -> None:
         self.shown: list[str] = []
+        self.asked: list[str] = []
+        self.answer = True
 
     def information(self, _parent, _title: str, text: str) -> None:
         self.shown.append(text)
 
     def warning(self, _parent, _title: str, text: str) -> None:
         self.shown.append("WARNING: " + text)
+
+    def question(self, _parent, _title: str, text, _buttons=None, _default=None):
+        self.asked.append(text)
+        return (
+            RealMessageBox.StandardButton.Yes
+            if self.answer
+            else RealMessageBox.StandardButton.No
+        )
 
 
 def phone_file(
@@ -72,6 +86,10 @@ def phone_file(
     phone_id: str = "phone-a",
     with_cobalt: bool = True,
     materials: str | None = "builtin",
+    notes: str | None = None,
+    tags: str | None = None,
+    batch_weight: float | None = None,
+    batch_unit: str = "g",
 ) -> Path:
     items = [{"name": material, "amount": amount}]
     if with_cobalt:
@@ -84,6 +102,13 @@ def phone_file(
     }
     if saved_at is not None:
         recipe["savedAt"] = saved_at
+    if notes is not None:
+        recipe["notes"] = notes
+    if tags is not None:
+        recipe["tags"] = tags
+    if batch_weight is not None:
+        recipe["batchWeight"] = batch_weight
+        recipe["batchWeightUnit"] = batch_unit
     data = {
         "format": "glaze-phone-recipes",
         "version": 1,
@@ -233,11 +258,22 @@ try:
     print("== the recipe was edited here after the last import ==")
     models.save_recipe(
         conn,
-        Recipe(id=recipe_id, name="Floating Blue", target_cone="cone 6"),
+        Recipe(
+            id=recipe_id,
+            name="Floating Blue",
+            target_cone="cone 6",
+            notes="typed here",
+        ),
         [(silica.id, 44.0, "percent", False), (cobalt.id, 1.0, "percent", True)],
     )
     clash = phone_file(
-        folder, "phone-recipes-2026-12-12.json", 50.0, saved_at=1765600000000
+        folder,
+        "phone-recipes-2026-12-12.json",
+        50.0,
+        saved_at=1765600000000,
+        notes="from phone",
+        tags="blue, matte",
+        batch_weight=2000,
     )
     dialog3b = PhoneImportDialog(conn)
     check("the newer file is read", dialog3b.load_file(clash) is True)
@@ -268,6 +304,28 @@ try:
           dialog3b.summary_label.text())
     check("the file is kept", clash.exists())
 
+    print("== what the selected row would change ==")
+    dialog3b.table.selectRow(0)
+    preview = dialog3b.changes_label.text()
+    check("the preview names the note here", "typed here" in preview, preview)
+    check("and the note from the phone", "from phone" in preview, preview)
+    check("and the batch", "2000 g" in preview, preview)
+    check("and the tags", "blue,matte" in preview, preview)
+
+    messages.answer = False
+    tick_row(dialog3b, 0)
+    check(
+        "a refused replace leaves the tick off",
+        dialog3b.table.item(0, 3).checkState() == Qt.CheckState.Unchecked,
+        str(dialog3b.table.item(0, 3).checkState()),
+    )
+    check("and nothing is written", not dialog3b.import_button.isEnabled())
+    check(
+        "the question shows both notes",
+        any("typed here" in text and "from phone" in text for text in messages.asked),
+        str(messages.asked),
+    )
+    messages.answer = True
     tick_row(dialog3b, 0)
     check(
         "a tick makes it an update",
@@ -277,6 +335,18 @@ try:
     check("the button is on after the tick", dialog3b.import_button.isEnabled())
     dialog3b.do_import()
     check("the message says it updated", "1 updated." in messages.shown[-1], messages.shown[-1])
+    check(
+        "the message says the note changed",
+        "note, tags and batch size changed" in messages.shown[-1],
+        messages.shown[-1],
+    )
+    newest_history = dialog3b.history.item(0, 2).text()
+    check(
+        "the history line names the changed fields",
+        "note, tags and batch size changed" in newest_history,
+        newest_history,
+    )
+
     check("the file is gone", not clash.exists())
     check("the phone's rows replaced the edit",
           models.get_recipe(conn, recipe_id).items[0].amount == 50.0,

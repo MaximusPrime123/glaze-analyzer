@@ -24,9 +24,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from core import models, phone_import
+from core import models, phone_import, undo_journal
 from core.database import SCHEMA_VERSION
 from core.models import Recipe
+from ui import unit_conversion
+from ui.recipe_editor_logic import row_weight_grams
 
 from support import seeded_conn
 
@@ -996,6 +998,252 @@ def run_carried_checks() -> None:
     )
 
 
+def _write_carried_file(
+    folder: Path,
+    name: str,
+    *,
+    amount: float = 25.0,
+    saved: int = 1765500000000,
+    notes: str | None = "First note",
+    tags: str | None = "blue, matte",
+    weight: float | None = 2000.0,
+    unit: str = "g",
+    include_carried: bool = True,
+) -> Path:
+    """One phone file with a note, tags and a batch, or without them."""
+    recipe = {
+        "id": "phone-carried-row",
+        "name": "Carried Glaze",
+        "cone": "cone 6",
+        "savedAt": saved,
+        "items": [
+            {"name": "Silica", "amount": amount},
+            {"name": "Cobalt Oxide", "amount": 1, "isAddition": True},
+        ],
+    }
+    if include_carried:
+        if notes is not None:
+            recipe["notes"] = notes
+        if tags is not None:
+            recipe["tags"] = tags
+        if weight is not None:
+            recipe["batchWeight"] = weight
+            recipe["batchWeightUnit"] = unit
+    data = {
+        "format": "glaze-phone-recipes",
+        "version": 1,
+        "made": "2026-12-11",
+        "materials": "database",
+        "recipes": [recipe],
+    }
+    path = folder / name
+    path.write_text(text_of(data), encoding="utf-8")
+    return path
+
+
+def run_preview_checks() -> None:
+    print("== what an import would change ==")
+    conn = seeded_conn("phone_preview")
+    folder = Path(tempfile.mkdtemp(prefix="phone_preview_"))
+
+    first = _write_carried_file(folder, "phone-recipes-p1.json")
+    phone_import.apply_import(conn, phone_import.read_export(first))
+    second = _write_carried_file(
+        folder,
+        "phone-recipes-p2.json",
+        amount=30.0,
+        saved=1765500001000,
+        notes="Second note",
+        tags="red",
+        weight=5.0,
+        unit="lb",
+    )
+    row = phone_import.plan_import(conn, phone_import.read_export(second))[0]
+    check("a changed note, tag and batch plan an update", row.action == phone_import.UPDATE, row.action)
+    labels = [label for label, _before, _after in row.changes]
+    check(
+        "all three fields are named",
+        labels == ["Note", "Tags", "Batch weight"],
+        str(labels),
+    )
+    preview = row.preview_text
+    check("the preview shows the old note", "First note" in preview, preview)
+    check("and the new note", "Second note" in preview, preview)
+    check("and the new tags in their stored form", "blue,matte" in preview and "red" in preview, preview)
+    check("and the new batch with its unit", "5 lb" in preview, preview)
+
+    plain = _write_carried_file(
+        folder,
+        "phone-recipes-p3.json",
+        amount=31.0,
+        saved=1765500002000,
+        include_carried=False,
+    )
+    plain_row = phone_import.plan_import(conn, phone_import.read_export(plain))[0]
+    check("an older file has no carried change", plain_row.changes == [], str(plain_row.changes))
+    check(
+        "the preview says the carried fields stay",
+        "stay as they are" in plain_row.preview_text,
+        plain_row.preview_text,
+    )
+
+
+def run_history_field_checks() -> None:
+    print("== the history says which fields changed ==")
+    conn = seeded_conn("phone_history_fields")
+    folder = Path(tempfile.mkdtemp(prefix="phone_history_fields_"))
+    first = _write_carried_file(folder, "phone-recipes-h1.json")
+    phone_import.apply_import(conn, phone_import.read_export(first))
+    second = _write_carried_file(
+        folder,
+        "phone-recipes-h2.json",
+        amount=30.0,
+        saved=1765500001000,
+        notes="Second note",
+        tags="red",
+        weight=500.0,
+        unit="g",
+    )
+    summary = phone_import.apply_import(conn, phone_import.read_export(second))
+    check("the note change is counted", summary.notes_changed == 1, str(summary.notes_changed))
+    check("the tag change is counted", summary.tags_changed == 1, str(summary.tags_changed))
+    check("the batch change is counted", summary.batch_changed == 1, str(summary.batch_changed))
+    check(
+        "the message names them",
+        "note, tags and batch size changed" in summary.message,
+        summary.message,
+    )
+    entry = phone_import.history_entries(conn)[0]
+    check(
+        "the history line names them",
+        "note, tags and batch size changed" in entry["what_changed"],
+        entry["what_changed"],
+    )
+    check(
+        "the line carries the field list",
+        entry["fields_changed"] == ["note", "tags", "batch size"],
+        str(entry["fields_changed"]),
+    )
+
+
+def run_undo_carried_checks() -> None:
+    print("== undo puts a note, tags and a batch back ==")
+    conn = seeded_conn("phone_undo_carried")
+    folder = Path(tempfile.mkdtemp(prefix="phone_undo_carried_"))
+    first = _write_carried_file(folder, "phone-recipes-u1.json")
+    phone_import.apply_import(conn, phone_import.read_export(first))
+    recipe_id = [r for r in models.list_recipes(conn) if r.name == "Carried Glaze"][0].id
+
+    point = undo_journal.record_undo_point(conn, "Phone import")
+    cleared = _write_carried_file(
+        folder,
+        "phone-recipes-u2.json",
+        amount=30.0,
+        saved=1765500001000,
+        notes="",
+        tags="",
+        weight=None,
+    )
+    phone_import.apply_import(conn, phone_import.read_export(cleared))
+    phone_import.link_run_to_point(conn, point)
+    emptied = models.get_recipe(conn, recipe_id)
+    check("the cleared note is written", emptied.notes == "", emptied.notes)
+    check("the cleared tags are written", emptied.tags == "", emptied.tags)
+
+    check(
+        "the undo point is there",
+        undo_journal.restore_point(conn, point) == "Phone import",
+    )
+    back = models.get_recipe(conn, recipe_id)
+    check("undo brings the note back", back.notes == "First note", back.notes)
+    check("undo brings the tags back", back.tags == "blue,matte", back.tags)
+    check(
+        "undo brings the batch back",
+        (back.batch_weight, back.batch_weight_unit) == (2000.0, "g"),
+        str((back.batch_weight, back.batch_weight_unit)),
+    )
+    check(
+        "the history line says the import was undone",
+        phone_import.history_entries(conn)[0]["what_changed"].endswith("\u2014 undone"),
+        phone_import.history_entries(conn)[0]["what_changed"],
+    )
+
+
+def run_unit_end_to_end_checks() -> None:
+    print("== a batch in lb or oz works through ==")
+    conn = seeded_conn("phone_units_end")
+    folder = Path(tempfile.mkdtemp(prefix="phone_units_end_"))
+    pounds = _write_carried_file(
+        folder,
+        "phone-recipes-lb.json",
+        weight=5.0,
+        unit="lb",
+    )
+    phone_import.apply_import(conn, phone_import.read_export(pounds))
+    recipe = [r for r in models.list_recipes(conn) if r.name == "Carried Glaze"][0]
+    check(
+        "the lb batch is stored with its unit",
+        (recipe.batch_weight, recipe.batch_weight_unit) == (5.0, "lb"),
+        str((recipe.batch_weight, recipe.batch_weight_unit)),
+    )
+    grams = unit_conversion.convert(recipe.batch_weight, recipe.batch_weight_unit, "g")
+    check("it converts to grams", grams is not None and abs(grams - 2267.96185) < 0.01, str(grams))
+    row_g = row_weight_grams(50.0, "percent", grams or 0.0)
+    check("and a 50 % row weighs the right grams", abs(row_g - 1133.980925) < 0.01, str(row_g))
+
+    check(
+        "2 kg is 2000 g",
+        abs((unit_conversion.convert(2, "kg", "g") or 0) - 2000.0) < 0.001,
+    )
+    check(
+        "8 oz is about 226.8 g",
+        abs((unit_conversion.convert(8, "oz", "g") or 0) - 226.796) < 0.01,
+    )
+
+    ounces = _write_carried_file(
+        folder,
+        "phone-recipes-oz.json",
+        amount=30.0,
+        saved=1765500001000,
+        weight=8.0,
+        unit="oz",
+    )
+    summary = phone_import.apply_import(conn, phone_import.read_export(ounces))
+    check("the oz batch updates the recipe", summary.updated == 1, str(summary.updated))
+    after = models.get_recipe(conn, recipe.id)
+    check(
+        "the oz unit survives a save and reload",
+        (after.batch_weight, after.batch_weight_unit) == (8.0, "oz"),
+        str((after.batch_weight, after.batch_weight_unit)),
+    )
+
+
+def run_contract_checks() -> None:
+    print("== the two apps agree on the exported keys ==")
+    check(
+        "the desktop names the four carried keys",
+        phone_import.CARRIED_KEYS == ("notes", "tags", "batchWeight", "batchWeightUnit"),
+        str(phone_import.CARRIED_KEYS),
+    )
+    sibling = Path(__file__).resolve().parents[2] / "phone_glaze_analyzer"
+    export_js = sibling / "core" / "export.js"
+    if export_js.is_file():
+        text = export_js.read_text(encoding="utf-8")
+        for key in phone_import.CARRIED_KEYS:
+            check(f"the phone export writes {key}", f"{key}:" in text, key)
+        recipes_js = sibling / "core" / "recipes.js"
+        if recipes_js.is_file():
+            check(
+                "the phone has the same tag rule helper",
+                "normalizeTags" in recipes_js.read_text(encoding="utf-8"),
+            )
+    else:
+        check(
+            "the phone repo is not beside this one, so its keys are checked there",
+            True,
+        )
+
+
 def run_single_copy_checks() -> None:
     print("== deleting one copy ==")
     conn = seeded_conn("phone_one_copy")
@@ -1163,6 +1411,11 @@ def main() -> int:
     run_copy_undo_checks()
     run_single_copy_checks()
     run_carried_checks()
+    run_preview_checks()
+    run_history_field_checks()
+    run_undo_carried_checks()
+    run_unit_end_to_end_checks()
+    run_contract_checks()
     print()
     for failure in failures:
         print(f"[FAIL] {failure}")

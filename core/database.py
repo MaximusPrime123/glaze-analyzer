@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -158,6 +158,11 @@ CREATE TABLE IF NOT EXISTS phone_import_runs (
     older               INTEGER NOT NULL DEFAULT 0,
     conflicts           INTEGER NOT NULL DEFAULT 0,
     unmatched           TEXT NOT NULL DEFAULT '[]', -- JSON list of names, for the line
+    -- How many updated recipes changed each carried field. The history line
+    -- then says "note changed" instead of only "1 updated".
+    notes_changed       INTEGER NOT NULL DEFAULT 0,
+    tags_changed        INTEGER NOT NULL DEFAULT 0,
+    batch_changed       INTEGER NOT NULL DEFAULT 0,
     -- Which undo point covers this import, and whether it was rolled back.
     -- The journal does not snapshot this table, so the line would otherwise
     -- keep claiming recipes an undo has taken away.
@@ -487,6 +492,10 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "undo_point": "undo_point INTEGER NOT NULL DEFAULT 0",
         "undone_at": "undone_at TEXT NOT NULL DEFAULT ''",
         "copy_path": "copy_path TEXT NOT NULL DEFAULT ''",
+        # Which carried fields the import changed, for the history line.
+        "notes_changed": "notes_changed INTEGER NOT NULL DEFAULT 0",
+        "tags_changed": "tags_changed INTEGER NOT NULL DEFAULT 0",
+        "batch_changed": "batch_changed INTEGER NOT NULL DEFAULT 0",
     })
     _add_missing_columns(conn, "inventory", {
         "supplier_id": "supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",

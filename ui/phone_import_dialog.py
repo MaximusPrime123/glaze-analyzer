@@ -91,6 +91,15 @@ class PhoneImportDialog(QDialog):
         self.table.itemChanged.connect(self._on_item_changed)
         layout.addWidget(self.table, 1)
 
+        # What the selected row would change in the note, tags or batch size.
+        # A phone note can be older than one typed here, so it is shown before
+        # the press, not after it.
+        self.changes_label = QLabel(self)
+        self.changes_label.setWordWrap(True)
+        self.changes_label.setStyleSheet("color: #444;")
+        self.table.itemSelectionChanged.connect(self._show_selected_changes)
+        layout.addWidget(self.changes_label)
+
         self.summary_label = QLabel("", self)
         self.summary_label.setWordWrap(True)
         layout.addWidget(self.summary_label)
@@ -221,6 +230,7 @@ class PhoneImportDialog(QDialog):
         finally:
             self._filling = False
         self._refresh()
+        self._show_selected_changes()
 
     def _on_item_changed(self, item: QTableWidgetItem) -> None:
         """Carry one row's tick into the plan, then re-read the table."""
@@ -232,9 +242,55 @@ class PhoneImportDialog(QDialog):
         row = self._rows[index]
         if row.action != phone_import.CONFLICT:
             return
-        row.replace = item.checkState() == Qt.CheckState.Checked
+        want = item.checkState() == Qt.CheckState.Checked
+        if want and not self._confirm_replace(row):
+            # The tick is the only way to overwrite work done here, so a
+            # refused question leaves the safe answer: keep this program's
+            # copy and write nothing for this recipe.
+            self._filling = True
+            item.setCheckState(Qt.CheckState.Unchecked)
+            self._filling = False
+            row.replace = False
+            return
+        row.replace = want
         self.table.item(index, 1).setText(row.action_text)
         self._refresh()
+
+    def _confirm_replace(self, row: phone_import.PlannedRow) -> bool:
+        """Show both notes before the phone's rows replace the copy here."""
+        text = "Replace your copy with the phone's rows?"
+        if row.preview_text:
+            text += "\n\n" + row.preview_text
+        text += (
+            "\n\nThe whole recipe is replaced. Edit -> Undo bulk change... can "
+            "put your copy back."
+        )
+        answer = QMessageBox.question(
+            self,
+            "Import phone recipes",
+            text,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    def _show_selected_changes(self) -> None:
+        """Put the selected row's carried changes under the table."""
+        selected = self.table.selectedItems()
+        if not selected:
+            self.changes_label.setText(
+                "Choose a row above to see the note, tags and batch size it would change."
+                if self._rows
+                else ""
+            )
+            return
+        index = selected[0].row()
+        if index < 0 or index >= len(self._rows):
+            return
+        text = self._rows[index].preview_text
+        if not text:
+            text = "Nothing in this row's note, tags or batch size changes."
+        self.changes_label.setText(text)
 
     def _refresh(self) -> None:
         """Set the button and the summary line from what will really happen."""

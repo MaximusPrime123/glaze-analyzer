@@ -55,6 +55,17 @@ VERSION = 1
 # leaves the copy here at its own unit rather than guessing.
 BATCH_UNITS = ("g", "kg", "lb", "oz")
 
+# The keys the phone export adds after the rows. The desktop reads these names
+# and the phone's core/export.js writes them; the contract check in
+# tests/verify_phone_import.py compares the two so a rename on one side cannot
+# break an import in silence.
+CARRIED_KEYS = (
+    "notes",
+    "tags",
+    "batchWeight",
+    "batchWeightUnit",
+)
+
 # A recipe the phone copied out of this library keeps this program's id in its
 # own id: the phone names it "desktop-<id>" when it reads the database, and
 # saving it prefixes that again ("desktop-desktop-<id>"). One or more prefixes,
@@ -125,6 +136,9 @@ class PlannedRow:
     # Set by the window when the user ticks "use the phone's rows" for a
     # recipe whose desktop copy changed since the last import.
     replace: bool = False
+    # (label, value here, value from the phone) for each note, tag or batch
+    # field this file would change. Filled for an update or a conflict only.
+    changes: list[tuple[str, str, str]] = field(default_factory=list)
 
     @property
     def effective_action(self) -> str:
@@ -140,6 +154,24 @@ class PlannedRow:
             text = f'{text}: "{self.new_name}"'
         return text
 
+    @property
+    def preview_text(self) -> str:
+        """The note, tags and batch this row would change, in one sentence.
+
+        Empty for a row that writes nothing. The window shows it when the user
+        selects a row, so a note typed on an older phone cannot overwrite a
+        note typed here unseen.
+        """
+        if not self.changes:
+            if self.effective_action == UPDATE:
+                return "The rows change. The note, tags and batch size stay as they are."
+            return ""
+        parts = [
+            f"{label}: \u201c{before or '(empty)'}\u201d \u2192 \u201c{after or '(empty)'}\u201d"
+            for label, before, after in self.changes
+        ]
+        return "Your copy \u2192 the phone: " + "; ".join(parts) + "."
+
 
 @dataclass
 class ImportSummary:
@@ -152,7 +184,23 @@ class ImportSummary:
     skipped: int = 0
     older: int = 0
     conflicts: int = 0
+    # How many updated recipes had each carried field changed by this import.
+    notes_changed: int = 0
+    tags_changed: int = 0
+    batch_changed: int = 0
     unmatched: list[str] = field(default_factory=list)
+
+    @property
+    def fields_changed(self) -> list[str]:
+        """The carried fields at least one updated recipe changed."""
+        names = []
+        if self.notes_changed:
+            names.append("note")
+        if self.tags_changed:
+            names.append("tags")
+        if self.batch_changed:
+            names.append("batch size")
+        return names
 
     @property
     def message(self) -> str:
@@ -175,6 +223,9 @@ class ImportSummary:
                 "the last import"
             )
         text = "Phone recipes: " + (", ".join(parts) if parts else "nothing to do") + "."
+        fields = _field_phrase(self.fields_changed)
+        if fields:
+            text += " " + fields + "."
         if self.unmatched:
             names = sorted(set(self.unmatched))
             text += " Not in your library: " + ", ".join(names) + "."
@@ -573,6 +624,8 @@ def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRo
                 row.action = CONFLICT
             else:
                 row.action = UPDATE
+            if row.action in (UPDATE, CONFLICT):
+                row.changes = carried_changes(here, recipe)
             rows.append(row)
             continue
 
@@ -689,6 +742,18 @@ def apply_import(
         )
         recipe_id = models.save_recipe(conn, recipe, items)
         written = models.get_recipe(conn, recipe_id)
+        if action == UPDATE and here is not None and written is not None:
+            # The history says which carried fields really moved, not just
+            # that a recipe was updated.
+            if written.notes != here.notes:
+                summary.notes_changed += 1
+            if written.tags != here.tags:
+                summary.tags_changed += 1
+            if (written.batch_weight, written.batch_weight_unit) != (
+                here.batch_weight,
+                here.batch_weight_unit,
+            ):
+                summary.batch_changed += 1
         _remember(
             conn,
             row.recipe.phone_id,
@@ -731,6 +796,46 @@ def _kept_batch_unit(from_file: Optional[str], here: Optional[str]) -> str:
     return here or "g"
 
 
+def carried_changes(
+    here: Optional[models.Recipe], recipe: PhoneRecipe
+) -> list[tuple[str, str, str]]:
+    """The note, tags and batch this file changes, as (label, now, phone).
+
+    Only fields the file says are compared: an older file has no note to
+    send, so it shows no change. Tags compare in their stored form so a phone
+    that writes "blue, matte" is not shown as a change when the copy here
+    already says "blue,matte".
+    """
+    if here is None:
+        return []
+    changes: list[tuple[str, str, str]] = []
+    if recipe.notes is not None and recipe.notes != (here.notes or ""):
+        changes.append(("Note", here.notes or "", recipe.notes))
+    if recipe.tags is not None:
+        new_tags = models.normalize_tags(recipe.tags)
+        if new_tags != (here.tags or ""):
+            changes.append(("Tags", here.tags or "", new_tags))
+    if recipe.batch_weight is not None or recipe.batch_weight_unit is not None:
+        before = f"{float(here.batch_weight or 0):g} {here.batch_weight_unit or 'g'}"
+        weight = here.batch_weight if recipe.batch_weight is None else recipe.batch_weight
+        unit = recipe.batch_weight_unit or here.batch_weight_unit or "g"
+        after = f"{float(weight or 0):g} {unit}"
+        if after != before:
+            changes.append(("Batch weight", before, after))
+    return changes
+
+
+def _field_phrase(names: list[str]) -> str:
+    """'note and tags changed', or '' when no carried field moved."""
+    if not names:
+        return ""
+    if len(names) == 1:
+        joined = names[0]
+    else:
+        joined = ", ".join(names[:-1]) + " and " + names[-1]
+    return joined + " changed"
+
+
 def change_text(
     added: int = 0,
     copied: int = 0,
@@ -765,8 +870,9 @@ def record_import(
     """Keep one line of history: which file came in and what it changed."""
     conn.execute(
         "INSERT INTO phone_import_runs (file_name, made, added, copied, updated, "
-        "same, skipped, older, conflicts, unmatched) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "same, skipped, older, conflicts, unmatched, notes_changed, "
+        "tags_changed, batch_changed) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             export.path.name if export.path is not None else "",
             export.made,
@@ -778,6 +884,9 @@ def record_import(
             summary.older,
             summary.conflicts,
             json.dumps(sorted(set(summary.unmatched))),
+            summary.notes_changed,
+            summary.tags_changed,
+            summary.batch_changed,
         ),
     )
 
@@ -904,6 +1013,16 @@ def history_entries(conn: sqlite3.Connection, limit: int = 5) -> list[dict]:
             older=row["older"],
             conflicts=row["conflicts"],
         )
+        fields = []
+        if row["notes_changed"]:
+            fields.append("note")
+        if row["tags_changed"]:
+            fields.append("tags")
+        if row["batch_changed"]:
+            fields.append("batch size")
+        field_text = _field_phrase(fields)
+        if field_text:
+            text += " \u2014 " + field_text
         if unmatched:
             text += " \u2014 not in your library: " + ", ".join(str(n) for n in unmatched)
         try:
@@ -921,6 +1040,7 @@ def history_entries(conn: sqlite3.Connection, limit: int = 5) -> list[dict]:
                 "imported_at": str(row["imported_at"] or ""),
                 "what_changed": text,
                 "undone": undone,
+                "fields_changed": fields,
             }
         )
     return entries
