@@ -1052,37 +1052,15 @@ try:
             "1 will be brought in" in pick.summary_label.text(),
             pick.summary_label.text(),
         )
-        # The choice goes both ways: back to Leave it out and the row is out
-        # again, with the name listed and the button off. The table is rebuilt
-        # on every pick, so the lists are read again from the new cell.
+        # An answered name takes its list away, so a matched row does not
+        # still look missing.
         box = pick.table.cellWidget(0, 2)
-        combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
-        check("the list still offers the pick after a pick", len(combos) == 1, str(len(combos)))
-        combos[0].setCurrentIndex(0)
         check(
-            "leaving it out sends the row back to Skip",
-            cell(pick, 0, 1).startswith("Skip"),
-            cell(pick, 0, 1),
-        )
-        check(
-            "and the name is listed as missing again",
-            cell(pick, 0, 2) == "Obtainium",
-            cell(pick, 0, 2),
-        )
-        check("the import button is off again", not pick.import_button.isEnabled())
-        check(
-            "and nothing is promised",
-            "will be brought in" not in pick.summary_label.text(),
-            pick.summary_label.text(),
-        )
-        box = pick.table.cellWidget(0, 2)
-        combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
-        if combos:
-            combos[0].setCurrentIndex(combos[0].findData(pick_silica.id))
-        check(
-            "picking it again brings the row back",
-            cell(pick, 0, 1) == "Add as a new recipe",
-            cell(pick, 0, 1),
+            "the cell is empty once the name is matched",
+            box is None and cell(pick, 0, 2) == "",
+            ("widget still there" if box is not None else "no widget")
+            + " / "
+            + repr(cell(pick, 0, 2)),
         )
 
         # A name the library does not have can be made into a material here,
@@ -1153,6 +1131,11 @@ try:
                 cell(maker, 0, 1).startswith("Skip"),
                 cell(maker, 0, 1),
             )
+            check(
+                "a refused box keeps the list, so the row can still be answered",
+                box is not None and len(combos) == 1,
+                str(len(combos)),
+            )
             answer["accept"] = True
             box = maker.table.cellWidget(0, 2)
             combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
@@ -1169,17 +1152,64 @@ try:
                 cell(maker, 0, 2) == "",
                 cell(maker, 0, 2),
             )
-            box = maker.table.cellWidget(0, 2)
-            combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
             check(
-                "and its list shows the material it made",
-                bool(combos) and combos[0].currentText() == "Frostite",
-                combos[0].currentText() if combos else "",
+                "its list goes once the name is matched",
+                maker.table.cellWidget(0, 2) is None,
+                "a list is still there",
             )
             check(
                 "the summary says it will be brought in",
                 "1 will be brought in" in maker.summary_label.text(),
                 maker.summary_label.text(),
+            )
+
+            # A row with two unknown names keeps its list after the first
+            # answer, because the row can still be changed.
+            two_names = PhoneImportDialog(pick_conn)
+            two_path = folder / "phone-recipes-two-names.json"
+            two_path.write_text(
+                json.dumps(
+                    {
+                        "format": "glaze-phone-recipes",
+                        "version": 1,
+                        "made": "2026-12-12",
+                        "materials": "database",
+                        "recipes": [
+                            {
+                                "id": "phone-two-names",
+                                "name": "Two Names",
+                                "cone": "cone 6",
+                                "savedAt": 1766200000000,
+                                "unit": "percent",
+                                "items": [
+                                    {"name": "Obtainium", "amount": 5},
+                                    {"name": "Unobtainium", "amount": 5},
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            check("a row with two unknown names is read", two_names.load_file(two_path) is True)
+            box = two_names.table.cellWidget(0, 2)
+            combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+            check("both names get a list", len(combos) == 2, str(len(combos)))
+            if len(combos) == 2:
+                combos[0].setCurrentIndex(combos[0].findData(pick_silica.id))
+            box = two_names.table.cellWidget(0, 2)
+            combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+            check(
+                "one answer keeps the list for the other name",
+                len(combos) == 1,
+                str(len(combos)),
+            )
+            if combos:
+                combos[0].setCurrentIndex(combos[0].findData(pick_silica.id))
+            check(
+                "and the cell is empty once both are matched",
+                two_names.table.cellWidget(0, 2) is None,
+                "a list is still there",
             )
         finally:
             dialog_module.AddMaterialDialog = original_add

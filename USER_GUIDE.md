@@ -841,9 +841,10 @@ Things to know:
   name is not in your library is left out of its recipe. The warning names
   those rows. An older phone file that does not say which list it used
   warns too. A name your library does not have is yours to answer: the **Not
-  in your library** column holds a list for each such name, and picking one of
-  your materials brings that row in with it. Leave the list at **Leave it
-  out** and the   row stays out. A name your library already has is never changed by the list,
+  in your library** column holds a list for each such name,   and picking one of your materials brings that row in with it. When every
+  name in a row is answered, the cell becomes empty, so a matched row no
+  longer looks missing; a row with more names keeps the lists for the rest.
+  Leave the list at **Leave it out** and the row stays out. A name your library already has is never changed by the list,
   so it only fills a gap. If you do not have that material yet, choose **Add
   this material to your library…** at the end of the list. The new-material
   form opens with the phone's name filled in, and the row uses the new

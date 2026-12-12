@@ -407,6 +407,7 @@ class PhoneImportDialog(QDialog):
                 # one small list per name, starting at "Leave it out". The
                 # text above still names it, so the row says why it is skipped
                 # even when the lists are not open.
+                old_box = self.table.cellWidget(index, 2)
                 if row.unmatched:
                     self.table.item(index, 2).setToolTip(
                         "Pick one of your materials for a name your library does "
@@ -415,6 +416,16 @@ class PhoneImportDialog(QDialog):
                     self.table.setCellWidget(
                         index, 2, self._match_box(index, row.unmatched)
                     )
+                else:
+                    # Every name in this row is answered, so the cell must not
+                    # keep an old list: a matched row would still look missing.
+                    self.table.setCellWidget(index, 2, None)
+                if old_box is not None:
+                    # The list being answered is replaced while its own signal
+                    # is still running, so Qt deletes it only after that signal
+                    # returns. Until then the old lists would be drawn over the
+                    # new cell, so hide them now.
+                    old_box.hide()
                 # A recipe that would overwrite work done here gets its own
                 # tick, unticked. The safe answer is to keep this program's
                 # copy, and one tick must never answer for another recipe.
@@ -530,16 +541,9 @@ class PhoneImportDialog(QDialog):
             combo.setCurrentIndex(0)
             combo.blockSignals(False)
             return
-        material = dialog.created_material
-        self._matches[name] = material.id
-        # Show the new material in this row's own list, so the cell reads as
-        # the answer and the user can still change it back to Leave it out.
-        combo.blockSignals(True)
-        combo.insertItem(combo.count() - 1, material.name, material.id)
-        position = combo.findData(material.id)
-        if position >= 0:
-            combo.setCurrentIndex(position)
-        combo.blockSignals(False)
+        self._matches[name] = dialog.created_material.id
+        # The plan is made again, and the cell drops the list once its last
+        # name is answered, so the row no longer looks missing.
         self._replan_rows()
 
     def _replan_rows(self) -> None:

@@ -2048,7 +2048,11 @@ fills only a gap, so a name the library does have keeps its own material. The
 rows are resolved once, into `PlannedRow.items`, and the write and the preview
 read them from there, so what the window showed is what is written. A pick
 rebuilds the plan, carries the **Replace?** ticks across by position, and
-refreshes the summary, the warning and the delete question.
+refreshes the summary, the warning and the delete question. A row whose names
+are all answered loses its lists, so it no longer looks missing, and a row
+with names left to answer keeps theirs. The old lists are hidden first: a list
+is replaced while its own signal is still running, so Qt deletes it later, and
+until then it would be drawn over the new cell.
 
 The last item of every list is **Add this material to your library...**, under
 the sentinel `ADD_MATERIAL`: a name the library does not have is often a
