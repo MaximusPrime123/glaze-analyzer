@@ -266,6 +266,11 @@ class PhoneImportDialog(QDialog):
     def _confirm_replace(self, row: phone_import.PlannedRow) -> bool:
         """Show both notes before the phone's rows replace the copy here."""
         text = "Replace your copy with the phone's rows?"
+        # Which rows move, before the press: the tick writes the phone's whole
+        # list over the copy here, so the amounts must show first.
+        rows_text = phone_import.rows_changed_text(self._conn, row)
+        if rows_text:
+            text += "\n\n" + rows_text
         if row.preview_text:
             text += "\n\n" + row.preview_text
         text += (

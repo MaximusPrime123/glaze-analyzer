@@ -1944,8 +1944,10 @@ newer one unseen. Tags compare in their stored form: the phone now cleans them
 with the same rule as the desktop (`normalize_tags`), so `blue, matte` is not
 shown as a change when the copy here already says `blue,matte`.
 
-Ticking a recipe in the **Replace?** column asks once with both notes in the
-question, and No leaves the tick off. The whole recipe is replaced either way;
+Ticking a recipe in the **Replace?** column asks once, and the question names
+the rows that differ (`Silica 30 % → 35 %`, `EPK Kaolin 5 % (added)`, `Cobalt
+Oxide 1 % (removed)`) and both notes; No leaves the tick off. The whole recipe
+is replaced either way;
 *Edit → Undo bulk change…* puts the copy back, including its note, tags and
 batch size.
 
@@ -1988,9 +1990,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (277 checks) and
-`verify_phone_import_dialog` (143 checks).
-All 3789 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (283 checks) and
+`verify_phone_import_dialog` (144 checks).
+All 3796 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

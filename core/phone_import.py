@@ -847,6 +847,57 @@ def apply_import(
     return summary
 
 
+def _amount_label(amount: float, unit: str) -> str:
+    """'35 %' or '35 g', in the words the recipe editor uses."""
+    suffix = "g" if (unit or "percent") == "grams" else "%"
+    return f"{float(amount):g} {suffix}"
+
+
+def rows_changed_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
+    """The rows a replace would change, in one sentence. '' when none.
+
+    The phone's rows replace the whole list, so a material the file leaves out
+    goes as well. Rows are compared by material, not by position, so a recipe
+    whose rows only moved is not reported as a change. Empty for a row that
+    does not write over a copy here.
+    """
+    if row.recipe_id is None:
+        return ""
+    here = models.get_recipe(conn, row.recipe_id)
+    if here is None:
+        return ""
+    materials = _material_ids_by_name(conn)
+    unit = here.amount_unit or "percent"
+    before = {item.material_id: item for item in here.items}
+    parts: list[str] = []
+    seen: set[int] = set()
+    for item in row.recipe.items:
+        material_id = materials.get(str(item["name"]).strip().lower())
+        if material_id is None:
+            # A row with no material here is never written, so it changes nothing.
+            continue
+        seen.add(material_id)
+        amount = _amount_label(item["amount"], unit)
+        old = before.get(material_id)
+        if old is None:
+            parts.append(f"{item['name']} {amount} (added)")
+            continue
+        if round(float(old.amount), 4) != round(float(item["amount"]), 4):
+            parts.append(f"{item['name']} {_amount_label(old.amount, unit)} \u2192 {amount}")
+        elif bool(old.is_addition) != bool(item["is_addition"]):
+            word = "marked as an addition" if item["is_addition"] else "no longer an addition"
+            parts.append(f"{item['name']} {amount} ({word})")
+    for material_id, old in before.items():
+        if material_id in seen:
+            continue
+        parts.append(
+            f"{old.material_name} {_amount_label(old.amount, unit)} (removed)"
+        )
+    if not parts:
+        return ""
+    return "Rows: " + "; ".join(parts) + "."
+
+
 def _kept(from_file: Optional[str], here: str) -> str:
     """The file's text when it has one to say; otherwise what the copy here has."""
     return here if from_file is None else from_file

@@ -331,6 +331,11 @@ try:
         any("typed here" in text and "from phone" in text for text in messages.asked),
         str(messages.asked),
     )
+    check(
+        "the question names the row that changes",
+        any("Silica 44 % \u2192 50 %" in text for text in messages.asked),
+        str(messages.asked),
+    )
     messages.answer = True
     tick_row(dialog3b, 0)
     check(

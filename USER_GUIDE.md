@@ -880,7 +880,9 @@ Things to know:
   size cannot change them here, so it never asks about them. Each such recipe has
   its own tick in the **Replace?** column, and it starts unticked. Tick only
   the recipes you want the phone's rows for, then press **Bring these in**.
-  Ticking asks once, "Replace your copy with the phone's rows?", and shows the
+  Ticking asks once, "Replace your copy with the phone's rows?". The question
+  names each row that differs, like `Silica 30 % → 35 %`,
+  `EPK Kaolin 5 % (added)` or `Cobalt Oxide 1 % (removed)`, then shows the
   same line, so you see your note, tags and batch size and the phone's. Press
   **No** to keep your copy; the tick goes off again. The file is kept until no
   recipe in it is left in conflict.

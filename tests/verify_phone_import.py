@@ -1686,6 +1686,87 @@ def run_first_carried_checks() -> None:
     )
 
 
+def run_rows_changed_checks() -> None:
+    print("== which rows a replace would change ==")
+    conn = seeded_conn("phone_rows_changed")
+    folder = Path(tempfile.mkdtemp(prefix="phone_rows_changed_"))
+
+    def write(name: str, saved: int, rows: list[tuple[str, float, bool]]) -> Path:
+        items = [
+            {"name": material, "amount": amount, "isAddition": addition}
+            for material, amount, addition in rows
+        ]
+        path = folder / name
+        path.write_text(
+            text_of(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-11",
+                    "materials": "database",
+                    "recipes": [
+                        {
+                            "id": "phone-rows",
+                            "name": "Row Change",
+                            "cone": "cone 6",
+                            "savedAt": saved,
+                            "items": items,
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    first = write(
+        "phone-recipes-rows1.json",
+        1765500000000,
+        [("Silica", 30.0, False), ("Cobalt Oxide", 1.0, True)],
+    )
+    phone_import.apply_import(conn, phone_import.read_export(first))
+
+    settled = write(
+        "phone-recipes-rows2.json",
+        1765500001000,
+        [("Silica", 30.0, False), ("Cobalt Oxide", 1.0, True)],
+    )
+    settled_row = phone_import.plan_import(conn, phone_import.read_export(settled))[0]
+    check(
+        "a file with the same rows names no row",
+        phone_import.rows_changed_text(conn, settled_row) == "",
+        phone_import.rows_changed_text(conn, settled_row),
+    )
+
+    moved = write(
+        "phone-recipes-rows3.json",
+        1765500002000,
+        [("Cobalt Oxide", 1.0, True), ("Silica", 30.0, False)],
+    )
+    moved_row = phone_import.plan_import(conn, phone_import.read_export(moved))[0]
+    check(
+        "a row that only moved is not a change",
+        phone_import.rows_changed_text(conn, moved_row) == "",
+        phone_import.rows_changed_text(conn, moved_row),
+    )
+
+    changed = write(
+        "phone-recipes-rows4.json",
+        1765500003000,
+        [("Silica", 35.0, False), ("EPK Kaolin", 5.0, False)],
+    )
+    changed_row = phone_import.plan_import(conn, phone_import.read_export(changed))[0]
+    text = phone_import.rows_changed_text(conn, changed_row)
+    check("a new amount is named", "Silica 30 % \u2192 35 %" in text, text)
+    check("a new material is named as added", "EPK Kaolin 5 % (added)" in text, text)
+    check(
+        "a material the file leaves out is named as removed",
+        "Cobalt Oxide 1 % (removed)" in text,
+        text,
+    )
+    check("and the line starts by saying it is about rows", text.startswith("Rows: "), text)
+
+
 def main() -> int:
     run_schema_checks()
     run_reading_checks()
@@ -1706,6 +1787,7 @@ def main() -> int:
     run_same_rows_checks()
     run_signature_checks()
     run_first_carried_checks()
+    run_rows_changed_checks()
     run_history_field_checks()
     run_undo_carried_checks()
     run_unit_end_to_end_checks()
