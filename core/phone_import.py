@@ -1411,8 +1411,9 @@ def delete_file(path: Path | str) -> bool:
 def delete_question(path: Path | str, rows: list[PlannedRow]) -> str:
     """The sentence the window asks before it removes a phone file.
 
-    Deleting a file throws away every recipe in it that was not brought in
-    yet, so the question says how many, or that there are none to lose.
+    Only the recipes the delete would really throw away are counted: one that
+    is already in the library loses nothing, so it is not reported as work
+    that would be gone. A file where nothing would be lost says so.
     """
     name = Path(path).name
     if not rows:
@@ -1420,9 +1421,15 @@ def delete_question(path: Path | str, rows: list[PlannedRow]) -> str:
             f"Delete {name}? It holds no recipes, and nothing in your library "
             "changes."
         )
+    lost = sum(1 for row in rows if row.effective_action != SAME)
+    if not lost:
+        return (
+            f"Delete {name}? Every recipe in it is already in your library, and "
+            "nothing in your library changes."
+        )
     return (
-        f"Delete {name}? {_count(len(rows), 'recipe')} in it will not be "
-        "brought in, and nothing in your library changes."
+        f"Delete {name}? {_count(lost, 'recipe')} in it will not be brought "
+        "in, and nothing in your library changes."
     )
 
 

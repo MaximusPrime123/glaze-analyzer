@@ -2007,6 +2007,27 @@ def run_delete_source_checks() -> None:
         "2 recipes in it will not be brought in" in two_rows,
         two_rows,
     )
+    same_row = phone_import.PlannedRow(recipe=recipe, action=phone_import.SAME)
+    all_same = phone_import.delete_question("phone-recipes-2026-12-12.json", [same_row])
+    check(
+        "a file that is all in the library says so",
+        "already in your library" in all_same,
+        all_same,
+    )
+    check(
+        "and does not warn about work that would not be lost",
+        "will not be brought in" not in all_same,
+        all_same,
+    )
+    mixed = phone_import.delete_question(
+        "phone-recipes-2026-12-12.json",
+        [same_row, phone_import.PlannedRow(recipe=recipe, action=phone_import.ADD)],
+    )
+    check(
+        "a recipe already here is not counted",
+        "1 recipe in it will not be brought in" in mixed,
+        mixed,
+    )
 
     gone = folder / "phone-recipes-2026-12-11.json"
     gone.write_text("{}", encoding="utf-8")

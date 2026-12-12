@@ -860,8 +860,9 @@ Things to know:
   a recipe names a material this program does not have, or one is in conflict
   or older than your copy, the file is kept. Fix the material, then import the
   same file again, or press **Delete the file**. That button asks once, says
-  how many recipes in the file will not be brought in, and removes only the
-  phone file; your library does not change.
+  how many recipes in it would be lost, and removes only the phone file; your
+  library does not change. A recipe already in your library is not counted,
+  and a file with nothing to lose says so.
 - Each kept copy adds a file to that folder, so **File → Phone import copies…**
   lists them with their size and date. **Bring this one in…** opens the import
   window on the copy you picked, so you do not have to find the file. **Delete

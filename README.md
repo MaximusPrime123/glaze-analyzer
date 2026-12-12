@@ -1914,9 +1914,10 @@ behind it does nothing if it is called anyway. When a file stays, the warning
 gives its own reason: `delete_source_reason` says the name is not a phone file,
 that the file is not there, or that it may be open in another program, so a
 name that was refused is never reported as a file that moved. The question
-itself says how many recipes in the file will not be brought in
-(`delete_question`), so a file with work in it is not thrown away silently, and
-the material-list warning above the table is cleared once the file goes. Each phone
+itself says how many recipes in the file would be lost (`delete_question`),
+counting only those the delete really throws away: a recipe already in the
+library is left out, and a file where nothing would be lost says so. The
+material-list warning above the table is cleared once the file goes. Each phone
 recipe carries the time the phone last saved it, and a file that is not newer
 than the copy in the library is skipped as an older copy -- an old file cannot
 write over newer work by itself. That row gets its own **Replace?** tick,
@@ -2017,9 +2018,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (323 checks) and
+New suites: `verify_phone_import` (326 checks) and
 `verify_phone_import_dialog` (171 checks).
-All 3863 automated checks pass across 83 suites.
+All 3866 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 
