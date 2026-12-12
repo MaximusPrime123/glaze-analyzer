@@ -859,8 +859,9 @@ Things to know:
   **Choose the phone file…** and bring it in again if the import was wrong. If
   a recipe names a material this program does not have, or one is in conflict
   or older than your copy, the file is kept. Fix the material, then import the
-  same file again, or press **Delete the file**. That button asks once and
-  removes only the phone file; your library does not change.
+  same file again, or press **Delete the file**. That button asks once, says
+  how many recipes in the file will not be brought in, and removes only the
+  phone file; your library does not change.
 - Each kept copy adds a file to that folder, so **File → Phone import copies…**
   lists them with their size and date. **Bring this one in…** opens the import
   window on the copy you picked, so you do not have to find the file. **Delete

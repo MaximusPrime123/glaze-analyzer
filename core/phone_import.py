@@ -1408,6 +1408,24 @@ def delete_file(path: Path | str) -> bool:
         return False
 
 
+def delete_question(path: Path | str, rows: list[PlannedRow]) -> str:
+    """The sentence the window asks before it removes a phone file.
+
+    Deleting a file throws away every recipe in it that was not brought in
+    yet, so the question says how many, or that there are none to lose.
+    """
+    name = Path(path).name
+    if not rows:
+        return (
+            f"Delete {name}? It holds no recipes, and nothing in your library "
+            "changes."
+        )
+    return (
+        f"Delete {name}? {_count(len(rows), 'recipe')} in it will not be "
+        "brought in, and nothing in your library changes."
+    )
+
+
 def delete_source_reason(path: Path | str) -> str:
     """Delete a phone file the user chose to drop. '' when it went.
 

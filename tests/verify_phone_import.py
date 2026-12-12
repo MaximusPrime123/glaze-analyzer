@@ -1983,6 +1983,31 @@ def run_delete_source_checks() -> None:
         phone_import.delete_source_reason(missing),
     )
 
+    recipe = phone_import.parse_export(text_of(PHONE_FILE)).recipes[0]
+    no_rows = phone_import.delete_question("phone-recipes-2026-12-12.json", [])
+    check("an empty file is asked about as empty", "holds no recipes" in no_rows, no_rows)
+    one_row = phone_import.delete_question(
+        "phone-recipes-2026-12-12.json",
+        [phone_import.PlannedRow(recipe=recipe, action=phone_import.ADD)],
+    )
+    check(
+        "one recipe is counted as one",
+        "1 recipe in it will not be brought in" in one_row,
+        one_row,
+    )
+    two_rows = phone_import.delete_question(
+        "phone-recipes-2026-12-12.json",
+        [
+            phone_import.PlannedRow(recipe=recipe, action=phone_import.ADD),
+            phone_import.PlannedRow(recipe=recipe, action=phone_import.CONFLICT),
+        ],
+    )
+    check(
+        "and two as two",
+        "2 recipes in it will not be brought in" in two_rows,
+        two_rows,
+    )
+
     gone = folder / "phone-recipes-2026-12-11.json"
     gone.write_text("{}", encoding="utf-8")
     check(

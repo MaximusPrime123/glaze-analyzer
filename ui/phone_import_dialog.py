@@ -199,7 +199,7 @@ class PhoneImportDialog(QDialog):
         answer = QMessageBox.question(
             self,
             "Import phone recipes",
-            f"Delete {path.name}? Nothing in your library changes.",
+            phone_import.delete_question(path, self._rows),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -213,6 +213,9 @@ class PhoneImportDialog(QDialog):
             return
         self._export, self._rows = None, []
         self.table.setRowCount(0)
+        # The material-list warning above the table belongs to the file that
+        # has just gone, so it must not stay on screen.
+        self._show_list_warning()
         self.path_label.setText(f"{path.name} \u2014 deleted.")
         self.changes_label.setText("")
         self.summary_label.setText(
@@ -224,6 +227,8 @@ class PhoneImportDialog(QDialog):
     def _show_list_warning(self) -> None:
         """Say when the file's names may not be the names in this library."""
         if self._export is None:
+            # No file, no warning: the words belong to the file that is gone.
+            self.builtin_label.setText("")
             self.builtin_label.setVisible(False)
             return
         text = phone_import.list_warning(

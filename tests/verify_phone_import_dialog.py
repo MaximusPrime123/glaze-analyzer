@@ -744,15 +744,35 @@ try:
     )
     check("the file is read", dialog_del.load_file(drop) is True)
     check("the delete button is on once a file is read", dialog_del.delete_button.isEnabled())
+    check(
+        "the material warning is up for this file",
+        not dialog_del.builtin_label.isHidden(),
+        dialog_del.builtin_label.text(),
+    )
     messages.answer = False
     dialog_del.delete_phone_file()
     check("a No keeps the file", drop.exists())
+    check(
+        "the question says the recipe will not be brought in",
+        "1 recipe in it will not be brought in" in messages.asked[-1],
+        messages.asked[-1],
+    )
     check("and the table keeps its rows", dialog_del.table.rowCount() == 1)
     messages.answer = True
     dialog_del.delete_phone_file()
     check("a Yes removes the file", not drop.exists())
     check("the table is cleared", dialog_del.table.rowCount() == 0)
     check("the import button is off again", not dialog_del.import_button.isEnabled())
+    check(
+        "the material warning is cleared",
+        dialog_del.builtin_label.isHidden(),
+        dialog_del.builtin_label.text(),
+    )
+    check(
+        "and its words are gone",
+        dialog_del.builtin_label.text() == "",
+        dialog_del.builtin_label.text(),
+    )
     check(
         "the window says what happened",
         "was deleted" in dialog_del.summary_label.text(),
