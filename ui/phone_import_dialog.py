@@ -111,9 +111,9 @@ class PhoneImportDialog(QDialog):
         tick_row.addStretch(1)
         layout.addLayout(tick_row)
 
-        self.table = QTableWidget(0, 5, self)
-        # The two long headings take two lines, so their columns can be narrow
-        # and still show every word at the window's smallest size.
+        self.table = QTableWidget(0, 6, self)
+        # The long headings take two lines, so their columns can be narrow and
+        # still show every word at the window's smallest size.
         self.table.setHorizontalHeaderLabels(
             [
                 "Recipe",
@@ -121,6 +121,7 @@ class PhoneImportDialog(QDialog):
                 "Not in your\nlibrary",
                 "Replace?",
                 "Bring in?",
+                "Phone\nsaved",
             ]
         )
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -137,10 +138,12 @@ class PhoneImportDialog(QDialog):
         header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        # The whole-row answer belongs first, where it is read before the rest:
-        # the model column stays 4, so the code and its tests can keep one
-        # order while the eye gets another.
+        # Two moves for the eye, while the model columns stay as they are, so
+        # the code and its tests can keep one order: the whole-row answer comes
+        # first, and the phone's save time sits beside the recipe's name.
+        # moveSection counts the sections as they stand on screen now.
         self.table.horizontalHeader().moveSection(4, 0)
+        self.table.horizontalHeader().moveSection(5, 2)
         # True while the table is being filled: setting an item's tick would
         # otherwise be read as the user ticking it.
         self._filling = False
@@ -397,11 +400,14 @@ class PhoneImportDialog(QDialog):
             self.table.setRowCount(len(rows))
             for index, row in enumerate(rows):
                 cells = [
-                    row.recipe.name,
-                    row.action_text,
-                    ", ".join(sorted(set(row.unmatched))),
+                    (0, row.recipe.name),
+                    (1, row.action_text),
+                    (2, ", ".join(sorted(set(row.unmatched)))),
+                    # The phone's own time, so "older than the copy here" can be
+                    # checked by eye instead of taken on trust.
+                    (5, phone_import.saved_text(self._conn, row)),
                 ]
-                for column, text in enumerate(cells):
+                for column, text in cells:
                     self.table.setItem(index, column, QTableWidgetItem(text))
                 # A name this library does not have is the user's to answer:
                 # one small list per name, starting at "Leave it out". The

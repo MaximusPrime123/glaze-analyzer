@@ -46,6 +46,7 @@ import re
 import shutil
 import sqlite3
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -617,6 +618,33 @@ def _changed_here(
     if recipe.batch_weight is not None or recipe.batch_weight_unit is not None:
         watched.append("batch")
     return any(key in old and old[key] != now[key] for key in watched)
+
+
+def _time_text(saved_at: int) -> str:
+    """A phone save time in ms as 'YYYY-MM-DD HH:MM'; '' when there is none."""
+    if not saved_at:
+        return ""
+    try:
+        return datetime.fromtimestamp(saved_at / 1000).strftime("%Y-%m-%d %H:%M")
+    except (OverflowError, OSError, ValueError):
+        return ""
+
+
+def saved_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
+    """When the phone saved this recipe, for the row's own column.
+
+    A row kept because the phone's copy is older also names the time of the
+    copy here, so the two times can be read side by side. The comparison is
+    `recipe.saved_at <= stored` in the plan, and one word alone cannot show
+    it: the user has to see both times to decide.
+    """
+    phone = _time_text(row.recipe.saved_at) or "no time in the file"
+    if row.action != OLD:
+        return phone
+    here = _time_text(_stored_saved_at(conn, row.recipe.phone_id))
+    if not here:
+        return f"{phone} \u2014 here: no time recorded"
+    return f"{phone} \u2014 here: {here}"
 
 
 def _stored_saved_at(conn: sqlite3.Connection, phone_id: str) -> int:

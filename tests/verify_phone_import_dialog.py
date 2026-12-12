@@ -228,6 +228,13 @@ try:
         cell(dialog2, 0, 1),
     )
     check("Bring these in is enabled for the change", dialog2.import_button.isEnabled())
+    from datetime import datetime as _dt
+
+    check(
+        "the row shows the phone's save time",
+        cell(dialog2, 0, 5) == _dt.fromtimestamp(1765500000000 / 1000).strftime("%Y-%m-%d %H:%M"),
+        cell(dialog2, 0, 5),
+    )
     dialog2.do_import()
     check("the message says it updated", "1 updated." in messages.shown[-1], messages.shown[-1])
     check("the file is gone", not edited.exists())
@@ -247,6 +254,13 @@ try:
         "the row says it is older",
         cell(dialog3, 0, 1) == "Older than the copy in your library — kept as it is",
         cell(dialog3, 0, 1),
+    )
+    here_time = _dt.fromtimestamp(1765500000000 / 1000).strftime("%Y-%m-%d %H:%M")
+    check(
+        "an older row shows both times",
+        cell(dialog3, 0, 5)
+        == _dt.fromtimestamp(1000 / 1000).strftime("%Y-%m-%d %H:%M") + " — here: " + here_time,
+        cell(dialog3, 0, 5),
     )
     check("the button can still record the file", dialog3.import_button.isEnabled())
     check(
@@ -1274,6 +1288,18 @@ try:
             "the header asks whether to bring each one in",
             leave.table.horizontalHeaderItem(4).text() == "Bring in?",
             leave.table.horizontalHeaderItem(4).text(),
+        )
+        order = [leave.table.horizontalHeader().logicalIndex(v) for v in range(6)]
+        check(
+            "the columns read: tick, name, time, action, missing, replace",
+            order == [4, 0, 5, 1, 2, 3],
+            str(order),
+        )
+        order = [leave.table.horizontalHeader().logicalIndex(v) for v in range(6)]
+        check(
+            "the columns read: tick, name, time, action, missing, replace",
+            order == [4, 0, 5, 1, 2, 3],
+            str(order),
         )
         # One press for the whole file: the buttons set the same Bring in?
         # tick a row has, so the summary and the press follow them.

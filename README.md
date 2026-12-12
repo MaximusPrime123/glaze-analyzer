@@ -2063,6 +2063,15 @@ and plans again, so the file, the plan and the ticks survive a trip that used
 to mean closing the window. A cancelled box adds nothing, and the list goes
 back to **Leave it out**.
 
+Each row also shows the time the phone saved that recipe, in the **Phone
+saved** column: `phone_import.saved_text` writes it as `YYYY-MM-DD HH:MM`, or
+`no time in the file` when an older phone app did not send one. A row kept as
+older names both times, `2025-12-10 15:53 — here: 2025-12-11 19:40`, because
+the plan compares `recipe.saved_at` with `_stored_saved_at` and one word alone
+cannot show that. The column is model 5 and sits second on screen, after the
+name; `moveSection` counts the sections as they stand, so the two moves are
+`moveSection(4, 0)` then `moveSection(5, 2)`.
+
 Every press that brings a file in adds one line to a short history
 (`phone_import_runs`, schema 13): the file's name, the day the phone made it and
 what it changed ("1 added", "2 updated", "1 already in your library", and any
@@ -2086,9 +2095,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (392 checks) and
+New suites: `verify_phone_import` (395 checks) and
 `verify_phone_import_dialog` (252 checks).
-All 4013 automated checks pass across 83 suites.
+All 4020 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

@@ -394,6 +394,38 @@ def run_plan_checks() -> None:
 
     newer_row = phone_import.plan_import(conn5, phone_import.parse_export(text_of(timed(3000, 40))))[0]
     check("a newer file updates", newer_row.action == phone_import.UPDATE, newer_row.action)
+    # The window's Phone saved column: one time for a normal row, both times
+    # for a row kept as older, so the comparison can be seen.
+    from datetime import datetime as _dt
+
+    newer_text = phone_import.saved_text(conn5, newer_row)
+    check(
+        "a row names the phone's save time",
+        newer_text == _dt.fromtimestamp(3000 / 1000).strftime("%Y-%m-%d %H:%M"),
+        newer_text,
+    )
+    older_text = phone_import.saved_text(conn5, older_row)
+    check(
+        "an older row names both times",
+        older_text.startswith(_dt.fromtimestamp(1000 / 1000).strftime("%Y-%m-%d %H:%M"))
+        and "here: " + _dt.fromtimestamp(2000 / 1000).strftime("%Y-%m-%d %H:%M") in older_text,
+        older_text,
+    )
+    no_time = phone_import.plan_import(
+        conn5,
+        phone_import.parse_export(
+            text_of({
+                "format": "glaze-phone-recipes", "version": 1, "made": "2026-12-10",
+                "recipes": [{"id": "none", "name": "No Time",
+                             "items": [{"name": "Silica", "amount": 10}]}],
+            })
+        ),
+    )[0]
+    check(
+        "a file with no time says so",
+        phone_import.saved_text(conn5, no_time) == "no time in the file",
+        phone_import.saved_text(conn5, no_time),
+    )
     phone_import.apply_import(conn5, phone_import.parse_export(text_of(timed(3000, 40))))
     check("the newer rows are written",
           models.get_recipe(conn5, recipe_id).items[0].amount == 40)
