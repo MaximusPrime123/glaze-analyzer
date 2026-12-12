@@ -757,6 +757,23 @@ def apply_import(
     materials = _material_ids_by_name(conn)
     summary = ImportSummary()
 
+    # One transaction for the whole file. Without it each recipe committed on
+    # its own, so a failure on the third left the first two in the library
+    # while the window said "Nothing was imported". A rollback now makes that
+    # sentence true, and the file is still there to try again.
+    with models._transaction(conn):
+        _write_rows(conn, export, rows, materials, summary)
+    return summary
+
+
+def _write_rows(
+    conn: sqlite3.Connection,
+    export: PhoneExport,
+    rows: list[PlannedRow],
+    materials: dict[str, int],
+    summary: ImportSummary,
+) -> None:
+    """Write the planned rows inside the caller's transaction."""
     for row in rows:
         summary.unmatched.extend(row.unmatched)
         action = row.effective_action
@@ -820,7 +837,9 @@ def apply_import(
                 here.batch_weight_unit if here is not None else None,
             ),
         )
-        recipe_id = models.save_recipe(conn, recipe, items)
+        # The non-committing writer: the import owns the transaction, and a
+        # save that committed here would end it early.
+        recipe_id = models._write_recipe(conn, recipe, items)
         written = models.get_recipe(conn, recipe_id)
         if action == UPDATE and here is not None and written is not None:
             # The history says which carried fields really moved, not just
@@ -849,8 +868,6 @@ def apply_import(
             summary.added += 1
 
     record_import(conn, export, summary)
-    conn.commit()
-    return summary
 
 
 def _amount_label(amount: float, unit: str) -> str:

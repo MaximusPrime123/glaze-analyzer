@@ -1958,6 +1958,13 @@ The whole import is one undo point: *Edit → Undo bulk change…* lists "Phone
 import" and puts the library back in one step, and an import that wrote nothing
 discards its point instead of offering an undo that would do nothing.
 
+It is also one database transaction. `apply_import` opens the transaction and
+writes each recipe with the non-committing `models._write_recipe`, so a failure
+part way rolls the whole file back: no recipe, no history line, no phone id,
+and the file is still there to try again. Before that, each recipe committed on
+its own, and a failure on the third left the first two written while the window
+said "Nothing was imported".
+
 Opening the window loads the newest `phone-recipes-*.json` in Downloads by
 itself: the folder, plus the two levels of subfolders under it, which covers
 the "Mobile Devices" folder an iPhone saves into. **Choose the phone file…**
@@ -1993,9 +2000,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (291 checks) and
+New suites: `verify_phone_import` (297 checks) and
 `verify_phone_import_dialog` (150 checks).
-All 3810 automated checks pass across 83 suites.
+All 3816 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

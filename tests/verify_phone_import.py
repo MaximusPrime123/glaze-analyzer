@@ -1822,6 +1822,80 @@ def run_rows_changed_checks() -> None:
     )
 
 
+def run_failure_checks() -> None:
+    print("== a failure halfway writes nothing ==")
+    conn = seeded_conn("phone_failure")
+    folder = Path(tempfile.mkdtemp(prefix="phone_failure_"))
+    path = folder / "phone-recipes-2026-12-12.json"
+    path.write_text(
+        text_of(
+            {
+                "format": "glaze-phone-recipes",
+                "version": 1,
+                "made": "2026-12-12",
+                "materials": "database",
+                "recipes": [
+                    {
+                        "id": "fail-1",
+                        "name": "First New",
+                        "items": [{"name": "Silica", "amount": 20}],
+                    },
+                    {
+                        "id": "fail-2",
+                        "name": "Second New",
+                        "items": [{"name": "Silica", "amount": 30}],
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    before = len(models.list_recipes(conn))
+    real_write = models._write_recipe
+    calls = {"count": 0}
+
+    def fail_on_the_second(conn_arg, recipe, items):
+        calls["count"] += 1
+        if calls["count"] == 2:
+            raise RuntimeError("the disk is full")
+        return real_write(conn_arg, recipe, items)
+
+    models._write_recipe = fail_on_the_second
+    try:
+        try:
+            phone_import.apply_import(conn, phone_import.read_export(path))
+        except RuntimeError as exc:
+            check("the import stops and says why", "disk is full" in str(exc), str(exc))
+        else:
+            check("the import stops and says why", False, "no error was raised")
+    finally:
+        models._write_recipe = real_write
+
+    names = [recipe.name for recipe in models.list_recipes(conn)]
+    check("the first recipe is not left written", len(names) == before, str(names))
+    check(
+        "neither recipe from the file is in the library",
+        "First New" not in names and "Second New" not in names,
+        str(names),
+    )
+    check(
+        "no history line claims an import",
+        phone_import.history_entries(conn) == [],
+        str(phone_import.history_entries(conn)),
+    )
+    check(
+        "and no phone id was remembered",
+        conn.execute("SELECT COUNT(*) FROM phone_imports").fetchone()[0] == 0,
+    )
+
+    summary = phone_import.apply_import(conn, phone_import.read_export(path))
+    check(
+        "the same file goes in once the fault is gone",
+        summary.added == 2,
+        summary.message,
+    )
+
+
 def main() -> int:
     run_schema_checks()
     run_reading_checks()
@@ -1843,6 +1917,7 @@ def main() -> int:
     run_signature_checks()
     run_first_carried_checks()
     run_rows_changed_checks()
+    run_failure_checks()
     run_history_field_checks()
     run_undo_carried_checks()
     run_unit_end_to_end_checks()
