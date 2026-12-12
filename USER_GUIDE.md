@@ -826,12 +826,12 @@ The phone app can save a recipe and send it back to this program.
 
 Things to know:
 
-- Select a row to see what its note, tags or batch size would change. The line
-  under the table starts `Your copy → the phone:` and then names each field
-  that moves, for example `Note: “typed here” → “from phone”`. A field that
-  stays the same is not named, and a value that is empty shows as `(empty)`.
-  With no row selected, the line says "Choose a row above to see the note,
-  tags and batch size it would change." A recipe new to your library has
+- Select a row to see what it would change. The line under the table starts
+  `Your copy → the phone:` and then names each field that moves, for example
+  `Note: “typed here” → “from phone”` or `Name: “Floating Blue” → “Floating
+  Blue 6”`. A field that stays the same is not named, and a value that is
+  empty shows as `(empty)`. With no row selected, the line says "Choose a row
+  above to see the name, cone, note, tags and batch size it would change." A recipe new to your library has
   nothing here to compare with, so its line says "Nothing in this row's note,
   tags or batch size changes."
 

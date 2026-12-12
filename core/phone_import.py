@@ -663,7 +663,7 @@ def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRo
             changes = carried_changes(here, recipe) if here is not None else []
             if older:
                 row.action = OLD
-                row.changes = changes
+                row.changes = identity_changes(here, recipe) + changes
             elif (
                 here is not None
                 and _existing_signature(here) == _matched_signature(matched)
@@ -685,13 +685,13 @@ def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRo
                 # name, cone, note, tags or batch size. The phone's time says
                 # nothing about that edit, so do not overwrite it unseen.
                 row.action = CONFLICT
-                row.changes = changes
+                row.changes = identity_changes(here, recipe) + changes
             else:
                 # The rows or a carried field changed, and nothing here was
                 # edited since the last import, so the phone's copy is safe to
                 # write. The preview names the carried fields first.
                 row.action = UPDATE
-                row.changes = changes
+                row.changes = identity_changes(here, recipe) + changes
             rows.append(row)
             continue
 
@@ -710,7 +710,7 @@ def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRo
                     # so they come in as an update, not as a silent "same".
                     row.action = UPDATE
                     row.recipe_id = existing.id
-                    row.changes = changes
+                    row.changes = identity_changes(existing, recipe) + changes
                 else:
                     row.action = SAME
                     row.recipe_id = existing.id
@@ -959,6 +959,27 @@ def _kept_batch_unit(from_file: Optional[str], here: Optional[str]) -> str:
     if from_file is not None:
         return from_file
     return here or "g"
+
+
+def identity_changes(
+    here: Optional[models.Recipe], recipe: PhoneRecipe
+) -> list[tuple[str, str, str]]:
+    """The name and cone an update would write over the copy here.
+
+    Kept apart from carried_changes, which decides whether a file is the same
+    recipe: a phone that only renamed its copy still leaves the copy here
+    alone. When an update does run, though, it writes the phone's name and
+    cone, so both are named before the press. An empty cone means the file
+    does not say, and an update keeps the cone here, so it is not a change.
+    """
+    if here is None:
+        return []
+    changes: list[tuple[str, str, str]] = []
+    if recipe.name and recipe.name != here.name:
+        changes.append(("Name", here.name, recipe.name))
+    if recipe.cone and recipe.cone != (here.target_cone or ""):
+        changes.append(("Cone", here.target_cone or "", recipe.cone))
+    return changes
 
 
 def carried_changes(

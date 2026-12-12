@@ -291,7 +291,8 @@ class PhoneImportDialog(QDialog):
         selected = self.table.selectedItems()
         if not selected:
             self.changes_label.setText(
-                "Choose a row above to see the note, tags and batch size it would change."
+                "Choose a row above to see the name, cone, note, tags and batch "
+                "size it would change."
                 if self._rows
                 else ""
             )

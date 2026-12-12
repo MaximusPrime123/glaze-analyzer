@@ -1943,7 +1943,10 @@ sends no note, so the copy here keeps its own. An empty value is different: it
 is the phone saying that field was cleared. `carried_changes` compares the two
 sides and the window shows the result when a row is selected, for example
 `Note: “typed here” → “from phone”`, so a stale phone note cannot overwrite a
-newer one unseen. Tags compare in their stored form: the phone now cleans them
+newer one unseen. `identity_changes` does the same for the name and cone the
+update would write (`Name: “Floating Blue” → “Floating Blue 6”`); it is kept
+apart from `carried_changes`, so a file that only renamed its copy is still the
+same recipe and leaves the copy here alone. Tags compare in their stored form: the phone now cleans them
 with the same rule as the desktop (`normalize_tags`), so `blue, matte` is not
 shown as a change when the copy here already says `blue,matte`.
 
@@ -2000,9 +2003,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (297 checks) and
+New suites: `verify_phone_import` (304 checks) and
 `verify_phone_import_dialog` (150 checks).
-All 3816 automated checks pass across 83 suites.
+All 3823 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

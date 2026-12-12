@@ -1822,6 +1822,78 @@ def run_rows_changed_checks() -> None:
     )
 
 
+def run_name_cone_checks() -> None:
+    print("== the name and cone an update would write ==")
+    conn = seeded_conn("phone_name_cone")
+    folder = Path(tempfile.mkdtemp(prefix="phone_name_cone_"))
+
+    def write(
+        name: str, saved: int, recipe_name: str, cone: str, amount: float
+    ) -> Path:
+        path = folder / name
+        path.write_text(
+            text_of(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-12",
+                    "materials": "database",
+                    "recipes": [
+                        {
+                            "id": "phone-nc",
+                            "name": recipe_name,
+                            "cone": cone,
+                            "savedAt": saved,
+                            "notes": "same note",
+                            "items": [{"name": "Silica", "amount": amount}],
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    first = write("phone-recipes-nc1.json", 1000, "Floating Blue", "cone 6", 30)
+    phone_import.apply_import(conn, phone_import.read_export(first))
+    here = [r for r in models.list_recipes(conn) if r.name == "Floating Blue"][0]
+
+    renamed = write("phone-recipes-nc2.json", 2000, "Floating Blue 6", "cone 7", 35)
+    export = phone_import.read_export(renamed)
+    row = phone_import.plan_import(conn, export)[0]
+    check(
+        "a rename with a new cone plans an update",
+        row.action == phone_import.UPDATE,
+        row.action,
+    )
+    preview = row.preview_text
+    check(
+        "the preview names the new name",
+        "Name: \u201cFloating Blue\u201d \u2192 \u201cFloating Blue 6\u201d" in preview,
+        preview,
+    )
+    check(
+        "and the new cone",
+        "Cone: \u201ccone 6\u201d \u2192 \u201ccone 7\u201d" in preview,
+        preview,
+    )
+    phone_import.apply_import(conn, export, [row])
+    after = models.get_recipe(conn, here.id)
+    check("the recipe takes the name the preview showed", after.name == "Floating Blue 6", after.name)
+    check("and the cone", after.target_cone == "cone 7", str(after.target_cone))
+
+    # A new name alone, with the same rows and the same carried fields, is
+    # still nothing to do: the copy here keeps its name and adds no history.
+    quiet = write("phone-recipes-nc3.json", 3000, "Another Name", "cone 7", 35)
+    quiet_row = phone_import.plan_import(conn, phone_import.read_export(quiet))[0]
+    check(
+        "a name change alone is still the same recipe",
+        quiet_row.action == phone_import.SAME,
+        quiet_row.action,
+    )
+    check("and it previews nothing", quiet_row.preview_text == "", quiet_row.preview_text)
+
+
 def run_failure_checks() -> None:
     print("== a failure halfway writes nothing ==")
     conn = seeded_conn("phone_failure")
@@ -1917,6 +1989,7 @@ def main() -> int:
     run_signature_checks()
     run_first_carried_checks()
     run_rows_changed_checks()
+    run_name_cone_checks()
     run_failure_checks()
     run_history_field_checks()
     run_undo_carried_checks()
