@@ -90,6 +90,7 @@ def phone_file(
     tags: str | None = None,
     batch_weight: float | None = None,
     batch_unit: str = "g",
+    unit: str | None = None,
 ) -> Path:
     items = [{"name": material, "amount": amount}]
     if with_cobalt:
@@ -102,6 +103,8 @@ def phone_file(
     }
     if saved_at is not None:
         recipe["savedAt"] = saved_at
+    if unit is not None:
+        recipe["unit"] = unit
     if notes is not None:
         recipe["notes"] = notes
     if tags is not None:
@@ -1872,6 +1875,167 @@ try:
         )
     finally:
         lib_conn.close()
+
+    print("== the rows and weight before the press ==")
+    rows_conn = get_connection(folder / "write-rows.db")
+    try:
+        seed_materials(rows_conn)
+        row_silica = models.get_material_by_name(rows_conn, "Silica")
+        row_cobalt = models.get_material_by_name(rows_conn, "Cobalt Oxide")
+        first_rows = phone_file(
+            folder,
+            "phone-recipes-write-a.json",
+            25.0,
+            saved_at=1765700000000,
+            phone_id="phone-write",
+            materials="database",
+            batch_weight=500,
+        )
+        view = PhoneImportDialog(rows_conn)
+        check("the file is read for the rows preview", view.load_file(first_rows) is True)
+        view.table.selectRow(0)
+        app.processEvents()
+        preview = view.rows_label.text()
+        check(
+            "the rows line names the batch",
+            preview.startswith("Would write 2 rows at a batch of 500 g:"),
+            preview,
+        )
+        check(
+            "and each row with its amount",
+            "Silica 25 %" in preview and "Cobalt Oxide 1 % (addition)" in preview,
+            preview,
+        )
+        check(
+            "the line above still names the fields that move",
+            "Nothing in this row's note, tags or batch size changes."
+            in view.changes_label.text(),
+            view.changes_label.text(),
+        )
+        view.table.clearSelection()
+        app.processEvents()
+        check(
+            "with no row selected the rows line is empty",
+            view.rows_label.text() == "",
+            view.rows_label.text(),
+        )
+
+        # A grams file's amounts are the weights, so it names no batch.
+        grams_rows = phone_file(
+            folder,
+            "phone-recipes-write-grams.json",
+            25.0,
+            saved_at=1765700100000,
+            phone_id="phone-write-grams",
+            materials="database",
+            unit="grams",
+        )
+        grams_view = PhoneImportDialog(rows_conn)
+        grams_view.load_file(grams_rows)
+        grams_view.table.selectRow(0)
+        app.processEvents()
+        grams_text = grams_view.rows_label.text()
+        check(
+            "a grams recipe names its weights, not a batch",
+            grams_text.startswith("Would write 2 rows, by weight:")
+            and "Silica 25 g" in grams_text
+            and "batch" not in grams_text,
+            grams_text,
+        )
+
+        # A recipe already here writes nothing, so there are no rows to show.
+        view.do_import()
+        same_rows = phone_file(
+            folder,
+            "phone-recipes-write-b.json",
+            25.0,
+            saved_at=1765700200000,
+            phone_id="phone-write",
+            materials="database",
+            batch_weight=500,
+        )
+        same_view = PhoneImportDialog(rows_conn)
+        same_view.load_file(same_rows)
+        same_view.table.selectRow(0)
+        app.processEvents()
+        check(
+            "a recipe already here shows no rows to write",
+            same_view.rows_label.text() == "",
+            same_view.rows_label.text(),
+        )
+
+        # A copy changed here holds the file back until its own tick, and the
+        # rows line follows that tick.
+        here = [r for r in models.list_recipes(rows_conn) if r.name == "Floating Blue"][0]
+        models.save_recipe(
+            rows_conn,
+            models.get_recipe(rows_conn, here.id),
+            [
+                (row_silica.id, 30.0, "percent", False),
+                (row_cobalt.id, 1.0, "percent", True),
+            ],
+        )
+        clash_rows = phone_file(
+            folder,
+            "phone-recipes-write-c.json",
+            20.0,
+            saved_at=1765700300000,
+            phone_id="phone-write",
+            materials="database",
+            batch_weight=500,
+        )
+        clash_view = PhoneImportDialog(rows_conn)
+        clash_view.load_file(clash_rows)
+        clash_view.table.selectRow(0)
+        app.processEvents()
+        check(
+            "a conflict shows no rows before its tick",
+            cell(clash_view, 0, 1).startswith("Your copy changed here")
+            and clash_view.rows_label.text() == "",
+            cell(clash_view, 0, 1) + " / " + clash_view.rows_label.text(),
+        )
+        tick_row(clash_view, 0)
+        app.processEvents()
+        clash_text = clash_view.rows_label.text()
+        check(
+            "a tick shows the rows it would write",
+            "Silica 20 %" in clash_text and "Silica 30 %" not in clash_text,
+            clash_text,
+        )
+        check(
+            "and the batch the file sent",
+            "at a batch of 500 g:" in clash_text,
+            clash_text,
+        )
+
+        # A recipe the user leaves out writes nothing, so its rows go away.
+        leave_rows = phone_file(
+            folder,
+            "phone-recipes-write-d.json",
+            15.0,
+            saved_at=1765700400000,
+            phone_id="phone-write-leave",
+            materials="database",
+            batch_weight=500,
+        )
+        leave_view = PhoneImportDialog(rows_conn)
+        leave_view.load_file(leave_rows)
+        leave_view.table.selectRow(0)
+        app.processEvents()
+        check(
+            "a ticked recipe shows its rows",
+            "Silica 15 %" in leave_view.rows_label.text(),
+            leave_view.rows_label.text(),
+        )
+        leave_view.table.item(0, 4).setCheckState(Qt.CheckState.Unchecked)
+        app.processEvents()
+        check(
+            "and a left-out recipe shows none",
+            leave_view.rows_label.text() == "",
+            leave_view.rows_label.text(),
+        )
+    finally:
+        rows_conn.close()
 
 finally:
     conn.close()

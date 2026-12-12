@@ -166,6 +166,14 @@ class PhoneImportDialog(QDialog):
         self.table.itemSelectionChanged.connect(self._show_selected_changes)
         layout.addWidget(self.changes_label)
 
+        # The rows and the batch weight the selected recipe would write. The
+        # line above says which fields move; these are the amounts that go
+        # into the mix, so the change can be read and not only described.
+        self.rows_label = QLabel(self)
+        self.rows_label.setWordWrap(True)
+        self.rows_label.setStyleSheet("color: #444; margin-left: 12px;")
+        layout.addWidget(self.rows_label)
+
         self.summary_label = QLabel("", self)
         self.summary_label.setWordWrap(True)
         layout.addWidget(self.summary_label)
@@ -331,6 +339,7 @@ class PhoneImportDialog(QDialog):
         self._show_list_warning()
         self.path_label.setText(f"{path.name} \u2014 deleted.")
         self.changes_label.setText("")
+        self.rows_label.setText("")
         self.summary_label.setText(
             f"{path.name} was deleted. Nothing in your library changed."
         )
@@ -421,6 +430,7 @@ class PhoneImportDialog(QDialog):
             self.table.setRowCount(0)
             self._show_list_warning()
             self.changes_label.setText("")
+            self.rows_label.setText("")
             self.summary_label.setText("")
             self.import_button.setEnabled(False)
             self.delete_button.setEnabled(False)
@@ -713,6 +723,9 @@ class PhoneImportDialog(QDialog):
             return
         row.replace = want
         self.table.item(index, 1).setText(row.action_text)
+        # A tick decides whether the phone's rows are written, so the rows
+        # under the table follow it at once.
+        self._show_selected_changes()
         # The line is shorter after a tick, so the row can shrink again.
         self.table.resizeRowsToContents()
         self._refresh()
@@ -741,7 +754,7 @@ class PhoneImportDialog(QDialog):
         return answer == QMessageBox.StandardButton.Yes
 
     def _show_selected_changes(self) -> None:
-        """Put the selected row's carried changes under the table."""
+        """Put the selected row's carried changes and rows under the table."""
         selected = self.table.selectedItems()
         if not selected:
             self.changes_label.setText(
@@ -750,14 +763,21 @@ class PhoneImportDialog(QDialog):
                 if self._rows
                 else ""
             )
+            self.rows_label.setText("")
             return
         index = selected[0].row()
         if index < 0 or index >= len(self._rows):
+            self.changes_label.setText("")
+            self.rows_label.setText("")
             return
-        text = self._rows[index].preview_text
+        row = self._rows[index]
+        text = row.preview_text
         if not text:
             text = "Nothing in this row's note, tags or batch size changes."
         self.changes_label.setText(text)
+        # The rows and the weight the press would write. Empty for a recipe
+        # that writes nothing, so a row already here is not shown as a change.
+        self.rows_label.setText(phone_import.write_rows_text(self._conn, row))
 
     def _refresh(self) -> None:
         """Set the button and the summary line from what will really happen."""

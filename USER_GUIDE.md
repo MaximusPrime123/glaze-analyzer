@@ -833,7 +833,12 @@ Things to know:
   empty shows as `(empty)`. With no row selected, the line says "Choose a row
   above to see the name, cone, note, tags and batch size it would change." A recipe new to your library has
   nothing here to compare with, so its line says "Nothing in this row's note,
-  tags or batch size changes."
+  tags or batch size changes." Under that line, the window names the rows and
+  the batch weight the recipe would write, for example `Silica 25 %` and
+  `Cobalt Oxide 1 % (addition)` at a batch of `500 g`, so you can check the
+  amounts before the press. A grams recipe names its weights instead of a
+  batch. A recipe that writes nothing shows no rows: it is already here, left
+  out by you, or kept as it is.
 
 - The file says which material list it used. If it was the phone's built-in
   list, the window shows a warning above the table before you press **Bring

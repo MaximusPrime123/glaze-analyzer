@@ -1061,6 +1061,55 @@ def rows_changed_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
     return lead + "; ".join(parts) + "."
 
 
+def write_rows_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
+    """The rows and the batch weight this import would write, line by line.
+
+    Empty when the press writes nothing for this recipe: a copy already here,
+    a row with no matched material, a recipe the user left out, or a conflict
+    that is not ticked. A percent recipe names the batch, because an amount
+    means nothing without it; a grams recipe's amounts are the weights, so it
+    has no batch to name. The values are worked out the same way the write
+    works them out, so the lines and the recipe cannot disagree.
+    """
+    action = row.effective_action
+    if action not in (ADD, COPY, UPDATE):
+        return ""
+    here = models.get_recipe(conn, row.recipe_id) if action == UPDATE else None
+    if row.recipe.unit is not None:
+        unit = row.recipe.unit
+    elif here is not None:
+        unit = here.amount_unit or "percent"
+    else:
+        unit = "percent"
+    lines: list[str] = []
+    for material_id, amount, is_addition in row.items:
+        material = models.get_material(conn, material_id)
+        name = material.name if material is not None else f"material {material_id}"
+        line = f"{name} {_amount_label(amount, unit)}"
+        if is_addition:
+            line += " (addition)"
+        lines.append(line)
+    if not lines:
+        return ""
+    count = len(lines)
+    noun = "row" if count == 1 else "rows"
+    if unit == "grams":
+        lead = f"Would write {count} {noun}, by weight:"
+    else:
+        weight = _kept_weight(
+            row.recipe.batch_weight, here.batch_weight if here is not None else None
+        )
+        batch_unit = _kept_batch_unit(
+            row.recipe.batch_weight_unit,
+            here.batch_weight_unit if here is not None else None,
+        )
+        lead = (
+            f"Would write {count} {noun} at a batch of "
+            f"{float(weight):g} {batch_unit}:"
+        )
+    return lead + "\n" + "\n".join(lines)
+
+
 def _kept(from_file: Optional[str], here: str) -> str:
     """The file's text when it has one to say; otherwise what the copy here has."""
     return here if from_file is None else from_file

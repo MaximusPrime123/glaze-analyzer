@@ -1990,6 +1990,15 @@ is replaced either way;
 *Edit → Undo bulk change…* puts the copy back, including its note, tags and
 batch size.
 
+`write_rows_text` names the rows and the batch weight a recipe would write,
+under the line that names the changed fields: `Would write 2 rows at a batch
+of 500 g:`, then `Silica 25 %` and `Cobalt Oxide 1 % (addition)`. It works the
+values out with `_kept_weight` and `_kept_batch_unit`, the same calls the write
+uses, so the lines and the recipe cannot disagree, and a hand-matched name is
+named by the material here. A grams recipe has no batch to name, so it says
+`by weight` and shows `25 g`. A recipe that writes nothing -- already here,
+left out by you, or kept as it is -- has no lines, so the space stays empty.
+
 The whole import is one undo point: *Edit → Undo bulk change…* lists "Phone
 import" and puts the library back in one step, and an import that wrote nothing
 discards its point instead of offering an undo that would do nothing.
@@ -2115,9 +2124,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (403 checks) and
-`verify_phone_import_dialog` (286 checks).
-All 4058 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (415 checks) and
+`verify_phone_import_dialog` (298 checks).
+All 4082 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

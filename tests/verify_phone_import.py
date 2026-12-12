@@ -2302,6 +2302,199 @@ def run_rows_changed_checks() -> None:
     )
 
 
+def run_write_rows_checks() -> None:
+    print("== the rows and weight a recipe would write ==")
+    conn = seeded_conn("phone_write_rows")
+    folder = Path(tempfile.mkdtemp(prefix="phone_write_rows_"))
+    silica = models.get_material_by_name(conn, "Silica")
+    cobalt = models.get_material_by_name(conn, "Cobalt Oxide")
+
+    def write(
+        name: str,
+        rows: list[tuple[str, float, bool]],
+        saved: int = 1765600000000,
+        unit: str | None = "percent",
+        batch: float | None = None,
+        batch_unit: str | None = None,
+        phone_id: str = "phone-write",
+        recipe_name: str = "Written Glaze",
+    ) -> Path:
+        recipe = {
+            "id": phone_id,
+            "name": recipe_name,
+            "cone": "cone 6",
+            "savedAt": saved,
+            "items": [
+                {"name": material, "amount": amount, "isAddition": addition}
+                for material, amount, addition in rows
+            ],
+        }
+        if unit is not None:
+            recipe["unit"] = unit
+        if batch is not None:
+            recipe["batchWeight"] = batch
+        if batch_unit is not None:
+            recipe["batchWeightUnit"] = batch_unit
+        path = folder / name
+        path.write_text(
+            text_of(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-13",
+                    "materials": "database",
+                    "recipes": [recipe],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    two = write(
+        "phone-recipes-write1.json",
+        [("Silica", 25.0, False), ("Cobalt Oxide", 1.0, True)],
+        batch=500,
+    )
+    two_row = phone_import.plan_import(conn, phone_import.read_export(two))[0]
+    text = phone_import.write_rows_text(conn, two_row)
+    check(
+        "a new recipe names each row and the batch it would write",
+        text
+        == "Would write 2 rows at a batch of 500 g:\n"
+        "Silica 25 %\n"
+        "Cobalt Oxide 1 % (addition)",
+        text,
+    )
+
+    one = write("phone-recipes-write2.json", [("Silica", 25.0, False)])
+    one_row = phone_import.plan_import(conn, phone_import.read_export(one))[0]
+    check(
+        "one row is called a row, and a file with no batch gets 1000 g",
+        phone_import.write_rows_text(conn, one_row)
+        == "Would write 1 row at a batch of 1000 g:\nSilica 25 %",
+        phone_import.write_rows_text(conn, one_row),
+    )
+
+    pounds = write(
+        "phone-recipes-write3.json",
+        [("Silica", 20.0, False)],
+        batch=2,
+        batch_unit="lb",
+    )
+    pounds_row = phone_import.plan_import(conn, phone_import.read_export(pounds))[0]
+    check(
+        "the batch is named in the unit the file sent",
+        "at a batch of 2 lb:" in phone_import.write_rows_text(conn, pounds_row),
+        phone_import.write_rows_text(conn, pounds_row),
+    )
+
+    grams = write(
+        "phone-recipes-write4.json",
+        [("Silica", 25.0, False), ("Cobalt Oxide", 1.0, True)],
+        unit="grams",
+        batch=500,
+    )
+    grams_row = phone_import.plan_import(conn, phone_import.read_export(grams))[0]
+    grams_text = phone_import.write_rows_text(conn, grams_row)
+    check(
+        "a grams recipe names its weights, not a batch",
+        grams_text
+        == "Would write 2 rows, by weight:\n"
+        "Silica 25 g\n"
+        "Cobalt Oxide 1 g (addition)",
+        grams_text,
+    )
+
+    phone_import.apply_import(conn, phone_import.read_export(two))
+    same = write(
+        "phone-recipes-write5.json",
+        [("Silica", 25.0, False), ("Cobalt Oxide", 1.0, True)],
+        saved=1765600001000,
+        batch=500,
+    )
+    same_row = phone_import.plan_import(conn, phone_import.read_export(same))[0]
+    check(
+        "a recipe already here writes nothing",
+        same_row.effective_action == phone_import.SAME,
+        same_row.effective_action,
+    )
+    check(
+        "and names no rows to write",
+        phone_import.write_rows_text(conn, same_row) == "",
+        phone_import.write_rows_text(conn, same_row),
+    )
+    same_row.include = False
+    check(
+        "a recipe the user left out names no rows to write",
+        phone_import.write_rows_text(conn, same_row) == "",
+        phone_import.write_rows_text(conn, same_row),
+    )
+
+    # A copy changed here holds the file back until its own tick, so the rows
+    # are named only after that tick.
+    here = [r for r in models.list_recipes(conn) if r.name == "Written Glaze"][0]
+    models.save_recipe(
+        conn,
+        models.get_recipe(conn, here.id),
+        [(silica.id, 30.0, "percent", False), (cobalt.id, 1.0, "percent", True)],
+    )
+    changed = write(
+        "phone-recipes-write6.json",
+        [("Silica", 20.0, False), ("Cobalt Oxide", 1.0, True)],
+        saved=1765600002000,
+    )
+    conflict = phone_import.plan_import(conn, phone_import.read_export(changed))[0]
+    check(
+        "a copy changed here plans a conflict",
+        conflict.action == phone_import.CONFLICT,
+        conflict.action,
+    )
+    check(
+        "an unticked conflict names no rows to write",
+        phone_import.write_rows_text(conn, conflict) == "",
+        phone_import.write_rows_text(conn, conflict),
+    )
+    conflict.replace = True
+    conflict_text = phone_import.write_rows_text(conn, conflict)
+    check(
+        "a ticked conflict names its rows and keeps the batch here",
+        conflict_text
+        == "Would write 2 rows at a batch of 500 g:\n"
+        "Silica 20 %\n"
+        "Cobalt Oxide 1 % (addition)",
+        conflict_text,
+    )
+
+    unknown = write(
+        "phone-recipes-write7.json",
+        [("Frostite", 5.0, False)],
+        phone_id="phone-frostite",
+        recipe_name="Picked Name",
+    )
+    picked = phone_import.plan_import(
+        conn, phone_import.read_export(unknown), {"frostite": silica.id}
+    )[0]
+    picked_text = phone_import.write_rows_text(conn, picked)
+    check(
+        "a name the user matched is written as the material here",
+        "Silica 5 %" in picked_text and "Frostite" not in picked_text,
+        picked_text,
+    )
+
+    no_match = write(
+        "phone-recipes-write8.json",
+        [("Unknownium", 5.0, False)],
+        phone_id="phone-unknown",
+        recipe_name="Unknown Glaze",
+    )
+    no_match_row = phone_import.plan_import(conn, phone_import.read_export(no_match))[0]
+    check(
+        "a row with no matched material names no rows to write",
+        phone_import.write_rows_text(conn, no_match_row) == "",
+        phone_import.write_rows_text(conn, no_match_row),
+    )
+
+
 def run_name_cone_checks() -> None:
     print("== the name and cone an update would write ==")
     conn = seeded_conn("phone_name_cone")
@@ -2668,6 +2861,7 @@ def main() -> int:
     run_signature_checks()
     run_first_carried_checks()
     run_rows_changed_checks()
+    run_write_rows_checks()
     run_name_cone_checks()
     run_delete_source_checks()
     run_failure_checks()
