@@ -50,8 +50,12 @@ class PhoneImportDialog(QDialog):
         self.changed = False
 
         self.setWindowTitle("Import phone recipes")
-        # Wide enough for the four columns, so Replace? is never cut off.
+        # A comfortable size to start at. The columns follow the window from
+        # its own smallest size up, so this is a choice, not a limit.
         self.resize(960, 620)
+        # The smallest size worth allowing: here the material list still has
+        # room for a name and its arrow, and every heading is whole.
+        self.setMinimumWidth(560)
 
         layout = QVBoxLayout(self)
         intro = QLabel(
@@ -83,11 +87,13 @@ class PhoneImportDialog(QDialog):
         layout.addWidget(self.builtin_label)
 
         self.table = QTableWidget(0, 5, self)
+        # The two long headings take two lines, so their columns can be narrow
+        # and still show every word at the window's smallest size.
         self.table.setHorizontalHeaderLabels(
             [
                 "Recipe",
-                "What will happen",
-                "Not in your library",
+                "What will\nhappen",
+                "Not in your\nlibrary",
                 "Replace?",
                 "Bring in?",
             ]
@@ -97,18 +103,15 @@ class PhoneImportDialog(QDialog):
         # A copy's line names the new recipe, so it can be longer than its
         # column. Let it wrap and let the row grow, rather than cut it short.
         self.table.setWordWrap(True)
-        # The columns follow the window, so a resize never clips the last one
-        # and never leaves a gap: the text that can wrap takes the room, the
-        # two tick columns fit their own heading, and the name and the missing
-        # list keep a width the user can drag.
+        # Every column follows the window, at its smallest size and at any
+        # wider one: the three that hold text share the room and wrap, the two
+        # tick columns fit their own heading. No fixed width is set anywhere,
+        # so a resize never clips the last column and never leaves a gap.
         header = self.table.horizontalHeader()
         header.setStretchLastSection(False)
-        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
-        self.table.setColumnWidth(0, 190)
-        self.table.setColumnWidth(2, 170)
         # The whole-row answer belongs first, where it is read before the rest:
         # the model column stays 4, so the code and its tests can keep one
         # order while the eye gets another.

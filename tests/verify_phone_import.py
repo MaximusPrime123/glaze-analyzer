@@ -106,7 +106,12 @@ def run_schema_checks() -> None:
         "name_changed" in runs_columns and "cone_changed" in runs_columns,
         str(sorted(runs_columns)),
     )
-    check("and the schema step is stamped", SCHEMA_VERSION >= 13, str(SCHEMA_VERSION))
+    check(
+        "the history can count a recipe the user left out",
+        "left_out" in runs_columns,
+        str(sorted(runs_columns)),
+    )
+    check("and the schema step is stamped", SCHEMA_VERSION >= 14, str(SCHEMA_VERSION))
 
     # A database from before schema 13 has the history table without the two
     # new counts. Opening it adds them, and the row keeps working.
@@ -115,7 +120,8 @@ def run_schema_checks() -> None:
     old = get_connection(old_db)
     old.execute("ALTER TABLE phone_import_runs DROP COLUMN name_changed")
     old.execute("ALTER TABLE phone_import_runs DROP COLUMN cone_changed")
-    old.execute("PRAGMA user_version = 12")
+    old.execute("ALTER TABLE phone_import_runs DROP COLUMN left_out")
+    old.execute("PRAGMA user_version = 13")
     old.commit()
     old.close()
     reopened = get_connection(old_db)
@@ -123,6 +129,11 @@ def run_schema_checks() -> None:
     check(
         "an older database gains the rename count",
         "name_changed" in old_columns and "cone_changed" in old_columns,
+        str(sorted(old_columns)),
+    )
+    check(
+        "and the left-out count",
+        "left_out" in old_columns,
         str(sorted(old_columns)),
     )
     check(
@@ -1064,6 +1075,12 @@ def run_include_checks() -> None:
     check("only the ticked recipe is written", summary.added == 1, summary.message)
     check("the left-out one is counted", summary.left_out == 1, str(summary.left_out))
     check("and the message says so", "1 left out by you" in summary.message, summary.message)
+    line = phone_import.history_entries(conn)[0]["what_changed"]
+    check(
+        "the history line says why the file brought in one",
+        "1 added" in line and "1 left out by you" in line,
+        line,
+    )
     names = sorted(recipe.name for recipe in models.list_recipes(conn))
     check("the spare recipe is not in the library", names == ["Wanted Glaze"], str(names))
     remembered = conn.execute(
@@ -1082,6 +1099,12 @@ def run_include_checks() -> None:
     nothing = phone_import.apply_import(other, export, left_all)
     check("nothing is written", nothing.changed is False, nothing.message)
     check("and both are counted as left out", nothing.left_out == 2, str(nothing.left_out))
+    all_line = phone_import.history_entries(other)[0]["what_changed"]
+    check(
+        "the history line says nothing came in and why",
+        all_line == "2 left out by you",
+        all_line,
+    )
     check(
         "the library is untouched",
         models.list_recipes(other) == [],

@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -158,6 +158,9 @@ CREATE TABLE IF NOT EXISTS phone_import_runs (
     skipped             INTEGER NOT NULL DEFAULT 0,
     older               INTEGER NOT NULL DEFAULT 0,
     conflicts           INTEGER NOT NULL DEFAULT 0,
+    -- Recipes the user unticked with Bring in? The file held them, and the
+    -- line says so, or a short import reads as a fault.
+    left_out            INTEGER NOT NULL DEFAULT 0,
     unmatched           TEXT NOT NULL DEFAULT '[]', -- JSON list of names, for the line
     -- How many updated recipes changed each field. The history line then says
     -- "note changed" instead of only "1 updated". A rename and a new cone are
@@ -503,6 +506,8 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "notes_changed": "notes_changed INTEGER NOT NULL DEFAULT 0",
         "tags_changed": "tags_changed INTEGER NOT NULL DEFAULT 0",
         "batch_changed": "batch_changed INTEGER NOT NULL DEFAULT 0",
+        # Recipes the user unticked in the window (schema 14).
+        "left_out": "left_out INTEGER NOT NULL DEFAULT 0",
     })
     _add_missing_columns(conn, "inventory", {
         "supplier_id": "supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",

@@ -2020,11 +2020,15 @@ column by `moveSection` while the model order stays as it is. Unticking it
 sets `PlannedRow.include` and `effective_action` becomes `LEAVE`: nothing is
 written for that recipe and its phone id is not recorded, so a later file
 brings it in as new rather than as an update of something never written. The
-summary and the message count it as "left out by you". The table's columns
-follow the window instead of a fixed budget for one width: the "What will
-happen" column stretches and wraps, the two tick columns size to their
-headings, and the name and missing-list columns keep a width the user can
-drag, so a resize neither clips the last column nor leaves a gap. `may_delete_source`
+summary and the message count it as "left out by you", and so does the
+history line: `phone_import_runs.left_out` (schema 14) is read back by
+`change_text`, so a file that brought in fewer recipes than it held says why
+rather than looking like a fault. The table's columns follow the window
+instead of a fixed budget for one width: the three text columns stretch and
+wrap, the two tick columns size to their own heading, and the window's
+smallest width is 560, where every heading is whole and no column runs past
+the end. The two long headings are written on two lines so they fit there.
+`may_delete_source`
 treats a left-out row as the user's own answer, so the file can still go --
 unless every recipe is left out, and then `kept_reason` says the file stays
 because it is the only copy.
@@ -2062,9 +2066,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (388 checks) and
-`verify_phone_import_dialog` (225 checks).
-All 3982 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (392 checks) and
+`verify_phone_import_dialog` (232 checks).
+All 3993 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

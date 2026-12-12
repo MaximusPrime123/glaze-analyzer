@@ -1148,6 +1148,25 @@ try:
         # The columns answer the window, not one fixed width: no gap at a wide
         # size, no clipped last column at a narrow one.
         leave.show()
+        # The smallest window the user can make must hold all five columns,
+        # headings and all, with nothing cut off and no gap at the end.
+        leave.resize(leave.minimumWidth(), 620)
+        app.processEvents()
+        header = leave.table.horizontalHeader()
+        room = leave.table.viewport().width()
+        check(
+            "the columns fill the smallest window",
+            abs(header.length() - room) <= 2,
+            f"{header.length()} of {room}",
+        )
+        for column in range(5):
+            check(
+                f"heading {column} fits its column at the smallest size",
+                header.sectionSize(column) >= header.sectionSizeHint(column),
+                f"{header.sectionSize(column)} of {header.sectionSizeHint(column)}",
+            )
+        leave.resize(960, 620)
+        app.processEvents()
         for width in (1300, 700):
             leave.resize(width, 620)
             app.processEvents()
@@ -1186,6 +1205,12 @@ try:
         names = sorted(recipe.name for recipe in models.list_recipes(leave_conn))
         # The first row was the one unticked, so the second is the one written.
         check("only the recipe still ticked came in", names == ["Spare Glaze"], str(names))
+        history = leave.history.item(0, 2)
+        check(
+            "the history line says one was left out",
+            history is not None and "1 left out by you" in history.text(),
+            history.text() if history is not None else "no line",
+        )
     finally:
         leave_conn.close()
 

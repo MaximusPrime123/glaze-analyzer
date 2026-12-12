@@ -901,10 +901,11 @@ Things to know:
 - Do you not want one of the recipes? Untick **Bring in?** on its row. Its
   line then says **Left out by you — not brought in**, and nothing is written
   for it, not even its phone id, so a later file can still bring it in as a
-  new recipe. The summary counts the recipes you left out. If you leave every
-  recipe out, **Bring these in** stays off and the file is kept, so you can
-  change your mind. A recipe you left out does not keep the file when the
-  others come in.
+  new recipe. The summary counts the recipes you left out, and so does the
+  line for that file in **Earlier imports**, so a file that brought in fewer
+  recipes than it held says why. If you leave every recipe out, **Bring these
+  in** stays off and the file is kept, so you can change your mind. A recipe
+  you left out does not keep the file when the others come in.
 - If an import was wrong, open **Edit → Undo bulk change…** and choose
   **Phone import**. It puts the library back in one step, and the history
   line for that import then ends **undone**, so the list does not claim

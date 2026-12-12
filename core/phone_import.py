@@ -1083,6 +1083,7 @@ def change_text(
     skipped: int = 0,
     older: int = 0,
     conflicts: int = 0,
+    left_out: int = 0,
 ) -> str:
     """What an import changed, in the words the window shows."""
     parts = []
@@ -1100,6 +1101,10 @@ def change_text(
         parts.append(f"{older} older copy kept as it is")
     if conflicts:
         parts.append(f"{conflicts} kept because your copy changed here")
+    if left_out:
+        # The file held more recipes than it brought in, and the line says
+        # why, so a short import does not read as a fault.
+        parts.append(f"{left_out} left out by you")
     return ", ".join(parts) if parts else "nothing to do"
 
 
@@ -1109,9 +1114,9 @@ def record_import(
     """Keep one line of history: which file came in and what it changed."""
     conn.execute(
         "INSERT INTO phone_import_runs (file_name, made, added, copied, updated, "
-        "same, skipped, older, conflicts, unmatched, name_changed, cone_changed, "
-        "notes_changed, tags_changed, batch_changed) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "same, skipped, older, conflicts, left_out, unmatched, name_changed, "
+        "cone_changed, notes_changed, tags_changed, batch_changed) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             export.path.name if export.path is not None else "",
             export.made,
@@ -1122,6 +1127,7 @@ def record_import(
             summary.skipped,
             summary.older,
             summary.conflicts,
+            summary.left_out,
             json.dumps(sorted(set(summary.unmatched))),
             summary.name_changed,
             summary.cone_changed,
@@ -1391,6 +1397,7 @@ def history_entries(conn: sqlite3.Connection, limit: int = 5) -> list[dict]:
             skipped=row["skipped"],
             older=row["older"],
             conflicts=row["conflicts"],
+            left_out=row["left_out"],
         )
         fields = []
         if row["name_changed"]:
