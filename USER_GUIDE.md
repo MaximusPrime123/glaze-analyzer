@@ -843,8 +843,11 @@ Things to know:
   warns too. A name your library does not have is yours to answer: the **Not
   in your library** column holds a list for each such name, and picking one of
   your materials brings that row in with it. Leave the list at **Leave it
-  out** and the row stays out. A name your library already has is never
-  changed by the list, so it only fills a gap. The row, the line under the
+  out** and the   row stays out. A name your library already has is never changed by the list,
+  so it only fills a gap. If you do not have that material yet, choose **Add
+  this material to your library…** at the end of the list. The new-material
+  form opens with the phone's name filled in, and the row uses the new
+  material as soon as you save it. The file, the plan and the ticks stay. The row, the line under the
   table and **Bring these in** follow your choice at once.
 - The file names each recipe's unit, **grams** or **percent**, so a fixed-gram
   recipe comes back a gram recipe. An older file that does not say keeps the

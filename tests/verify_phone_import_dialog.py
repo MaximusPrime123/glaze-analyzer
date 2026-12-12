@@ -1084,6 +1084,106 @@ try:
             cell(pick, 0, 1) == "Add as a new recipe",
             cell(pick, 0, 1),
         )
+
+        # A name the library does not have can be made into a material here,
+        # so the plan, the file and the ticks are not lost.
+        asked: list[str] = []
+        answer = {"accept": True}
+
+        class FakeAddMaterial:
+            def __init__(self, cache, initial_name="", existing_material=None, parent=None):
+                self.cache = cache
+                asked.append(initial_name)
+                self.created_material = None
+
+            def exec(self):
+                if not answer["accept"]:
+                    return 0
+                models.add_material(
+                    self.cache.conn,
+                    models.Material(id=None, name=asked[-1], category="other"),
+                )
+                self.created_material = models.get_material_by_name(
+                    self.cache.conn, asked[-1]
+                )
+                return dialog_module.QDialog.DialogCode.Accepted
+
+        original_add = dialog_module.AddMaterialDialog
+        dialog_module.AddMaterialDialog = FakeAddMaterial
+        try:
+            maker = PhoneImportDialog(pick_conn)
+            make_file = phone_file(
+                folder,
+                "phone-recipes-make.json",
+                5.0,
+                material="Frostite",
+                phone_id="phone-make",
+                with_cobalt=False,
+                materials="database",
+            )
+            check("a second file with an unknown name is read", maker.load_file(make_file) is True)
+            box = maker.table.cellWidget(0, 2)
+            combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+            texts = [combos[0].itemText(i) for i in range(combos[0].count())] if combos else []
+            check(
+                "the list offers to add the name to the library",
+                bool(texts) and texts[-1] == "Add this material to your library\u2026",
+                texts[-1] if texts else "no list",
+            )
+            answer["accept"] = False
+            combos[0].setCurrentIndex(combos[0].count() - 1)
+            check(
+                "the add box is given the phone name",
+                asked == ["Frostite"],
+                str(asked),
+            )
+            check(
+                "a refused box adds no material",
+                models.get_material_by_name(pick_conn, "Frostite") is None,
+            )
+            box = maker.table.cellWidget(0, 2)
+            combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+            check(
+                "and the list goes back to leaving it out",
+                bool(combos) and combos[0].currentText() == "Leave it out",
+                combos[0].currentText() if combos else "",
+            )
+            check(
+                "the row is still skipped",
+                cell(maker, 0, 1).startswith("Skip"),
+                cell(maker, 0, 1),
+            )
+            answer["accept"] = True
+            box = maker.table.cellWidget(0, 2)
+            combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+            combos[0].setCurrentIndex(combos[0].count() - 1)
+            made = models.get_material_by_name(pick_conn, "Frostite")
+            check("an accepted box adds the material", made is not None)
+            check(
+                "and the row can come in with it",
+                cell(maker, 0, 1) == "Add as a new recipe",
+                cell(maker, 0, 1),
+            )
+            check(
+                "the name is no longer missing",
+                cell(maker, 0, 2) == "",
+                cell(maker, 0, 2),
+            )
+            box = maker.table.cellWidget(0, 2)
+            combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+            check(
+                "and its list shows the material it made",
+                bool(combos) and combos[0].currentText() == "Frostite",
+                combos[0].currentText() if combos else "",
+            )
+            check(
+                "the summary says it will be brought in",
+                "1 will be brought in" in maker.summary_label.text(),
+                maker.summary_label.text(),
+            )
+        finally:
+            dialog_module.AddMaterialDialog = original_add
+
         pick.do_import()
         picked = [r for r in models.list_recipes(pick_conn) if r.name == "Floating Blue"]
         check("the import writes the recipe", len(picked) == 1, str([r.name for r in models.list_recipes(pick_conn)]))

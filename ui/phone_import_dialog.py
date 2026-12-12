@@ -28,6 +28,12 @@ from PySide6.QtWidgets import (
 )
 
 from core import models, phone_import
+from ui.add_material_dialog import AddMaterialDialog
+from ui.materials_cache import MaterialsCache
+
+# The last item of each match list: make the material here, then use it for
+# this phone name. None of the library's ids can equal this string.
+ADD_MATERIAL = "__add_material__"
 
 
 class PhoneImportDialog(QDialog):
@@ -463,19 +469,24 @@ class PhoneImportDialog(QDialog):
             label.setToolTip("This name is not in your library.")
             combo = QComboBox(box)
             combo.setToolTip(
-                f"Choose the material here for {name}, or leave the row out."
+                f"Choose the material here for {name}, add it to your library, "
+                "or leave the row out."
             )
             combo.addItem("Leave it out", None)
             for material in models.list_materials(self._conn):
                 combo.addItem(material.name, material.id)
+            # A name the library does not have is often a material the user
+            # does have and has not added yet. Making it here keeps the file,
+            # the plan and the ticks, instead of a trip to the materials list.
+            combo.addItem("Add this material to your library\u2026", ADD_MATERIAL)
             chosen = self._matches.get(name.strip().lower())
             if chosen is not None:
                 position = combo.findData(chosen)
                 if position >= 0:
                     combo.setCurrentIndex(position)
             combo.currentIndexChanged.connect(
-                lambda _index, key=name.strip().lower(), widget=combo: self._pick_material(
-                    key, widget
+                lambda _index, key=name.strip().lower(), shown=name, widget=combo: self._pick_material(
+                    key, widget, shown
                 )
             )
             line.addWidget(label)
@@ -483,23 +494,60 @@ class PhoneImportDialog(QDialog):
             column.addLayout(line)
         return box
 
-    def _pick_material(self, name: str, combo: QComboBox) -> None:
+    def _pick_material(self, name: str, combo: QComboBox, display: str = "") -> None:
         """Remember the user's choice for one name, then plan the file again.
 
         The whole plan is rebuilt, so the row's action, the summary, the
         warning above the table and the delete question all follow the choice.
-        The Replace ticks are carried across by position, because the plan is
+        The Bring in? ticks are carried across by position, because the plan is
         in file order.
         """
         material_id = combo.currentData()
+        if material_id == ADD_MATERIAL:
+            # The key is lower case; the box is given the name as the file
+            # writes it, which is what the user will read in the library.
+            self._add_material_for(name, combo, display or name)
+            return
         if material_id is None:
             self._matches.pop(name, None)
         else:
             self._matches[name] = int(material_id)
+        self._replan_rows()
+
+    def _add_material_for(self, name: str, combo: QComboBox, display: str) -> None:
+        """Add the phone name to the library, then pick the new material.
+
+        The window keeps the file and the plan, so the user does not have to
+        close it, add the material elsewhere and choose the file again. A
+        refused box changes nothing, and the row goes back to Leave it out.
+        """
+        dialog = AddMaterialDialog(
+            MaterialsCache(self._conn), initial_name=display, parent=self
+        )
+        if not dialog.exec() or dialog.created_material is None:
+            # The safe answer: the row stays out, as it was before.
+            combo.blockSignals(True)
+            combo.setCurrentIndex(0)
+            combo.blockSignals(False)
+            return
+        material = dialog.created_material
+        self._matches[name] = material.id
+        # Show the new material in this row's own list, so the cell reads as
+        # the answer and the user can still change it back to Leave it out.
+        combo.blockSignals(True)
+        combo.insertItem(combo.count() - 1, material.name, material.id)
+        position = combo.findData(material.id)
+        if position >= 0:
+            combo.setCurrentIndex(position)
+        combo.blockSignals(False)
+        self._replan_rows()
+
+    def _replan_rows(self) -> None:
+        """Plan the file again after a choice, and keep the user's ticks."""
         if self._export is None:
             return
-        ticks = [row.replace for row in self._rows]
         wants = [row.include for row in self._rows]
+        ticks = [row.replace for row in self._rows]
         self._rows = phone_import.plan_import(
             self._conn, self._export, self._matches
         )

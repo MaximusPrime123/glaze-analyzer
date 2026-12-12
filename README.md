@@ -2050,6 +2050,15 @@ read them from there, so what the window showed is what is written. A pick
 rebuilds the plan, carries the **Replace?** ticks across by position, and
 refreshes the summary, the warning and the delete question.
 
+The last item of every list is **Add this material to your library...**, under
+the sentinel `ADD_MATERIAL`: a name the library does not have is often a
+material the user owns and has not added yet. Picking it opens
+`AddMaterialDialog` with the phone's own name filled in; on save,
+`_add_material_for` records the new id in `matches`, puts it in that row's list
+and plans again, so the file, the plan and the ticks survive a trip that used
+to mean closing the window. A cancelled box adds nothing, and the list goes
+back to **Leave it out**.
+
 Every press that brings a file in adds one line to a short history
 (`phone_import_runs`, schema 13): the file's name, the day the phone made it and
 what it changed ("1 added", "2 updated", "1 already in your library", and any
@@ -2074,8 +2083,8 @@ only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (392 checks) and
-`verify_phone_import_dialog` (241 checks).
-All 4002 automated checks pass across 83 suites.
+`verify_phone_import_dialog` (252 checks).
+All 4013 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 
