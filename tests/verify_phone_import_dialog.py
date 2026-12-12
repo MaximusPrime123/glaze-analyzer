@@ -1052,6 +1052,38 @@ try:
             "1 will be brought in" in pick.summary_label.text(),
             pick.summary_label.text(),
         )
+        # The choice goes both ways: back to Leave it out and the row is out
+        # again, with the name listed and the button off. The table is rebuilt
+        # on every pick, so the lists are read again from the new cell.
+        box = pick.table.cellWidget(0, 2)
+        combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+        check("the list still offers the pick after a pick", len(combos) == 1, str(len(combos)))
+        combos[0].setCurrentIndex(0)
+        check(
+            "leaving it out sends the row back to Skip",
+            cell(pick, 0, 1).startswith("Skip"),
+            cell(pick, 0, 1),
+        )
+        check(
+            "and the name is listed as missing again",
+            cell(pick, 0, 2) == "Obtainium",
+            cell(pick, 0, 2),
+        )
+        check("the import button is off again", not pick.import_button.isEnabled())
+        check(
+            "and nothing is promised",
+            "will be brought in" not in pick.summary_label.text(),
+            pick.summary_label.text(),
+        )
+        box = pick.table.cellWidget(0, 2)
+        combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+        if combos:
+            combos[0].setCurrentIndex(combos[0].findData(pick_silica.id))
+        check(
+            "picking it again brings the row back",
+            cell(pick, 0, 1) == "Add as a new recipe",
+            cell(pick, 0, 1),
+        )
         pick.do_import()
         picked = [r for r in models.list_recipes(pick_conn) if r.name == "Floating Blue"]
         check("the import writes the recipe", len(picked) == 1, str([r.name for r in models.list_recipes(pick_conn)]))
@@ -1064,6 +1096,128 @@ try:
         )
     finally:
         pick_conn.close()
+
+    print("== leaving a recipe out before the press ==")
+
+    def two_recipe_file(name: str) -> Path:
+        path = folder / name
+        path.write_text(
+            json.dumps(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-10",
+                    "materials": "database",
+                    "recipes": [
+                        {
+                            "id": "leave-wanted",
+                            "name": "Wanted Glaze",
+                            "cone": "cone 6",
+                            "savedAt": 1766200000000,
+                            "unit": "percent",
+                            "items": [{"name": "Silica", "amount": 20}],
+                        },
+                        {
+                            "id": "leave-spare",
+                            "name": "Spare Glaze",
+                            "cone": "cone 6",
+                            "savedAt": 1766200000000,
+                            "unit": "percent",
+                            "items": [
+                                {"name": "Cobalt Oxide", "amount": 1, "isAddition": True}
+                            ],
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    leave_conn = get_connection(folder / "leave.db")
+    try:
+        seed_materials(leave_conn)
+        leave = PhoneImportDialog(leave_conn)
+        check("the two-recipe file is read", leave.load_file(two_recipe_file("phone-recipes-leave.json")) is True)
+        check("two rows are shown", leave.table.rowCount() == 2, str(leave.table.rowCount()))
+        check(
+            "the header asks whether to bring each one in",
+            leave.table.horizontalHeaderItem(4).text() == "Bring in?",
+            leave.table.horizontalHeaderItem(4).text(),
+        )
+        # The columns answer the window, not one fixed width: no gap at a wide
+        # size, no clipped last column at a narrow one.
+        leave.show()
+        for width in (1300, 700):
+            leave.resize(width, 620)
+            app.processEvents()
+            laid_out = leave.table.horizontalHeader().length()
+            room = leave.table.viewport().width()
+            check(
+                f"the columns fill a {width} px window",
+                abs(laid_out - room) <= 2,
+                f"{laid_out} of {room}",
+            )
+        leave.resize(960, 620)
+        tick = leave.table.item(0, 4)
+        check("every row has that tick", tick is not None)
+        check(
+            "and it starts ticked",
+            tick is not None and tick.checkState() == Qt.CheckState.Checked,
+            str(tick.checkState()) if tick is not None else "",
+        )
+        tick.setCheckState(Qt.CheckState.Unchecked)
+        check(
+            "an unticked row says it is left out",
+            cell(leave, 0, 1) == "Left out by you \u2014 not brought in",
+            cell(leave, 0, 1),
+        )
+        check(
+            "the summary counts it",
+            "1 left out by you" in leave.summary_label.text(),
+            leave.summary_label.text(),
+        )
+        check(
+            "and the other one will still come in",
+            "1 will be brought in" in leave.summary_label.text(),
+            leave.summary_label.text(),
+        )
+        leave.do_import()
+        names = sorted(recipe.name for recipe in models.list_recipes(leave_conn))
+        # The first row was the one unticked, so the second is the one written.
+        check("only the recipe still ticked came in", names == ["Spare Glaze"], str(names))
+    finally:
+        leave_conn.close()
+
+    all_conn = get_connection(folder / "leave-all.db")
+    try:
+        seed_materials(all_conn)
+        all_file = two_recipe_file("phone-recipes-leave-all.json")
+        keep = PhoneImportDialog(all_conn)
+        keep.load_file(all_file)
+        for row in range(keep.table.rowCount()):
+            item = keep.table.item(row, 4)
+            if item is not None:
+                item.setCheckState(Qt.CheckState.Unchecked)
+        check(
+            "with every recipe left out the button is off",
+            not keep.import_button.isEnabled(),
+        )
+        check(
+            "and the summary says so",
+            "all left out by you" in keep.summary_label.text(),
+            keep.summary_label.text(),
+        )
+        keep.do_import()
+        check("nothing is written", models.list_recipes(all_conn) == [])
+        check("and the file stays", all_file.exists())
+        check(
+            "with the reason said",
+            "left every recipe out" in messages.shown[-1],
+            messages.shown[-1],
+        )
+    finally:
+        all_conn.close()
 
     print("== undoing the newest import from the window ==")
     from core.undo_journal import record_undo_point

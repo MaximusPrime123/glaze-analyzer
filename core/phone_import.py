@@ -82,6 +82,9 @@ SAME = "same"
 SKIP = "skip"
 OLD = "old"
 CONFLICT = "conflict"
+# The user's own answer for a whole recipe: not this one. It is not the same
+# as a skip, which means the file's material names could not be matched.
+LEAVE = "leave"
 
 # What each action means, in the words the dialog shows.
 ACTION_TEXT = {
@@ -92,6 +95,7 @@ ACTION_TEXT = {
     SKIP: "Skip — no row matched a material in your library",
     OLD: "Older than the copy in your library — kept as it is",
     CONFLICT: "Your copy changed here since the last import — kept as it is",
+    LEAVE: "Left out by you — not brought in",
 }
 
 
@@ -143,6 +147,10 @@ class PlannedRow:
     # Set by the window when the user ticks "use the phone's rows" for a
     # recipe whose desktop copy changed since the last import.
     replace: bool = False
+    # The whole recipe is ticked "Bring in?" in the window. Unticking it is
+    # the user's answer for a recipe they do not want, and nothing is written
+    # for it -- not even its phone id, so a later file can bring it in as new.
+    include: bool = True
     # (label, value here, value from the phone) for each note, tag or batch
     # field this file would change. Filled for an update or a conflict only.
     changes: list[tuple[str, str, str]] = field(default_factory=list)
@@ -155,6 +163,8 @@ class PlannedRow:
         worse. The tick is the user's answer to that, and the only way to take
         it in; without the tick the copy here stays and the file stays too.
         """
+        if not self.include:
+            return LEAVE
         if self.action in (CONFLICT, OLD) and self.replace:
             return UPDATE
         return self.action
@@ -196,6 +206,9 @@ class ImportSummary:
     skipped: int = 0
     older: int = 0
     conflicts: int = 0
+    # Recipes the user unticked in the window. Not a skip: the file's names
+    # matched, the user simply does not want that recipe.
+    left_out: int = 0
     # How many updated recipes had each carried field changed by this import.
     # The name and cone an update wrote over the copy here (schema 13).
     name_changed: int = 0
@@ -241,6 +254,8 @@ class ImportSummary:
                 f"{self.conflicts} kept because your copy changed here since "
                 "the last import"
             )
+        if self.left_out:
+            parts.append(f"{self.left_out} left out by you")
         text = "Phone recipes: " + (", ".join(parts) if parts else "nothing to do") + "."
         fields = _field_phrase(self.fields_changed)
         if fields:
@@ -811,6 +826,12 @@ def _write_rows(
     for row in rows:
         summary.unmatched.extend(row.unmatched)
         action = row.effective_action
+        if action == LEAVE:
+            # Nothing is written and the phone id is not recorded: the user
+            # said no to this recipe, so a later file can still bring it in
+            # as a new recipe rather than "updating" something never written.
+            summary.left_out += 1
+            continue
         if action in (SAME, SKIP, OLD, CONFLICT):
             if action in (SAME, OLD) and row.recipe_id is not None:
                 here = models.get_recipe(conn, row.recipe_id)
@@ -1415,11 +1436,18 @@ def may_delete_source(rows: list[PlannedRow]) -> bool:
     the material and try the same file again. A conflict or an older copy keeps
     it too: nothing from that row was read in, and a phone with a slow clock
     can lose work when its file is thrown away. Ticking Replace? settles either
-    one, and then the file can go.
+    one, and then the file can go. A recipe left out with Bring in? is the
+    user's own answer, so it does not keep the file -- unless every recipe is
+    left out, and then the file is the only copy and stays.
     """
-    return bool(rows) and all(
-        row.effective_action not in (SKIP, CONFLICT, OLD) for row in rows
-    )
+    if not rows:
+        return False
+    actions = [row.effective_action for row in rows]
+    if all(action == LEAVE for action in actions):
+        # Every recipe was left out: the file is the only copy of it, so it
+        # stays and the user can change their mind.
+        return False
+    return all(action not in (SKIP, CONFLICT, OLD) for action in actions)
 
 
 COPY_FOLDER = "phone_imports"
@@ -1533,9 +1561,15 @@ def kept_reason(rows: list[PlannedRow]) -> str:
     material. They are different problems and are named as such; the conflict
     used to be reported as a material that was not found.
     """
-    conflicts = sum(1 for row in rows if row.effective_action == CONFLICT)
-    older = sum(1 for row in rows if row.effective_action == OLD)
-    skipped = sum(1 for row in rows if row.effective_action == SKIP)
+    actions = [row.effective_action for row in rows]
+    conflicts = actions.count(CONFLICT)
+    older = actions.count(OLD)
+    skipped = actions.count(SKIP)
+    if rows and all(action in (LEAVE, SAME) for action in actions) and LEAVE in actions:
+        return (
+            "The file was kept: you left every recipe out, so nothing was "
+            "brought in. Tick Bring in? for the ones you want."
+        )
     if not conflicts and not older and not skipped:
         return ""
     if conflicts or older:

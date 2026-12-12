@@ -2015,6 +2015,20 @@ warning names those rows -- unless the user answers for the name (see below). An
 used warns as well, in its own words, because its names may be just as far from
 this library's.
 
+Each row also has a **Bring in?** tick, on by default, moved to the first
+column by `moveSection` while the model order stays as it is. Unticking it
+sets `PlannedRow.include` and `effective_action` becomes `LEAVE`: nothing is
+written for that recipe and its phone id is not recorded, so a later file
+brings it in as new rather than as an update of something never written. The
+summary and the message count it as "left out by you". The table's columns
+follow the window instead of a fixed budget for one width: the "What will
+happen" column stretches and wraps, the two tick columns size to their
+headings, and the name and missing-list columns keep a width the user can
+drag, so a resize neither clips the last column nor leaves a gap. `may_delete_source`
+treats a left-out row as the user's own answer, so the file can still go --
+unless every recipe is left out, and then `kept_reason` says the file stays
+because it is the only copy.
+
 That refusal is the user's to answer. The **Not in your library** column holds
 one list per name the file sends and the library does not have: the name, then
 a list of this library's materials starting at **Leave it out**. `plan_import`
@@ -2048,9 +2062,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (372 checks) and
-`verify_phone_import_dialog` (203 checks).
-All 3944 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (388 checks) and
+`verify_phone_import_dialog` (225 checks).
+All 3982 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

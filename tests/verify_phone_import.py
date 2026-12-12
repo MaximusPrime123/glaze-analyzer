@@ -1004,6 +1004,101 @@ def run_match_checks() -> None:
     conn.close()
 
 
+def run_include_checks() -> None:
+    print("== leaving a recipe out before the press ==")
+    conn = seeded_conn("phone_include")
+    folder = Path(tempfile.mkdtemp(prefix="phone_include_"))
+
+    def write(name: str) -> Path:
+        path = folder / name
+        path.write_text(
+            json.dumps(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-12",
+                    "materials": "database",
+                    "recipes": [
+                        {
+                            "id": "phone-wanted",
+                            "name": "Wanted Glaze",
+                            "cone": "cone 6",
+                            "savedAt": 5000,
+                            "unit": "percent",
+                            "items": [{"name": "Silica", "amount": 20}],
+                        },
+                        {
+                            "id": "phone-spare",
+                            "name": "Spare Glaze",
+                            "cone": "cone 6",
+                            "savedAt": 5000,
+                            "unit": "percent",
+                            "items": [{"name": "Cobalt Oxide", "amount": 1, "isAddition": True}],
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    export = phone_import.read_export(write("phone-recipes-2026-12-12.json"))
+    rows = phone_import.plan_import(conn, export)
+    check("two rows are planned", len(rows) == 2, str(len(rows)))
+    check("a recipe is brought in unless the user says no", all(row.include for row in rows))
+
+    rows[1].include = False
+    check(
+        "an unticked recipe is left out",
+        rows[1].effective_action == phone_import.LEAVE,
+        rows[1].effective_action,
+    )
+    check(
+        "and the row says so",
+        rows[1].action_text == "Left out by you \u2014 not brought in",
+        rows[1].action_text,
+    )
+    check("one brought in is enough to let the file go", phone_import.may_delete_source(rows) is True)
+
+    summary = phone_import.apply_import(conn, export, rows)
+    check("only the ticked recipe is written", summary.added == 1, summary.message)
+    check("the left-out one is counted", summary.left_out == 1, str(summary.left_out))
+    check("and the message says so", "1 left out by you" in summary.message, summary.message)
+    names = sorted(recipe.name for recipe in models.list_recipes(conn))
+    check("the spare recipe is not in the library", names == ["Wanted Glaze"], str(names))
+    remembered = conn.execute(
+        "SELECT 1 FROM phone_imports WHERE phone_id = ?", ("phone-spare",)
+    ).fetchone()
+    check("and its phone id is not remembered", remembered is None, str(remembered))
+
+    # Every recipe left out: nothing is written, and the file stays.
+    other = seeded_conn("phone_include_all")
+    left_all = phone_import.plan_import(other, export)
+    for row in left_all:
+        row.include = False
+    check("with every recipe left out the file stays", phone_import.may_delete_source(left_all) is False)
+    reason = phone_import.kept_reason(left_all)
+    check("and the reason says why", "left every recipe out" in reason, reason)
+    nothing = phone_import.apply_import(other, export, left_all)
+    check("nothing is written", nothing.changed is False, nothing.message)
+    check("and both are counted as left out", nothing.left_out == 2, str(nothing.left_out))
+    check(
+        "the library is untouched",
+        models.list_recipes(other) == [],
+        str([recipe.name for recipe in models.list_recipes(other)]),
+    )
+
+    # A recipe left out must come back as new, not as an update of nothing.
+    later = phone_import.plan_import(conn, export)
+    check(
+        "a left-out recipe still plans as new",
+        later[1].effective_action == phone_import.ADD,
+        later[1].action_text,
+    )
+    other.close()
+    conn.close()
+
+
 def run_undo_record_checks() -> None:
     print("== the phone record after an undo ==")
     from core.undo_journal import record_undo_point
@@ -2424,6 +2519,7 @@ def main() -> int:
     run_undo_checks()
     run_copy_undo_checks()
     run_match_checks()
+    run_include_checks()
     run_undo_record_checks()
     run_undo_button_checks()
     run_single_copy_checks()

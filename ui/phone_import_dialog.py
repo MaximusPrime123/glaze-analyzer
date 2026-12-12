@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -81,20 +82,37 @@ class PhoneImportDialog(QDialog):
         self.builtin_label.setVisible(False)
         layout.addWidget(self.builtin_label)
 
-        self.table = QTableWidget(0, 4, self)
+        self.table = QTableWidget(0, 5, self)
         self.table.setHorizontalHeaderLabels(
-            ["Recipe", "What will happen", "Not in your library", "Replace?"]
+            [
+                "Recipe",
+                "What will happen",
+                "Not in your library",
+                "Replace?",
+                "Bring in?",
+            ]
         )
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         # A copy's line names the new recipe, so it can be longer than its
         # column. Let it wrap and let the row grow, rather than cut it short.
         self.table.setWordWrap(True)
-        self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.setColumnWidth(0, 210)
-        self.table.setColumnWidth(1, 400)
-        self.table.setColumnWidth(2, 180)
-        self.table.setColumnWidth(3, 90)
+        # The columns follow the window, so a resize never clips the last one
+        # and never leaves a gap: the text that can wrap takes the room, the
+        # two tick columns fit their own heading, and the name and the missing
+        # list keep a width the user can drag.
+        header = self.table.horizontalHeader()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.setColumnWidth(0, 190)
+        self.table.setColumnWidth(2, 170)
+        # The whole-row answer belongs first, where it is read before the rest:
+        # the model column stays 4, so the code and its tests can keep one
+        # order while the eye gets another.
+        self.table.horizontalHeader().moveSection(4, 0)
         # True while the table is being filled: setting an item's tick would
         # otherwise be read as the user ticking it.
         self._filling = False
@@ -353,6 +371,18 @@ class PhoneImportDialog(QDialog):
                     self.table.setItem(index, 3, tick)
                 else:
                     self.table.setItem(index, 3, QTableWidgetItem(""))
+                # Every recipe starts ticked. Unticking one is how the user
+                # says no to it before the press, instead of importing it and
+                # deleting it afterwards.
+                bring = QTableWidgetItem("")
+                bring.setFlags(
+                    Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled
+                )
+                bring.setCheckState(
+                    Qt.CheckState.Checked if row.include else Qt.CheckState.Unchecked
+                )
+                bring.setToolTip("Untick to leave this recipe out")
+                self.table.setItem(index, 4, bring)
         finally:
             self._filling = False
         self.table.resizeRowsToContents()
@@ -417,9 +447,13 @@ class PhoneImportDialog(QDialog):
         if self._export is None:
             return
         ticks = [row.replace for row in self._rows]
+        wants = [row.include for row in self._rows]
         self._rows = phone_import.plan_import(
             self._conn, self._export, self._matches
         )
+        for index, row in enumerate(self._rows):
+            if index < len(wants) and not wants[index]:
+                row.include = False
         self._fill(self._rows)
         for index, row in enumerate(self._rows):
             if not (index < len(ticks) and ticks[index]):
@@ -438,12 +472,20 @@ class PhoneImportDialog(QDialog):
 
     def _on_item_changed(self, item: QTableWidgetItem) -> None:
         """Carry one row's tick into the plan, then re-read the table."""
-        if self._filling or item.column() != 3:
+        if self._filling or item.column() not in (3, 4):
             return
         index = item.row()
         if index < 0 or index >= len(self._rows):
             return
         row = self._rows[index]
+        if item.column() == 4:
+            # The whole recipe: no question, because nothing is written for it.
+            row.include = item.checkState() == Qt.CheckState.Checked
+            self.table.item(index, 1).setText(row.action_text)
+            self.table.resizeRowsToContents()
+            self._refresh()
+            self._show_selected_changes()
+            return
         if row.action not in (phone_import.CONFLICT, phone_import.OLD):
             return
         want = item.checkState() == Qt.CheckState.Checked
@@ -507,9 +549,13 @@ class PhoneImportDialog(QDialog):
     def _refresh(self) -> None:
         """Set the button and the summary line from what will really happen."""
         rows = self._rows
+        # Only the recipes the user wants are counted: a left-out row asks
+        # nothing of the user and blocks nothing.
+        included = [row for row in rows if row.include]
+        left_out = len(rows) - len(included)
         ready = sum(
             1
-            for row in rows
+            for row in included
             if row.effective_action in (phone_import.ADD, phone_import.COPY, phone_import.UPDATE)
         )
         # Nothing to write is still worth pressing: the press records the phone
@@ -517,32 +563,41 @@ class PhoneImportDialog(QDialog):
         # recipe instead of adding a copy. A file with a recipe that matched
         # nothing, or that would overwrite work done here, keeps its button off
         # until the user answers.
-        settled = bool(rows) and all(
-            row.effective_action in (phone_import.SAME, phone_import.OLD) for row in rows
+        settled = bool(included) and all(
+            row.effective_action in (phone_import.SAME, phone_import.OLD)
+            for row in included
         )
         conflicts = sum(
-            1 for row in rows if row.effective_action == phone_import.CONFLICT
+            1 for row in included if row.effective_action == phone_import.CONFLICT
         )
-        older = sum(1 for row in rows if row.effective_action == phone_import.OLD)
+        older = sum(1 for row in included if row.effective_action == phone_import.OLD)
         self.import_button.setEnabled(bool(ready) or settled)
         if not rows:
             self.summary_label.setText("This file holds no recipes.")
-        elif ready:
+            return
+        if not included:
             self.summary_label.setText(
-                f"{len(rows)} recipe(s) in the file. {ready} will be brought in."
+                f"{len(rows)} recipe(s) in the file, all left out by you. Tick "
+                "Bring in? for the ones you want, and the file stays as it is."
             )
+            return
+        if ready:
+            text = f"{len(rows)} recipe(s) in the file. {ready} will be brought in."
         elif conflicts or older:
-            self.summary_label.setText(
+            text = (
                 f"{len(rows)} recipe(s) in the file. Nothing will be written for "
                 f"{conflicts + older} of them: your copy changed here since the "
                 "last import, or the phone's copy is older than yours. Tick the "
                 "recipes to replace with the phone's rows."
             )
         else:
-            self.summary_label.setText(
+            text = (
                 f"{len(rows)} recipe(s) in the file. Nothing to change. Press "
                 "Bring these in to record this file and remove it."
             )
+        if left_out:
+            text += f" {left_out} left out by you."
+        self.summary_label.setText(text)
 
     # -- writing ------------------------------------------------------
 

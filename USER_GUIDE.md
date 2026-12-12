@@ -898,6 +898,13 @@ Things to know:
   same line, so you see your note, tags and batch size and the phone's. Press
   **No** to keep your copy; the tick goes off again. The file is kept until no
   recipe in it is left in conflict.
+- Do you not want one of the recipes? Untick **Bring in?** on its row. Its
+  line then says **Left out by you — not brought in**, and nothing is written
+  for it, not even its phone id, so a later file can still bring it in as a
+  new recipe. The summary counts the recipes you left out. If you leave every
+  recipe out, **Bring these in** stays off and the file is kept, so you can
+  change your mind. A recipe you left out does not keep the file when the
+  others come in.
 - If an import was wrong, open **Edit → Undo bulk change…** and choose
   **Phone import**. It puts the library back in one step, and the history
   line for that import then ends **undone**, so the list does not claim
