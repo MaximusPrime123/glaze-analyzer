@@ -86,6 +86,25 @@ class PhoneImportDialog(QDialog):
         self.builtin_label.setVisible(False)
         layout.addWidget(self.builtin_label)
 
+        # One press for the whole file, so a long list of recipes does not need
+        # one click per row. They act on Bring in? only: the Replace? tick asks
+        # a question for each row and is never answered in bulk.
+        tick_row = QHBoxLayout()
+        self.tick_all_button = QPushButton("Tick all", self)
+        self.tick_all_button.setToolTip("Bring in every recipe in the file.")
+        self.tick_all_button.setEnabled(False)
+        self.tick_all_button.clicked.connect(lambda: self.set_all_included(True))
+        self.tick_none_button = QPushButton("Tick none", self)
+        self.tick_none_button.setToolTip(
+            "Leave every recipe out. Nothing is written, and the file is kept."
+        )
+        self.tick_none_button.setEnabled(False)
+        self.tick_none_button.clicked.connect(lambda: self.set_all_included(False))
+        tick_row.addWidget(self.tick_all_button)
+        tick_row.addWidget(self.tick_none_button)
+        tick_row.addStretch(1)
+        layout.addLayout(tick_row)
+
         self.table = QTableWidget(0, 5, self)
         # The two long headings take two lines, so their columns can be narrow
         # and still show every word at the window's smallest size.
@@ -271,6 +290,8 @@ class PhoneImportDialog(QDialog):
         )
         self.import_button.setEnabled(False)
         self.delete_button.setEnabled(False)
+        self.tick_all_button.setEnabled(False)
+        self.tick_none_button.setEnabled(False)
 
     def _show_list_warning(self) -> None:
         """Say when the file's names may not be the names in this library."""
@@ -307,6 +328,32 @@ class PhoneImportDialog(QDialog):
             "Earlier imports" if entries else "Earlier imports: no phone file has come in yet."
         )
 
+    def set_all_included(self, include: bool) -> None:
+        """Tick or untick every row at once, for a file with many recipes.
+
+        The tick is the same one the user sets on each row, so the plan, the
+        summary and the press that follows cannot disagree with what is shown.
+        """
+        if not self._rows:
+            return
+        self._filling = True
+        try:
+            for index, row in enumerate(self._rows):
+                row.include = include
+                item = self.table.item(index, 4)
+                if item is not None:
+                    item.setCheckState(
+                        Qt.CheckState.Checked if include else Qt.CheckState.Unchecked
+                    )
+                self.table.item(index, 1).setText(row.action_text)
+        finally:
+            self._filling = False
+        # A left-out line is shorter than a brought-in one, so the rows can
+        # shrink again.
+        self.table.resizeRowsToContents()
+        self._refresh()
+        self._show_selected_changes()
+
     def undo_import(self) -> None:
         """Take back the newest import, then put the window in step with it."""
         result = phone_import.undo_newest_import(self._conn)
@@ -331,6 +378,8 @@ class PhoneImportDialog(QDialog):
             self.summary_label.setText("")
             self.import_button.setEnabled(False)
             self.delete_button.setEnabled(False)
+            self.tick_all_button.setEnabled(False)
+            self.tick_none_button.setEnabled(False)
         self._fill_history()
         # The library changed, so the main window refreshes as it does after
         # an import.
@@ -552,6 +601,9 @@ class PhoneImportDialog(QDialog):
     def _refresh(self) -> None:
         """Set the button and the summary line from what will really happen."""
         rows = self._rows
+        # The two bulk ticks do nothing with an empty table.
+        self.tick_all_button.setEnabled(bool(rows))
+        self.tick_none_button.setEnabled(bool(rows))
         # Only the recipes the user wants are counted: a left-out row asks
         # nothing of the user and blocks nothing.
         included = [row for row in rows if row.include]

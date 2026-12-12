@@ -2015,6 +2015,13 @@ warning names those rows -- unless the user answers for the name (see below). An
 used warns as well, in its own words, because its names may be just as far from
 this library's.
 
+**Tick all** and **Tick none**, above the table, set that Bring in? tick on
+every row at once, so a file with thirty recipes does not need thirty clicks;
+they never touch Replace?, whose tick asks a question for one recipe.
+`set_all_included` writes the same `row.include` a single click writes, then
+calls `_refresh`, so the summary and the press cannot disagree with the table.
+They are off until a file with recipes is shown.
+
 Each row also has a **Bring in?** tick, on by default, moved to the first
 column by `moveSection` while the model order stays as it is. Unticking it
 sets `PlannedRow.include` and `effective_action` becomes `LEAVE`: nothing is
@@ -2067,8 +2074,8 @@ only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (392 checks) and
-`verify_phone_import_dialog` (232 checks).
-All 3993 automated checks pass across 83 suites.
+`verify_phone_import_dialog` (241 checks).
+All 4002 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

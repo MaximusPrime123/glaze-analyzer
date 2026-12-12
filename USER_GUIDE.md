@@ -904,8 +904,13 @@ Things to know:
   new recipe. The summary counts the recipes you left out, and so does the
   line for that file in **Earlier imports**, so a file that brought in fewer
   recipes than it held says why. If you leave every recipe out, **Bring these
-  in** stays off and the file is kept, so you can change your mind. A recipe
-  you left out does not keep the file when the others come in.
+  in** stays off and the file is kept, so you can   change your mind. A recipe you left out does not keep the file when the
+  others come in.
+- A file with many recipes? Press **Tick none** above the table to leave them
+  all out, then tick the few you want. **Tick all** ticks every row again.
+  These two buttons act on **Bring in?** only: each **Replace?** tick still
+  asks its own question, because one answer must never stand for another
+  recipe's rows.
 - If an import was wrong, open **Edit → Undo bulk change…** and choose
   **Phone import**. It puts the library back in one step, and the history
   line for that import then ends **undone**, so the list does not claim

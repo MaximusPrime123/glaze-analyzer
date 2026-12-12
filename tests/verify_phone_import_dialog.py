@@ -1145,6 +1145,58 @@ try:
             leave.table.horizontalHeaderItem(4).text() == "Bring in?",
             leave.table.horizontalHeaderItem(4).text(),
         )
+        # One press for the whole file: the buttons set the same Bring in?
+        # tick a row has, so the summary and the press follow them.
+        empty = PhoneImportDialog(leave_conn)
+        check(
+            "the bulk ticks are off before a file is chosen",
+            not empty.tick_all_button.isEnabled()
+            and not empty.tick_none_button.isEnabled(),
+        )
+        check(
+            "a file turns them on",
+            leave.tick_all_button.isEnabled() and leave.tick_none_button.isEnabled(),
+        )
+        leave.tick_none_button.click()
+        ticks = [
+            leave.table.item(row, 4).checkState()
+            for row in range(leave.table.rowCount())
+        ]
+        check(
+            "Tick none unticks every row",
+            ticks == [Qt.CheckState.Unchecked, Qt.CheckState.Unchecked],
+            str(ticks),
+        )
+        check(
+            "and every line says it is left out",
+            [cell(leave, row, 1) for row in range(2)]
+            == ["Left out by you \u2014 not brought in"] * 2,
+            str([cell(leave, row, 1) for row in range(2)]),
+        )
+        check(
+            "the summary says all are left out",
+            "all left out by you" in leave.summary_label.text(),
+            leave.summary_label.text(),
+        )
+        check("and the press is off", not leave.import_button.isEnabled())
+        leave.tick_all_button.click()
+        ticks = [
+            leave.table.item(row, 4).checkState()
+            for row in range(leave.table.rowCount())
+        ]
+        check(
+            "Tick all ticks every row",
+            ticks == [Qt.CheckState.Checked, Qt.CheckState.Checked],
+            str(ticks),
+        )
+        check(
+            "and the summary counts them again",
+            "2 will be brought in" in leave.summary_label.text()
+            and "left out" not in leave.summary_label.text(),
+            leave.summary_label.text(),
+        )
+        check("and the press is on", leave.import_button.isEnabled())
+
         # The columns answer the window, not one fixed width: no gap at a wide
         # size, no clipped last column at a narrow one.
         leave.show()
