@@ -1990,9 +1990,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (283 checks) and
+New suites: `verify_phone_import` (286 checks) and
 `verify_phone_import_dialog` (144 checks).
-All 3796 automated checks pass across 83 suites.
+All 3799 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

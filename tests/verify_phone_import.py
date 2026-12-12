@@ -1691,11 +1691,24 @@ def run_rows_changed_checks() -> None:
     conn = seeded_conn("phone_rows_changed")
     folder = Path(tempfile.mkdtemp(prefix="phone_rows_changed_"))
 
-    def write(name: str, saved: int, rows: list[tuple[str, float, bool]]) -> Path:
-        items = [
-            {"name": material, "amount": amount, "isAddition": addition}
-            for material, amount, addition in rows
-        ]
+    def write(
+        name: str,
+        saved: int,
+        rows: list[tuple[str, float, bool]],
+        unit: str | None = None,
+    ) -> Path:
+        recipe = {
+            "id": "phone-rows",
+            "name": "Row Change",
+            "cone": "cone 6",
+            "savedAt": saved,
+            "items": [
+                {"name": material, "amount": amount, "isAddition": addition}
+                for material, amount, addition in rows
+            ],
+        }
+        if unit is not None:
+            recipe["unit"] = unit
         path = folder / name
         path.write_text(
             text_of(
@@ -1704,15 +1717,7 @@ def run_rows_changed_checks() -> None:
                     "version": 1,
                     "made": "2026-12-11",
                     "materials": "database",
-                    "recipes": [
-                        {
-                            "id": "phone-rows",
-                            "name": "Row Change",
-                            "cone": "cone 6",
-                            "savedAt": saved,
-                            "items": items,
-                        }
-                    ],
+                    "recipes": [recipe],
                 }
             ),
             encoding="utf-8",
@@ -1765,6 +1770,32 @@ def run_rows_changed_checks() -> None:
         text,
     )
     check("and the line starts by saying it is about rows", text.startswith("Rows: "), text)
+
+    # Same numbers, but the file says grams where the copy here is percent.
+    # Every amount then means something new.
+    grams = write(
+        "phone-recipes-rows5.json",
+        1765500004000,
+        [("Silica", 30.0, False), ("Cobalt Oxide", 1.0, True)],
+        unit="grams",
+    )
+    grams_row = phone_import.plan_import(conn, phone_import.read_export(grams))[0]
+    check(
+        "a unit change plans an update",
+        grams_row.action == phone_import.UPDATE,
+        grams_row.action,
+    )
+    grams_text = phone_import.rows_changed_text(conn, grams_row)
+    check(
+        "the line names the unit change",
+        "the unit changes from percent to grams" in grams_text,
+        grams_text,
+    )
+    check(
+        "and shows each amount in both units",
+        "Silica 30 % \u2192 30 g" in grams_text,
+        grams_text,
+    )
 
 
 def main() -> int:

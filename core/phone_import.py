@@ -858,8 +858,10 @@ def rows_changed_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
 
     The phone's rows replace the whole list, so a material the file leaves out
     goes as well. Rows are compared by material, not by position, so a recipe
-    whose rows only moved is not reported as a change. Empty for a row that
-    does not write over a copy here.
+    whose rows only moved is not reported as a change. A file that changes the
+    unit changes what every amount means, even when the numbers are the same,
+    so that is said first. Empty for a row that does not write over a copy
+    here.
     """
     if row.recipe_id is None:
         return ""
@@ -868,6 +870,10 @@ def rows_changed_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
         return ""
     materials = _material_ids_by_name(conn)
     unit = here.amount_unit or "percent"
+    # An older file sends no unit; the copy here keeps its own, so nothing
+    # changes meaning.
+    new_unit = row.recipe.unit or unit
+    unit_changed = new_unit != unit
     before = {item.material_id: item for item in here.items}
     parts: list[str] = []
     seen: set[int] = set()
@@ -877,13 +883,18 @@ def rows_changed_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
             # A row with no material here is never written, so it changes nothing.
             continue
         seen.add(material_id)
-        amount = _amount_label(item["amount"], unit)
+        amount = _amount_label(item["amount"], new_unit)
         old = before.get(material_id)
         if old is None:
             parts.append(f"{item['name']} {amount} (added)")
             continue
-        if round(float(old.amount), 4) != round(float(item["amount"]), 4):
-            parts.append(f"{item['name']} {_amount_label(old.amount, unit)} \u2192 {amount}")
+        if (
+            unit_changed
+            or round(float(old.amount), 4) != round(float(item["amount"]), 4)
+        ):
+            parts.append(
+                f"{item['name']} {_amount_label(old.amount, unit)} \u2192 {amount}"
+            )
         elif bool(old.is_addition) != bool(item["is_addition"]):
             word = "marked as an addition" if item["is_addition"] else "no longer an addition"
             parts.append(f"{item['name']} {amount} ({word})")
@@ -895,7 +906,13 @@ def rows_changed_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
         )
     if not parts:
         return ""
-    return "Rows: " + "; ".join(parts) + "."
+    lead = "Rows: "
+    if unit_changed:
+        lead += (
+            f"the unit changes from {unit} to {new_unit}, so every amount means "
+            "something new: "
+        )
+    return lead + "; ".join(parts) + "."
 
 
 def _kept(from_file: Optional[str], here: str) -> str:
