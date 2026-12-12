@@ -1927,7 +1927,12 @@ journal), and `undo_newest_import` restores that point and says what happened.
 It leaves the copy the import kept, because that copy is the other record of
 a deleted file. `next_undo` picks the newest line that can still be taken
 back, so the button works down the list: after one undo the line before it is
-the next. It is off only when no line is left that can be undone.
+the next. `undo_reason` fills the grey line beside the button, so a button that
+cannot be pressed says why instead of looking broken. The undo journal now
+snapshots `phone_imports` with the library: an undo that put a recipe back but
+left the phone's own record alone made the next import of the same file report
+an older copy, because that record still held the import's save time and
+signature.
 The dialog clears its `changed` flag after an undo, so the main window does
 not keep the undo point for work that is no longer there, and it re-reads the
 file it had loaded so the table matches the restored library.
@@ -2033,9 +2038,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (352 checks) and
-`verify_phone_import_dialog` (189 checks).
-All 3910 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (361 checks) and
+`verify_phone_import_dialog` (191 checks).
+All 3921 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

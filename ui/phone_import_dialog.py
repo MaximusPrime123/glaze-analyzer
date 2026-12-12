@@ -134,7 +134,12 @@ class PhoneImportDialog(QDialog):
         self.undo_button.clicked.connect(self.undo_import)
         undo_row = QHBoxLayout()
         undo_row.addWidget(self.undo_button)
-        undo_row.addStretch(1)
+        # Why the button is off, when it is: a grey button with no reason reads
+        # as a fault. Empty while the button can be pressed.
+        self.undo_hint = QLabel("", self)
+        self.undo_hint.setWordWrap(True)
+        self.undo_hint.setStyleSheet("color: #666;")
+        undo_row.addWidget(self.undo_hint, 1)
         layout.addLayout(undo_row)
         self._fill_history()
 
@@ -269,6 +274,7 @@ class PhoneImportDialog(QDialog):
         # The button walks down the list: it stays on while any line can still
         # be taken back, not only the newest one.
         self.undo_button.setEnabled(phone_import.next_undo(self._conn) is not None)
+        self.undo_hint.setText(phone_import.undo_reason(self._conn))
         self.history_label.setText(
             "Earlier imports" if entries else "Earlier imports: no phone file has come in yet."
         )

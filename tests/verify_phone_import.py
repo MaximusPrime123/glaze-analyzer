@@ -922,6 +922,100 @@ def run_copy_undo_checks() -> None:
     )
 
 
+def run_undo_record_checks() -> None:
+    print("== the phone record after an undo ==")
+    from core.undo_journal import record_undo_point
+
+    conn = seeded_conn("phone_undo_record")
+    folder = Path(tempfile.mkdtemp(prefix="phone_undo_record_"))
+    silica = models.get_material_by_name(conn, "Silica").id
+    recipe_id = models.save_recipe(
+        conn,
+        Recipe(
+            id=None,
+            name="Undo Update",
+            target_cone="cone 6",
+            batch_weight=1000.0,
+            batch_weight_unit="g",
+        ),
+        [(silica, 20.0, "percent", False)],
+    )
+    parts = phone_import._signature_parts(models.get_recipe(conn, recipe_id))
+    conn.execute(
+        "INSERT INTO phone_imports (phone_id, recipe_id, saved_at, desktop_signature) "
+        "VALUES (?, ?, ?, ?)",
+        ("phone-up", recipe_id, 1000, json.dumps(parts, sort_keys=True)),
+    )
+    conn.commit()
+
+    phone_file = folder / "phone-recipes-2026-12-12.json"
+    phone_file.write_text(
+        json.dumps(
+            {
+                "format": "glaze-phone-recipes",
+                "version": 1,
+                "made": "2026-12-12",
+                "materials": "database",
+                "recipes": [
+                    {
+                        "id": "phone-up",
+                        "name": "Undo Update",
+                        "cone": "cone 6",
+                        "savedAt": 5000,
+                        "unit": "percent",
+                        "items": [{"name": "Silica", "amount": 35}],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    point = record_undo_point(conn, "Phone import")
+    summary = phone_import.apply_import(conn, phone_import.read_export(phone_file))
+    phone_import.link_run_to_point(conn, point)
+    check("the file updates the recipe", summary.updated == 1, summary.message)
+    check(
+        "the phone's amount is in",
+        models.get_recipe(conn, recipe_id).items[0].amount == 35.0,
+        str(models.get_recipe(conn, recipe_id).items[0].amount),
+    )
+    check("with work to take back there is no reason line", phone_import.undo_reason(conn) == "", phone_import.undo_reason(conn))
+
+    undone = phone_import.undo_newest_import(conn)
+    check("the undo puts the old rows back", undone.done is True, undone.message)
+    check(
+        "the old amount is here again",
+        models.get_recipe(conn, recipe_id).items[0].amount == 20.0,
+        str(models.get_recipe(conn, recipe_id).items[0].amount),
+    )
+    record = conn.execute(
+        "SELECT saved_at, desktop_signature FROM phone_imports WHERE phone_id = ?",
+        ("phone-up",),
+    ).fetchone()
+    check("the phone record goes back with the recipe", record["saved_at"] == 1000, str(dict(record)))
+    again = phone_import.plan_import(conn, phone_import.read_export(phone_file))[0]
+    check(
+        "the same file is an update again, not an older copy",
+        again.effective_action == phone_import.UPDATE,
+        f"{again.effective_action} | {again.action_text}",
+    )
+    check(
+        "after the undo the reason says every line was undone",
+        "undone already" in phone_import.undo_reason(conn),
+        phone_import.undo_reason(conn),
+    )
+
+    bare = seeded_conn("phone_undo_reason")
+    check(
+        "with no import the reason says so",
+        "No import has come in" in phone_import.undo_reason(bare),
+        phone_import.undo_reason(bare),
+    )
+    bare.close()
+    conn.close()
+
+
 def run_undo_button_checks() -> None:
     print("== undoing the newest import from the window ==")
     from core.undo_journal import record_undo_point
@@ -2247,6 +2341,7 @@ def main() -> int:
     run_prune_checks()
     run_undo_checks()
     run_copy_undo_checks()
+    run_undo_record_checks()
     run_undo_button_checks()
     run_single_copy_checks()
     run_carried_checks()

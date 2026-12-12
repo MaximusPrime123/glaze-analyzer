@@ -10,8 +10,15 @@ back.
 
 Deliberately NOT snapshotted: `recipe_revisions`. It is an append-only
 historical record, and rolling it back would delete the record of changes made
-since the point -- the opposite of what it is for. The journal also never
-touches photo files; merges and imports don't move them.
+since the point -- the opposite of what it is for. `phone_import_runs` is left
+out too: it is the history of the imports, and its own columns say which lines
+an undo has taken back. The journal also never touches photo files; merges
+and imports don't move them.
+
+`phone_imports` IS snapshotted. It says which phone recipe is which copy here,
+and what that copy looked like when the phone last wrote it. An undo that put
+the recipe back but left that record alone made the next import of the same
+file report an older copy, so the record travels with the library.
 
 Restoring upserts by id instead of blanket-deleting, so a recipe that exists
 in both the snapshot and the present keeps its rows -- and therefore keeps its
@@ -33,6 +40,7 @@ JOURNAL_TABLES: tuple[str, ...] = (
     "recipes",
     "firings",
     "recipe_items",
+    "phone_imports",
     "firing_tests",
     "inventory",
     "inventory_movements",

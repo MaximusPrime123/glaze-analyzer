@@ -1019,6 +1019,11 @@ try:
             quiet.undo_button.text() == "Undo the newest import",
             quiet.undo_button.text(),
         )
+        check(
+            "and the window says why it is off",
+            "No import has come in yet" in quiet.undo_hint.text(),
+            quiet.undo_hint.text(),
+        )
         undo_file = phone_file(
             folder,
             "phone-recipes-2026-12-20.json",
@@ -1078,6 +1083,11 @@ try:
         line = after.history.item(0, 2).text() if after.history.item(0, 2) else ""
         check("the history line ends undone", line.endswith("\u2014 undone"), line)
         check("and the button is off again", not after.undo_button.isEnabled())
+        check(
+            "with the reason on screen",
+            "undone already" in after.undo_hint.text(),
+            after.undo_hint.text(),
+        )
     finally:
         undo_conn.close()
 

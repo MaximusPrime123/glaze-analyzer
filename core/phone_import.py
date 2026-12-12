@@ -1257,6 +1257,37 @@ def next_undo(conn: sqlite3.Connection) -> Optional[dict]:
     return None
 
 
+def undo_reason(conn: sqlite3.Connection) -> str:
+    """Why the window's Undo button is off, or "" when it can be pressed.
+
+    A grey button with no reason reads as a fault, so the window says which of
+    the three cases it is: nothing has come in, every line was undone already,
+    or the newest line has no usable point.
+    """
+    # Local import: undo_journal imports this module inside a function.
+    from core.undo_journal import KEEP_POINTS
+
+    if next_undo(conn) is not None:
+        return ""
+    newest = newest_import(conn)
+    if newest is None:
+        return "No import has come in yet, so there is nothing to undo."
+    if newest["undone"]:
+        return (
+            "Every import in this list was undone already, so there is nothing "
+            "to take back."
+        )
+    if not newest["undo_point"]:
+        return (
+            "The newest import wrote nothing to your library, so there is "
+            "nothing to take back."
+        )
+    return (
+        f"Only the newest {KEEP_POINTS} changes can be undone. The imports in "
+        "this list are older than that."
+    )
+
+
 def undo_newest_import(conn: sqlite3.Connection) -> UndoResult:
     """Put the library back as it was before the newest line that can be undone.
 

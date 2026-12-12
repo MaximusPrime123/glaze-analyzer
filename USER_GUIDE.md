@@ -904,7 +904,9 @@ Things to know:
   goes back to how it was before that import. The copy the import kept stays,
   so you can still bring the file in again. Press the button again and the
   import before that one is taken back too: it works down the list, newest
-  first. It is off when no line is left that it can take back.
+  first. It is off when no line is left that it can take back, and the space
+  beside it says why: no import has come in yet, every line was undone
+  already, or the newest import wrote nothing to change.
 - The window keeps a short list of the last five imports under the table, in
   **Earlier imports**: the file's name, the day the phone made it, and what it
   changed, such as "1 added" or "2 updated", and which fields moved, such as
