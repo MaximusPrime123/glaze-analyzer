@@ -2011,9 +2011,19 @@ The file says which material list made it. When that is the phone's built-in
 list rather than this program's database, the window says so above the table,
 before the press: the built-in names are the ones this program ships with, so a
 row whose name is not in the library here is left out of its recipe, and the
-warning names those rows. An older phone file that does not say which list it
+warning names those rows -- unless the user answers for the name (see below). An older phone file that does not say which list it
 used warns as well, in its own words, because its names may be just as far from
 this library's.
+
+That refusal is the user's to answer. The **Not in your library** column holds
+one list per name the file sends and the library does not have: the name, then
+a list of this library's materials starting at **Leave it out**. `plan_import`
+takes the choices as `matches` (phone name, lower case, to a material id) and
+fills only a gap, so a name the library does have keeps its own material. The
+rows are resolved once, into `PlannedRow.items`, and the write and the preview
+read them from there, so what the window showed is what is written. A pick
+rebuilds the plan, carries the **Replace?** ticks across by position, and
+refreshes the summary, the warning and the delete question.
 
 Every press that brings a file in adds one line to a short history
 (`phone_import_runs`, schema 13): the file's name, the day the phone made it and
@@ -2038,9 +2048,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (361 checks) and
-`verify_phone_import_dialog` (191 checks).
-All 3921 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (372 checks) and
+`verify_phone_import_dialog` (203 checks).
+All 3944 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

@@ -922,6 +922,88 @@ def run_copy_undo_checks() -> None:
     )
 
 
+def run_match_checks() -> None:
+    print("== picking a material for a name that is not here ==")
+    conn = seeded_conn("phone_match")
+    folder = Path(tempfile.mkdtemp(prefix="phone_match_"))
+    silica = models.get_material_by_name(conn, "Silica")
+    cobalt = models.get_material_by_name(conn, "Cobalt Oxide")
+
+    def write(name: str, phone_id: str, recipe_name: str, item_name: str, amount: float) -> Path:
+        path = folder / name
+        path.write_text(
+            json.dumps(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-12",
+                    "materials": "database",
+                    "recipes": [
+                        {
+                            "id": phone_id,
+                            "name": recipe_name,
+                            "cone": "cone 6",
+                            "savedAt": 5000,
+                            "unit": "percent",
+                            "items": [{"name": item_name, "amount": amount}],
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    unknown = write(
+        "phone-recipes-2026-12-12.json", "phone-unknown", "Mystery Glaze", "Unobtainium", 5
+    )
+    export = phone_import.read_export(unknown)
+
+    plain = phone_import.plan_import(conn, export)[0]
+    check("an unknown name is skipped", plain.effective_action == phone_import.SKIP, plain.action_text)
+    check("and named", plain.unmatched == ["Unobtainium"], str(plain.unmatched))
+    check("with no rows to write", plain.items == [], str(plain.items))
+
+    picked = phone_import.plan_import(conn, export, {"unobtainium": silica.id})[0]
+    check(
+        "a picked material lets the row in",
+        picked.effective_action == phone_import.ADD,
+        picked.action_text,
+    )
+    check("nothing is left unmatched", picked.unmatched == [], str(picked.unmatched))
+    check(
+        "the picked material is the row",
+        picked.items == [(silica.id, 5.0, False)],
+        str(picked.items),
+    )
+    check("and the file can then go", phone_import.may_delete_source([picked]) is True)
+
+    summary = phone_import.apply_import(conn, export, [picked])
+    check("the recipe is written", summary.added == 1, summary.message)
+    written = [recipe for recipe in models.list_recipes(conn) if recipe.name == "Mystery Glaze"]
+    check("under its own name", len(written) == 1, str([r.name for r in models.list_recipes(conn)]))
+    saved = models.get_recipe(conn, written[0].id) if written else None
+    check(
+        "with the material the user picked",
+        saved is not None and [item.material_id for item in saved.items] == [silica.id],
+        str([item.material_id for item in saved.items]) if saved else "",
+    )
+
+    # A name the library does have is never overridden by a pick.
+    known = write(
+        "phone-recipes-2026-12-13.json", "phone-known", "Second Glaze", "Silica", 20
+    )
+    forced = phone_import.plan_import(
+        conn, phone_import.read_export(known), {"silica": cobalt.id}
+    )[0]
+    check(
+        "a name in the library keeps its own material",
+        forced.items == [(silica.id, 20.0, False)],
+        str(forced.items),
+    )
+    conn.close()
+
+
 def run_undo_record_checks() -> None:
     print("== the phone record after an undo ==")
     from core.undo_journal import record_undo_point
@@ -2341,6 +2423,7 @@ def main() -> int:
     run_prune_checks()
     run_undo_checks()
     run_copy_undo_checks()
+    run_match_checks()
     run_undo_record_checks()
     run_undo_button_checks()
     run_single_copy_checks()

@@ -840,7 +840,12 @@ Things to know:
   these in**. That list is the one this program ships with, so a row whose
   name is not in your library is left out of its recipe. The warning names
   those rows. An older phone file that does not say which list it used
-  warns too.
+  warns too. A name your library does not have is yours to answer: the **Not
+  in your library** column holds a list for each such name, and picking one of
+  your materials brings that row in with it. Leave the list at **Leave it
+  out** and the row stays out. A name your library already has is never
+  changed by the list, so it only fills a gap. The row, the line under the
+  table and **Bring these in** follow your choice at once.
 - The file names each recipe's unit, **grams** or **percent**, so a fixed-gram
   recipe comes back a gram recipe. An older file that does not say keeps the
   unit your copy already has.

@@ -1003,6 +1003,68 @@ try:
     finally:
         copies_conn.close()
 
+    print("== picking a material for a name the library does not have ==")
+    pick_conn = get_connection(folder / "pick.db")
+    try:
+        seed_materials(pick_conn)
+        pick_silica = models.get_material_by_name(pick_conn, "Silica")
+        pick_file = phone_file(
+            folder,
+            "phone-recipes-pick.json",
+            6.0,
+            material="Obtainium",
+            phone_id="phone-pick",
+            with_cobalt=False,
+            materials="database",
+        )
+        pick = PhoneImportDialog(pick_conn)
+        check("the file is read", pick.load_file(pick_file) is True)
+        check(
+            "the row is skipped before a pick",
+            cell(pick, 0, 1).startswith("Skip"),
+            cell(pick, 0, 1),
+        )
+        box = pick.table.cellWidget(0, 2)
+        check("the row offers a way to pick a material", box is not None)
+        combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+        check("one list for the one unknown name", len(combos) == 1, str(len(combos)))
+        check(
+            "the list starts at leaving it out",
+            bool(combos) and combos[0].currentText() == "Leave it out",
+            combos[0].currentText() if combos else "",
+        )
+        silica_position = combos[0].findData(pick_silica.id) if combos else -1
+        check(
+            "the list holds this library's materials",
+            silica_position > 0,
+            str(silica_position),
+        )
+        combos[0].setCurrentIndex(silica_position)
+        check(
+            "the row can come in after the pick",
+            cell(pick, 0, 1) == "Add as a new recipe",
+            cell(pick, 0, 1),
+        )
+        check("the name is no longer listed as missing", cell(pick, 0, 2) == "", cell(pick, 0, 2))
+        check("the import button is on", pick.import_button.isEnabled())
+        check(
+            "the summary says it will be brought in",
+            "1 will be brought in" in pick.summary_label.text(),
+            pick.summary_label.text(),
+        )
+        pick.do_import()
+        picked = [r for r in models.list_recipes(pick_conn) if r.name == "Floating Blue"]
+        check("the import writes the recipe", len(picked) == 1, str([r.name for r in models.list_recipes(pick_conn)]))
+        pick_saved = models.get_recipe(pick_conn, picked[0].id) if picked else None
+        check(
+            "with the material that was picked",
+            pick_saved is not None
+            and [item.material_id for item in pick_saved.items] == [pick_silica.id],
+            str([item.material_id for item in pick_saved.items]) if pick_saved else "",
+        )
+    finally:
+        pick_conn.close()
+
     print("== undoing the newest import from the window ==")
     from core.undo_journal import record_undo_point
 

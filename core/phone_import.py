@@ -135,6 +135,10 @@ class PlannedRow:
     recipe_id: Optional[int] = None
     new_name: str = ""
     unmatched: list[str] = field(default_factory=list)
+    # The recipe's rows already matched to this library, as
+    # (material id, amount, is an addition). A name the user matched by hand
+    # is in here too, so the write and the preview never look a name up again.
+    items: list[tuple[int, float, bool]] = field(default_factory=list)
     note: str = ""
     # Set by the window when the user ticks "use the phone's rows" for a
     # recipe whose desktop copy changed since the last import.
@@ -635,21 +639,46 @@ def _previous_recipe_id(conn: sqlite3.Connection, phone_id: str) -> Optional[int
     return row["recipe_id"] if models.get_recipe(conn, row["recipe_id"]) else None
 
 
-def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRow]:
-    """Say what each recipe in the file will do. Writes nothing."""
+def plan_import(
+    conn: sqlite3.Connection,
+    export: PhoneExport,
+    matches: Optional[dict[str, int]] = None,
+) -> list[PlannedRow]:
+    """Say what each recipe in the file will do. Writes nothing.
+
+    `matches` is what the window offers when a name is not in the library: a
+    phone name mapped to a material here, by the user's choice. The library's
+    own names come first, so a match only fills a gap, and a name no one chose
+    is still refused and named.
+    """
     materials = _material_ids_by_name(conn)
+    chosen = {
+        str(name).strip().lower(): int(material_id)
+        for name, material_id in (matches or {}).items()
+    }
     rows: list[PlannedRow] = []
     for recipe in export.recipes:
         matched: list[tuple[int, float, str, bool]] = []
         unmatched: list[str] = []
+        resolved: list[tuple[int, float, bool]] = []
         for item in recipe.items:
-            material_id = materials.get(item["name"].strip().lower())
+            key = item["name"].strip().lower()
+            material_id = materials.get(key)
+            if material_id is None:
+                material_id = chosen.get(key)
             if material_id is None:
                 unmatched.append(item["name"])
                 continue
             matched.append((material_id, item["amount"], "percent", item["is_addition"]))
+            resolved.append((material_id, item["amount"], item["is_addition"]))
 
-        row = PlannedRow(recipe=recipe, action=ADD, new_name=recipe.name, unmatched=unmatched)
+        row = PlannedRow(
+            recipe=recipe,
+            action=ADD,
+            new_name=recipe.name,
+            unmatched=unmatched,
+            items=resolved,
+        )
         if not matched:
             row.action = SKIP
             row.note = "No row matched a material in your library."
@@ -761,7 +790,6 @@ def apply_import(
     """Write the planned recipes. Returns what it did."""
     if rows is None:
         rows = plan_import(conn, export)
-    materials = _material_ids_by_name(conn)
     summary = ImportSummary()
 
     # One transaction for the whole file. Without it each recipe committed on
@@ -769,7 +797,7 @@ def apply_import(
     # while the window said "Nothing was imported". A rollback now makes that
     # sentence true, and the file is still there to try again.
     with models._transaction(conn):
-        _write_rows(conn, export, rows, materials, summary)
+        _write_rows(conn, export, rows, summary)
     return summary
 
 
@@ -777,7 +805,6 @@ def _write_rows(
     conn: sqlite3.Connection,
     export: PhoneExport,
     rows: list[PlannedRow],
-    materials: dict[str, int],
     summary: ImportSummary,
 ) -> None:
     """Write the planned rows inside the caller's transaction."""
@@ -818,12 +845,12 @@ def _write_rows(
         else:
             unit = "percent"
 
-        items = []
-        for item in row.recipe.items:
-            material_id = materials.get(item["name"].strip().lower())
-            if material_id is None:
-                continue
-            items.append((material_id, item["amount"], unit, item["is_addition"]))
+        # The rows were resolved when the plan was made, so a material the
+        # user picked by hand is written exactly as it was shown.
+        items = [
+            (material_id, amount, unit, is_addition)
+            for material_id, amount, is_addition in row.items
+        ]
         recipe = models.Recipe(
             id=row.recipe_id if action == UPDATE else None,
             name=row.new_name or row.recipe.name,
@@ -902,7 +929,6 @@ def rows_changed_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
     here = models.get_recipe(conn, row.recipe_id)
     if here is None:
         return ""
-    materials = _material_ids_by_name(conn)
     unit = here.amount_unit or "percent"
     # An older file sends no unit; the copy here keeps its own, so nothing
     # changes meaning.
@@ -911,27 +937,22 @@ def rows_changed_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
     before = {item.material_id: item for item in here.items}
     parts: list[str] = []
     seen: set[int] = set()
-    for item in row.recipe.items:
-        material_id = materials.get(str(item["name"]).strip().lower())
-        if material_id is None:
-            # A row with no material here is never written, so it changes nothing.
-            continue
+    for material_id, item_amount, item_is_addition in row.items:
         seen.add(material_id)
-        amount = _amount_label(item["amount"], new_unit)
+        material = models.get_material(conn, material_id)
+        item_name = material.name if material is not None else f"material {material_id}"
+        amount = _amount_label(item_amount, new_unit)
         old = before.get(material_id)
         if old is None:
-            parts.append(f"{item['name']} {amount} (added)")
+            parts.append(f"{item_name} {amount} (added)")
             continue
-        if (
-            unit_changed
-            or round(float(old.amount), 4) != round(float(item["amount"]), 4)
-        ):
+        if unit_changed or round(float(old.amount), 4) != round(float(item_amount), 4):
             parts.append(
-                f"{item['name']} {_amount_label(old.amount, unit)} \u2192 {amount}"
+                f"{item_name} {_amount_label(old.amount, unit)} \u2192 {amount}"
             )
-        elif bool(old.is_addition) != bool(item["is_addition"]):
-            word = "marked as an addition" if item["is_addition"] else "no longer an addition"
-            parts.append(f"{item['name']} {amount} ({word})")
+        elif bool(old.is_addition) != bool(item_is_addition):
+            word = "marked as an addition" if item_is_addition else "no longer an addition"
+            parts.append(f"{item_name} {amount} ({word})")
     for material_id, old in before.items():
         if material_id in seen:
             continue

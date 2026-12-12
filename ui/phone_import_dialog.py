@@ -12,6 +12,7 @@ from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -22,9 +23,10 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
-from core import phone_import
+from core import models, phone_import
 
 
 class PhoneImportDialog(QDialog):
@@ -37,6 +39,10 @@ class PhoneImportDialog(QDialog):
         self._conn = conn
         self._export: Optional[phone_import.PhoneExport] = None
         self._rows: list[phone_import.PlannedRow] = []
+        # The user's own answer for a phone name this library does not have:
+        # the name, lower case, mapped to a material here. Cleared with the
+        # file, because the answer belongs to the file it was given for.
+        self._matches: dict[str, int] = {}
         # True once an import wrote something. The window wraps the whole
         # dialog in one undoable bulk change and drops the point when nothing
         # was written.
@@ -203,7 +209,8 @@ class PhoneImportDialog(QDialog):
         except ValueError as exc:
             QMessageBox.warning(self, "Import phone recipes", str(exc))
             return False
-        rows = phone_import.plan_import(self._conn, export)
+        self._matches = {}
+        rows = phone_import.plan_import(self._conn, export, self._matches)
         self._export, self._rows = export, rows
         self.delete_button.setEnabled(True)
         self.path_label.setText(f"{path.name} — made {export.made or 'on an unknown day'}")
@@ -320,6 +327,18 @@ class PhoneImportDialog(QDialog):
                 ]
                 for column, text in enumerate(cells):
                     self.table.setItem(index, column, QTableWidgetItem(text))
+                # A name this library does not have is the user's to answer:
+                # one small list per name, starting at "Leave it out". The
+                # text above still names it, so the row says why it is skipped
+                # even when the lists are not open.
+                if row.unmatched:
+                    self.table.item(index, 2).setToolTip(
+                        "Pick one of your materials for a name your library does "
+                        "not have, or leave the row out."
+                    )
+                    self.table.setCellWidget(
+                        index, 2, self._match_box(index, row.unmatched)
+                    )
                 # A recipe that would overwrite work done here gets its own
                 # tick, unticked. The safe answer is to keep this program's
                 # copy, and one tick must never answer for another recipe.
@@ -337,8 +356,85 @@ class PhoneImportDialog(QDialog):
         finally:
             self._filling = False
         self.table.resizeRowsToContents()
+        # A row that holds the match lists needs the room for them; the table
+        # sizes its rows from the text alone.
+        for index, row in enumerate(rows):
+            widget = self.table.cellWidget(index, 2)
+            if widget is None:
+                continue
+            self.table.setRowHeight(
+                index, max(self.table.rowHeight(index), widget.sizeHint().height())
+            )
         self._refresh()
         self._show_selected_changes()
+
+    def _match_box(self, index: int, names: list[str]) -> QWidget:
+        """The lists that let the user match one phone name to a material here."""
+        box = QWidget(self.table)
+        column = QVBoxLayout(box)
+        column.setContentsMargins(2, 2, 2, 2)
+        column.setSpacing(2)
+        for name in sorted(set(names)):
+            line = QHBoxLayout()
+            line.setSpacing(4)
+            label = QLabel(name, box)
+            label.setToolTip("This name is not in your library.")
+            combo = QComboBox(box)
+            combo.setToolTip(
+                f"Choose the material here for {name}, or leave the row out."
+            )
+            combo.addItem("Leave it out", None)
+            for material in models.list_materials(self._conn):
+                combo.addItem(material.name, material.id)
+            chosen = self._matches.get(name.strip().lower())
+            if chosen is not None:
+                position = combo.findData(chosen)
+                if position >= 0:
+                    combo.setCurrentIndex(position)
+            combo.currentIndexChanged.connect(
+                lambda _index, key=name.strip().lower(), widget=combo: self._pick_material(
+                    key, widget
+                )
+            )
+            line.addWidget(label)
+            line.addWidget(combo, 1)
+            column.addLayout(line)
+        return box
+
+    def _pick_material(self, name: str, combo: QComboBox) -> None:
+        """Remember the user's choice for one name, then plan the file again.
+
+        The whole plan is rebuilt, so the row's action, the summary, the
+        warning above the table and the delete question all follow the choice.
+        The Replace ticks are carried across by position, because the plan is
+        in file order.
+        """
+        material_id = combo.currentData()
+        if material_id is None:
+            self._matches.pop(name, None)
+        else:
+            self._matches[name] = int(material_id)
+        if self._export is None:
+            return
+        ticks = [row.replace for row in self._rows]
+        self._rows = phone_import.plan_import(
+            self._conn, self._export, self._matches
+        )
+        self._fill(self._rows)
+        for index, row in enumerate(self._rows):
+            if not (index < len(ticks) and ticks[index]):
+                continue
+            if row.action not in (phone_import.CONFLICT, phone_import.OLD):
+                continue
+            row.replace = True
+            self._filling = True
+            tick = self.table.item(index, 3)
+            if tick is not None:
+                tick.setCheckState(Qt.CheckState.Checked)
+            self._filling = False
+            self.table.item(index, 1).setText(row.action_text)
+        self._refresh()
+        self._show_list_warning()
 
     def _on_item_changed(self, item: QTableWidgetItem) -> None:
         """Carry one row's tick into the plan, then re-read the table."""
