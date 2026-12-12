@@ -817,16 +817,23 @@ The phone app can save a recipe and send it back to this program.
 3. Here, open **File → Import phone recipes…**. The window finds the
    newest phone file in Downloads by itself, so choosing is optional. Press
    **Choose the phone file…** only for a different file.
-4. The window shows each recipe and what will happen to it: **Add**,
-   **Update**, **Already in your library**, or **Older than the copy in your
-   library**. Press **Bring these in**.
+4. The window shows each recipe in the **What will happen** column, in these
+   words: "Add as a new recipe", "Update the recipe this phone recipe came in
+   as before", "Already in your library, the same rows — nothing to do",
+   "Older than the copy in your library — kept as it is", "Skip — no row
+   matched a material in your library", or "Your copy changed here since the
+   last import — kept as it is". Press **Bring these in**.
 
 Things to know:
 
 - Select a row to see what its note, tags or batch size would change. The line
-  under the table shows the value here and the value from the phone, for
-  example `Note: \u201ctyped here\u201d \u2192 \u201cfrom phone\u201d`. It also
-  says when those fields stay as they are.
+  under the table starts `Your copy → the phone:` and then names each field
+  that moves, for example `Note: “typed here” → “from phone”`. A field that
+  stays the same is not named, and a value that is empty shows as `(empty)`.
+  With no row selected, the line says "Choose a row above to see the note,
+  tags and batch size it would change." A recipe new to your library has
+  nothing here to compare with, so its line says "Nothing in this row's note,
+  tags or batch size changes."
 
 - The file says which material list it used. If it was the phone's built-in
   list, the window shows a warning above the table before you press **Bring
@@ -861,16 +868,18 @@ Things to know:
 - Each recipe carries the time the phone saved it. A file that is not newer
   than your copy is skipped, so an old file cannot write over newer work.
 - A recipe whose rows are the same as your copy is skipped, so it adds no
-  history entry, even if you changed its name or cone here. A recipe whose
-  rows changed on the phone is updated, and that change goes into **File →
-  Recipe history…**.
+  history entry. That happens even when its name, cone, note, tags or batch
+  size differs, on either side: change a row as well if you want those to come
+  in. A recipe whose rows changed on the phone is updated, and that change
+  goes into **File → Recipe history…**.
 - If you changed that recipe here after the last import, the window keeps
   your copy and says so. Nothing is written for it. Each such recipe has
   its own tick in the **Replace?** column, and it starts unticked. Tick only
   the recipes you want the phone's rows for, then press **Bring these in**.
-  Ticking asks once and shows your note and the phone's note. Press **No** to
-  keep your copy and leave the tick off. The file is kept until no recipe in it
-  is left in conflict.
+  Ticking asks once, "Replace your copy with the phone's rows?", and shows the
+  same line, so you see your note, tags and batch size and the phone's. Press
+  **No** to keep your copy; the tick goes off again. The file is kept until no
+  recipe in it is left in conflict.
 - If an import was wrong, open **Edit → Undo bulk change…** and choose
   **Phone import**. It puts the library back in one step, and the history
   line for that import then ends **undone**, so the list does not claim
@@ -878,23 +887,30 @@ Things to know:
   import kept: say **Yes** and that file goes from `data\phone_imports`
   too, so it cannot be brought in again. An import that wrote nothing does
   not appear in that list.
-- The window keeps a short list of the last five imports under the table:
-  the file's name, the day the phone made it, and what it changed, such as
-  "1 added" or "2 updated", and which carried fields moved, such as "note,
-  tags and batch size changed". A good import removes the file, but the copy
+- The window keeps a short list of the last five imports under the table, in
+  **Earlier imports**: the file's name, the day the phone made it, and what it
+  changed, such as "1 added" or "2 updated", and which carried fields moved,
+  such as "note, tags and batch size changed". A good import removes the file, but the copy
   in `data\phone_imports` stays, so that line and that copy are what is left
   of it. Undo does not remove the line; it marks it **undone**.
 
 **Example: a note from the phone**
 
-1. On the phone, open a recipe. Type `Fired well at cone 6` in **Notes**,
-   `blue, matte` in **Tags**, and `2000` with unit `g` in **Batch weight**.
-   Tap **Save recipe**, then **Export…**.
+Your copy here has the note `cone 6 test`, the tag `blue`, and a 1000 g
+batch.
+
+1. On the phone, open that recipe. In **Notes**, replace `cone 6 test` with
+   `Fired well at cone 6`. In **Tags**, type `blue, matte`. In **Batch weight**,
+   type `2000` with unit `g`. Change Silica from 30 to 35 as well, or the
+   window sees the same rows and writes nothing. Tap **Save recipe**, then
+   **Export…**.
 2. Send the file here and open **File → Import phone recipes…**.
-3. Select the recipe's row. The line under the table says
-   `Note: “” → “Fired well at cone 6”` and `Tags: “” → “blue,matte”`.
+3. Select the recipe's row. The line under the table says `Your copy → the
+   phone: Note: “cone 6 test” → “Fired well at cone 6”; Tags: “blue” →
+   “blue,matte”; Batch weight: “1000 g” → “2000 g”.`
 4. Press **Bring these in**. Open the recipe: the note, tags and batch are
-   there. The tags are stored as `blue,matte`, without the space.
+   there, and Silica reads 35. The tags are stored as `blue,matte`, without
+   the space.
 
 ## 32. Library archive
 
