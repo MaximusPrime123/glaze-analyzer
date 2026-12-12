@@ -228,7 +228,10 @@ class ImportSummary:
         text = "Phone recipes: " + (", ".join(parts) if parts else "nothing to do") + "."
         fields = _field_phrase(self.fields_changed)
         if fields:
-            text += " " + fields + "."
+            # A sentence of its own, so it starts with a capital letter. The
+            # history line puts the same words after a dash, where they stay
+            # lower case.
+            text += " " + fields[:1].upper() + fields[1:] + "."
         if self.unmatched:
             names = sorted(set(self.unmatched))
             text += " Not in your library: " + ", ".join(names) + "."

@@ -296,6 +296,12 @@ try:
         dialog3b.table.horizontalHeaderItem(3).text() == "Replace?",
         dialog3b.table.horizontalHeaderItem(3).text(),
     )
+    widths = sum(dialog3b.table.columnWidth(column) for column in range(4))
+    check(
+        "the window is wide enough for the Replace? column",
+        widths <= dialog3b.width() - 60,
+        f"columns take {widths} of {dialog3b.width()}",
+    )
 
     check("the button is off until the user answers",
           not dialog3b.import_button.isEnabled())
@@ -336,8 +342,8 @@ try:
     dialog3b.do_import()
     check("the message says it updated", "1 updated." in messages.shown[-1], messages.shown[-1])
     check(
-        "the message says the note changed",
-        "note, tags and batch size changed" in messages.shown[-1],
+        "the message says the note changed, as a sentence",
+        ". Note, tags and batch size changed." in messages.shown[-1],
         messages.shown[-1],
     )
     newest_history = dialog3b.history.item(0, 2).text()

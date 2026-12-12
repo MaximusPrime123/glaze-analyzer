@@ -1269,7 +1269,7 @@ def run_history_field_checks() -> None:
     check("the batch change is counted", summary.batch_changed == 1, str(summary.batch_changed))
     check(
         "the message names them",
-        "note, tags and batch size changed" in summary.message,
+        "Note, tags and batch size changed." in summary.message,
         summary.message,
     )
     entry = phone_import.history_entries(conn)[0]

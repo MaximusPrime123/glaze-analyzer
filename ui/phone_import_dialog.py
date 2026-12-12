@@ -43,7 +43,8 @@ class PhoneImportDialog(QDialog):
         self.changed = False
 
         self.setWindowTitle("Import phone recipes")
-        self.resize(780, 580)
+        # Wide enough for the four columns, so Replace? is never cut off.
+        self.resize(960, 620)
 
         layout = QVBoxLayout(self)
         intro = QLabel(
@@ -81,10 +82,10 @@ class PhoneImportDialog(QDialog):
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.setColumnWidth(0, 200)
-        self.table.setColumnWidth(1, 360)
-        self.table.setColumnWidth(2, 160)
-        self.table.setColumnWidth(3, 72)
+        self.table.setColumnWidth(0, 210)
+        self.table.setColumnWidth(1, 400)
+        self.table.setColumnWidth(2, 180)
+        self.table.setColumnWidth(3, 90)
         # True while the table is being filled: setting an item's tick would
         # otherwise be read as the user ticking it.
         self._filling = False
