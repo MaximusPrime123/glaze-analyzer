@@ -922,6 +922,79 @@ def run_copy_undo_checks() -> None:
     )
 
 
+def run_undo_button_checks() -> None:
+    print("== undoing the newest import from the window ==")
+    from core.undo_journal import record_undo_point
+
+    conn = seeded_conn("phone_undo_button")
+    folder = Path(tempfile.mkdtemp(prefix="phone_undo_button_"))
+
+    def names() -> list[str]:
+        return sorted(recipe.name for recipe in models.list_recipes(conn))
+
+    check("the library starts empty", names() == [], str(names()))
+    nothing = phone_import.undo_newest_import(conn)
+    check("with no import there is nothing to undo", nothing.done is False, nothing.message)
+    check(
+        "and the window says so",
+        "nothing to undo" in nothing.message,
+        nothing.message,
+    )
+
+    first = folder / "phone-recipes-2026-12-10.json"
+    first.write_text(text_of(PHONE_FILE), encoding="utf-8")
+    first_point = record_undo_point(conn, "Phone import")
+    phone_import.apply_import(conn, phone_import.read_export(first))
+    phone_import.link_run_to_point(conn, first_point)
+    check("the import wrote a recipe", names() == ["Floating Blue"], str(names()))
+    newest = phone_import.newest_import(conn)
+    check("the newest line can be undone", newest["undoable"] is True, str(newest))
+
+    undone = phone_import.undo_newest_import(conn)
+    check("the undo says it happened", undone.done is True, undone.message)
+    check("it names the file", first.name in undone.message, undone.message)
+    check("the recipe it brought in is gone", names() == [], str(names()))
+    check(
+        "the history line now ends undone",
+        phone_import.history_entries(conn)[0]["undone"] is True,
+        str(phone_import.history_entries(conn)[0]),
+    )
+    check(
+        "and the button would be off",
+        phone_import.newest_import(conn)["undoable"] is False,
+        str(phone_import.newest_import(conn)),
+    )
+    twice = phone_import.undo_newest_import(conn)
+    check("a second press changes nothing", twice.done is False, twice.message)
+    check("and says it was already undone", "already undone" in twice.message, twice.message)
+
+    # An import the main window did not wrap has no point: nothing to take back.
+    plain_file = folder / "phone-recipes-2026-12-11.json"
+    plain_file.write_text(text_of(PHONE_FILE), encoding="utf-8")
+    phone_import.apply_import(conn, phone_import.read_export(plain_file))
+    plain = phone_import.undo_newest_import(conn)
+    check("an unwrapped import cannot be undone", plain.done is False, plain.message)
+    check("and the line says why", "cannot be undone" in plain.message, plain.message)
+    check("the recipe it wrote stays", names() == ["Floating Blue"], str(names()))
+
+    # A point the journal has pruned (five newer changes) is gone too.
+    pruned_file = folder / "phone-recipes-2026-12-12.json"
+    pruned_file.write_text(text_of(PHONE_FILE), encoding="utf-8")
+    pruned_point = record_undo_point(conn, "Phone import")
+    phone_import.apply_import(conn, phone_import.read_export(pruned_file))
+    phone_import.link_run_to_point(conn, pruned_point)
+    conn.execute("DELETE FROM undo_journal WHERE id = ?", (pruned_point,))
+    conn.commit()
+    pruned = phone_import.undo_newest_import(conn)
+    check("a pruned point cannot be used", pruned.done is False, pruned.message)
+    check(
+        "and the line says the undo is not kept",
+        "cannot be undone now" in pruned.message,
+        pruned.message,
+    )
+    conn.close()
+
+
 def run_carried_checks() -> None:
     print("== a note, tags and a batch from the phone ==")
     conn = seeded_conn("phone_carried")
@@ -2126,6 +2199,7 @@ def main() -> int:
     run_prune_checks()
     run_undo_checks()
     run_copy_undo_checks()
+    run_undo_button_checks()
     run_single_copy_checks()
     run_carried_checks()
     run_preview_checks()

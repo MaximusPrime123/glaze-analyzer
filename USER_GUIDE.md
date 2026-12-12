@@ -899,7 +899,11 @@ Things to know:
   recipes that are gone. It then asks once whether to remove the copy the
   import kept: say **Yes** and that file goes from `data\phone_imports`
   too, so it cannot be brought in again. An import that wrote nothing does
-  not appear in that list.
+  not appear in that list. The newest import can also be undone from this
+  window: press **Undo the newest import**, under the list, and the library
+  goes back to how it was before that import. The copy the import kept stays,
+  so you can still bring the file in again. The button is off when there is
+  nothing it can take back.
 - The window keeps a short list of the last five imports under the table, in
   **Earlier imports**: the file's name, the day the phone made it, and what it
   changed, such as "1 added" or "2 updated", and which fields moved, such as

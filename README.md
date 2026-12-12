@@ -1917,7 +1917,20 @@ name that was refused is never reported as a file that moved. The question
 itself says how many recipes in the file would be lost (`delete_question`),
 counting only those the delete really throws away: a recipe already in the
 library is left out, and a file where nothing would be lost says so. The
-material-list warning above the table is cleared once the file goes. Each phone
+material-list warning above the table is cleared once the file goes.
+
+The history says an import was undone, but the file is already gone, so the
+window had no way back from its own work. **Undo the newest import**, under
+the list, is that way: `newest_import` says whether the newest line can still
+be taken back (not undone, has a point, and the point is still in the
+journal), and `undo_newest_import` restores that point and says what happened.
+It leaves the copy the import kept, because that copy is the other record of
+a deleted file. The button is off whenever the newest line cannot be undone.
+The dialog clears its `changed` flag after an undo, so the main window does
+not keep the undo point for work that is no longer there, and it re-reads the
+file it had loaded so the table matches the restored library.
+
+Each phone
 recipe carries the time the phone last saved it, and a file that is not newer
 than the copy in the library is skipped as an older copy -- an old file cannot
 write over newer work by itself. That row gets its own **Replace?** tick,
@@ -2018,9 +2031,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (326 checks) and
-`verify_phone_import_dialog` (171 checks).
-All 3866 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (343 checks) and
+`verify_phone_import_dialog` (183 checks).
+All 3895 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

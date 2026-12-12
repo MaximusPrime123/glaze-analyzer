@@ -1627,6 +1627,9 @@ class MainWindow(QMainWindow):
 
     def _on_phone_recipes_imported(self, summary: str) -> None:
         self.statusBar().showMessage(summary, 8000)
+        # An import can change the open recipe, and the window's own Undo can
+        # remove it, so re-read it rather than showing a stale copy.
+        self._reload_open_recipe()
         self._on_materials_changed()
 
     def _on_merge_materials(self) -> None:

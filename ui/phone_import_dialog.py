@@ -121,6 +121,20 @@ class PhoneImportDialog(QDialog):
         self.history.setColumnWidth(1, 100)
         self.history.setMaximumHeight(112)
         layout.addWidget(self.history)
+        # The list says "undone", but until now only Edit -> Undo bulk change
+        # could do it. The file is already gone, so this is the way back from
+        # the window that removed it. It acts on the newest line only.
+        self.undo_button = QPushButton("Undo the newest import", self)
+        self.undo_button.setEnabled(False)
+        self.undo_button.setToolTip(
+            "Put the library back as it was before the newest import. The copy "
+            "that import kept stays."
+        )
+        self.undo_button.clicked.connect(self.undo_import)
+        undo_row = QHBoxLayout()
+        undo_row.addWidget(self.undo_button)
+        undo_row.addStretch(1)
+        layout.addLayout(undo_row)
         self._fill_history()
 
         buttons = QDialogButtonBox(self)
@@ -251,9 +265,40 @@ class PhoneImportDialog(QDialog):
             for column, text in enumerate(cells):
                 self.history.setItem(index, column, QTableWidgetItem(text))
         self.history.setVisible(bool(entries))
+        newest = phone_import.newest_import(self._conn)
+        self.undo_button.setEnabled(bool(newest and newest["undoable"]))
         self.history_label.setText(
             "Earlier imports" if entries else "Earlier imports: no phone file has come in yet."
         )
+
+    def undo_import(self) -> None:
+        """Take back the newest import, then put the window in step with it."""
+        result = phone_import.undo_newest_import(self._conn)
+        QMessageBox.information(self, "Import phone recipes", result.message)
+        if not result.done:
+            self._fill_history()
+            return
+        # The work this window wrote is gone again, so the main window must
+        # not keep the undo point that covered it.
+        self.changed = False
+        # The table's plan was made against the library as it was before this
+        # undo, so read the file again. Its copy may have been deleted by the
+        # import, and then there is nothing left to plan.
+        path = self._export.path if self._export is not None else None
+        if path is not None and path.is_file():
+            self.load_file(path)
+        elif path is not None:
+            self._export, self._rows = None, []
+            self.table.setRowCount(0)
+            self._show_list_warning()
+            self.changes_label.setText("")
+            self.summary_label.setText("")
+            self.import_button.setEnabled(False)
+            self.delete_button.setEnabled(False)
+        self._fill_history()
+        # The library changed, so the main window refreshes as it does after
+        # an import.
+        self.imported.emit(result.message)
 
     def _fill(self, rows: list[phone_import.PlannedRow]) -> None:
         self._filling = True

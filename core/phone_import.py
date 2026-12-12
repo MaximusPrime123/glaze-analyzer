@@ -1193,6 +1193,93 @@ def mark_runs_undone(conn: sqlite3.Connection, point_id: int) -> int:
     return int(cursor.rowcount or 0)
 
 
+@dataclass
+class UndoResult:
+    """Whether the newest import was taken back, and the line to show."""
+
+    done: bool
+    message: str
+
+
+def newest_import(conn: sqlite3.Connection) -> Optional[dict]:
+    """The newest history line, and whether an undo can still take it back.
+
+    A line cannot be undone when it has already been undone, when it wrote
+    nothing (so it got no undo point), or when its point has been pruned from
+    the journal. The window uses this to switch its Undo button.
+    """
+    row = conn.execute(
+        "SELECT id, file_name, undo_point, undone_at FROM phone_import_runs "
+        "ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    if row is None:
+        return None
+    try:
+        point = int(row["undo_point"] or 0)
+        undone = bool(str(row["undone_at"] or ""))
+    except (IndexError, KeyError, TypeError):
+        point, undone = 0, False
+    kept = False
+    if point:
+        kept = (
+            conn.execute(
+                "SELECT 1 FROM undo_journal WHERE id = ?", (point,)
+            ).fetchone()
+            is not None
+        )
+    return {
+        "id": int(row["id"]),
+        "file_name": str(row["file_name"] or "a file"),
+        "undo_point": point,
+        "undone": undone,
+        "undoable": bool(point) and not undone and kept,
+    }
+
+
+def undo_newest_import(conn: sqlite3.Connection) -> UndoResult:
+    """Put the library back as it was before the newest import.
+
+    The phone file has already gone, so this is the way back from inside the
+    import window. The copy the import kept is left alone: it is the only
+    other record of that file. A line that cannot be undone says why instead
+    of doing nothing in silence.
+    """
+    # Local import: undo_journal imports this module inside a function, and a
+    # module-level import here would close that loop.
+    from core.undo_journal import KEEP_POINTS, restore_point
+
+    newest = newest_import(conn)
+    if newest is None:
+        return UndoResult(
+            False, "No phone file has come in yet, so there is nothing to undo."
+        )
+    name = newest["file_name"]
+    if newest["undone"]:
+        return UndoResult(
+            False, f"{name} was already undone. Your library did not change."
+        )
+    if not newest["undo_point"]:
+        return UndoResult(
+            False,
+            f"{name} cannot be undone. It wrote nothing to your library, so "
+            "there is nothing to take back.",
+        )
+    try:
+        restore_point(conn, newest["undo_point"])
+    except (ValueError, sqlite3.Error) as exc:
+        if not newest["undoable"]:
+            return UndoResult(
+                False,
+                f"{name} cannot be undone now. Only the last {KEEP_POINTS} "
+                "changes are kept for an undo.",
+            )
+        return UndoResult(False, f"{name} could not be undone: {exc}")
+    return UndoResult(
+        True,
+        f"{name} was undone. Your library is back as it was before that import.",
+    )
+
+
 def history_entries(conn: sqlite3.Connection, limit: int = 5) -> list[dict]:
     """The last few imports, newest first, ready to show in the window."""
     entries: list[dict] = []

@@ -1002,6 +1002,84 @@ try:
         )
     finally:
         copies_conn.close()
+
+    print("== undoing the newest import from the window ==")
+    from core.undo_journal import record_undo_point
+
+    undo_conn = get_connection(folder / "undo.db")
+    try:
+        seed_materials(undo_conn)
+        quiet = PhoneImportDialog(undo_conn)
+        check(
+            "with no import the undo button is off",
+            not quiet.undo_button.isEnabled(),
+        )
+        check(
+            "and it has a clear name",
+            quiet.undo_button.text() == "Undo the newest import",
+            quiet.undo_button.text(),
+        )
+        undo_file = phone_file(
+            folder,
+            "phone-recipes-2026-12-20.json",
+            25.0,
+            saved_at=1766000000000,
+            phone_id="phone-undo",
+            materials="database",
+        )
+        check("the file is read", quiet.load_file(undo_file) is True)
+        point = record_undo_point(undo_conn, "Phone import")
+        quiet.do_import()
+        # The main window ties the line to its point after the dialog closes;
+        # this is the same link, made here because no main window is open.
+        dialog_module.phone_import.link_run_to_point(undo_conn, point)
+
+        after = PhoneImportDialog(undo_conn)
+        check(
+            "the undo button is on after an import",
+            after.undo_button.isEnabled(),
+        )
+        # A file still on disk and loaded in the window must be read again by
+        # the undo: its plan was made against the library the undo changes
+        # back. This second file holds the same recipe, so it is "already in
+        # your library" before the undo and new to it after.
+        still_here = phone_file(
+            folder,
+            "phone-recipes-2026-12-21.json",
+            25.0,
+            saved_at=1766000001000,
+            phone_id="phone-undo",
+            materials="database",
+        )
+        check("the second file is read", after.load_file(still_here) is True)
+        check(
+            "before the undo its recipe is already in the library",
+            cell(after, 0, 1).startswith("Already in your library"),
+            cell(after, 0, 1),
+        )
+        after.undo_import()
+        check(
+            "the loaded file is read again against the restored library",
+            cell(after, 0, 1) == "Add as a new recipe",
+            cell(after, 0, 1),
+        )
+        check(
+            "and the table still has one row",
+            after.table.rowCount() == 1,
+            str(after.table.rowCount()),
+        )
+        names = sorted(recipe.name for recipe in models.list_recipes(undo_conn))
+        check("the import is taken back", "Floating Blue" not in names, str(names))
+        check(
+            "the window says it was undone",
+            "was undone" in messages.shown[-1],
+            messages.shown[-1],
+        )
+        line = after.history.item(0, 2).text() if after.history.item(0, 2) else ""
+        check("the history line ends undone", line.endswith("\u2014 undone"), line)
+        check("and the button is off again", not after.undo_button.isEnabled())
+    finally:
+        undo_conn.close()
 finally:
     conn.close()
     shutil.rmtree(folder, ignore_errors=True)
