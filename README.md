@@ -1922,10 +1922,14 @@ recipe that matched nothing keeps its button off, so it can be tried again.
 
 The phone's save time cannot know about an edit made in this program after the
 last import, so each import also records what the desktop copy looked like
-(`phone_imports.desktop_signature`). A newer phone file whose recipe differs
-from that record is shown as "Your copy changed here since the last import —
-kept as it is", and nothing is written: the file is kept, and that recipe gets
-its own tick in the **Replace?** column, unticked. Tick only the recipes whose
+(`phone_imports.desktop_signature`): its name, cone, rows, note, tags and batch
+size. A newer phone file whose recipe differs from that record in a field it
+carries is shown as "Your copy changed here since the last import — kept as it
+is", and nothing is written: the file is kept, and that recipe gets its own
+tick in the **Replace?** column, unticked. A field the file does not carry is
+not compared, so a note typed here does not hold back an older file that sends
+no note. A record made before the carried fields were in it holds the name,
+cone and rows only; the next import of that recipe records the whole of it. Tick only the recipes whose
 phone rows you want; every other row keeps the copy made here, so one tick
 never answers for another recipe. The file stays until no recipe in it is left
 in conflict.
@@ -1984,9 +1988,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (249 checks) and
-`verify_phone_import_dialog` (132 checks).
-All 3750 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (259 checks) and
+`verify_phone_import_dialog` (139 checks).
+All 3767 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

@@ -352,6 +352,66 @@ try:
           models.get_recipe(conn, recipe_id).items[0].amount == 50.0,
           str(models.get_recipe(conn, recipe_id).items[0].amount))
 
+    print("== a note changed here, with the rows the same ==")
+    models.save_recipe(
+        conn,
+        Recipe(
+            id=recipe_id,
+            name="Floating Blue",
+            target_cone="cone 6",
+            notes="newer here",
+            tags="blue,matte",
+            batch_weight=2000.0,
+            batch_weight_unit="g",
+        ),
+        [(silica.id, 50.0, "percent", False), (cobalt.id, 1.0, "percent", True)],
+    )
+    note_only = phone_file(
+        folder,
+        "phone-recipes-2026-12-13.json",
+        50.0,
+        saved_at=1765650000000,
+        notes="older phone note",
+        tags="blue, matte",
+        batch_weight=2000,
+    )
+    dialog_note = PhoneImportDialog(conn)
+    check("the note-only file is read", dialog_note.load_file(note_only) is True)
+    check(
+        "the row says the copy changed here",
+        cell(dialog_note, 0, 1)
+        == "Your copy changed here since the last import — kept as it is",
+        cell(dialog_note, 0, 1),
+    )
+    check(
+        "the button is off until the user answers",
+        not dialog_note.import_button.isEnabled(),
+    )
+    messages.answer = False
+    tick_row(dialog_note, 0)
+    check(
+        "the question shows both notes",
+        any("newer here" in text and "older phone note" in text for text in messages.asked),
+        str(messages.asked[-1:] if messages.asked else []),
+    )
+    check(
+        "a No leaves the tick off",
+        dialog_note.table.item(0, 3).checkState() == Qt.CheckState.Unchecked,
+    )
+    check(
+        "the note here is still here",
+        models.get_recipe(conn, recipe_id).notes == "newer here",
+        models.get_recipe(conn, recipe_id).notes,
+    )
+    messages.answer = True
+    tick_row(dialog_note, 0)
+    dialog_note.do_import()
+    check(
+        "a tick takes the phone's note",
+        models.get_recipe(conn, recipe_id).notes == "older phone note",
+        models.get_recipe(conn, recipe_id).notes,
+    )
+
     print("== two changed recipes, one tick ==")
 
     def write_pair(blue: float, second: float, saved: int) -> Path:

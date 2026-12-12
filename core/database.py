@@ -132,9 +132,10 @@ CREATE TABLE IF NOT EXISTS phone_imports (
     phone_id            TEXT PRIMARY KEY,
     recipe_id           INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
     saved_at            INTEGER NOT NULL DEFAULT 0,   -- the phone's save time, in ms
-    -- What the desktop copy looked like when the phone last wrote it. Compared
-    -- with the recipe now: a difference means the recipe was edited here, so a
-    -- newer phone file must not overwrite that edit without being asked.
+    -- What the desktop copy looked like when the phone last wrote it: its
+    -- name, cone, rows, note, tags and batch size. Compared with the recipe
+    -- now: a difference means the recipe was edited here, so a newer phone
+    -- file must not overwrite that edit without being asked.
     desktop_signature   TEXT NOT NULL DEFAULT '',
     imported_at         TEXT NOT NULL DEFAULT (datetime('now'))
 );

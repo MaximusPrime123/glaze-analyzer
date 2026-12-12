@@ -30,7 +30,8 @@ Three rules keep a second import from making copies:
   way to send those fields;
 * a phone recipe whose desktop copy was edited here after the last import is
   left alone too ("conflict"), because the phone's save time cannot know about
-  that edit; the window can offer to replace the copy, and does not by default;
+  that edit; a note, tag or batch size typed here counts as an edit; the
+  window can offer to replace the copy, and does not by default;
 * a recipe with the same name but different rows is added as "Name (phone)".
 
 A row whose material is not in the library is refused and named, never guessed.
@@ -511,15 +512,31 @@ def _unique_copy_name(conn: sqlite3.Connection, name: str) -> str:
     return f"{candidate} {number}"
 
 
-def _signature_of(recipe: models.Recipe) -> str:
-    """The desktop copy as one string: name, cone and rows, for comparing.
+def _signature_parts(recipe: models.Recipe) -> dict:
+    """The desktop copy, field by field, for comparing.
 
     A time cannot do this job: the import and a hand edit can land in the same
     second, and the recipe's timestamp is not part of the dataclass. Comparing
-    what the recipe holds is exact and needs no clock.
+    what the recipe holds is exact and needs no clock. The note, tags and batch
+    are in it too: without them a note typed here after the last import looks
+    unchanged, so an older note from the phone would replace it unseen.
     """
-    rows = [list(row) for row in _existing_signature(recipe)]
-    return json.dumps([recipe.name, recipe.target_cone or "", rows], sort_keys=True)
+    return {
+        "name": recipe.name,
+        "cone": recipe.target_cone or "",
+        "rows": [list(row) for row in _existing_signature(recipe)],
+        "notes": recipe.notes or "",
+        "tags": recipe.tags or "",
+        "batch": [
+            float(recipe.batch_weight or 0),
+            recipe.batch_weight_unit or "g",
+        ],
+    }
+
+
+def _signature_of(recipe: models.Recipe) -> str:
+    """The desktop copy as one string, stored beside the phone's id."""
+    return json.dumps(_signature_parts(recipe), sort_keys=True)
 
 
 def _stored_signature(conn: sqlite3.Connection, phone_id: str) -> str:
@@ -532,10 +549,40 @@ def _stored_signature(conn: sqlite3.Connection, phone_id: str) -> str:
     return str(row["desktop_signature"] or "") if row is not None else ""
 
 
-def _changed_here(conn: sqlite3.Connection, phone_id: str, here: models.Recipe) -> bool:
-    """True when this recipe was edited in this program since the last import."""
+def _changed_here(
+    conn: sqlite3.Connection,
+    phone_id: str,
+    here: models.Recipe,
+    recipe: PhoneRecipe,
+) -> bool:
+    """True when a field this file would write changed here since the import.
+
+    Only fields the file carries are watched. An older file that sends no note
+    cannot overwrite the note here, so a note typed here is no reason to hold
+    that file back. A record made before the note, tags and batch were in it
+    says nothing about those fields; it guards the name, cone and rows, and the
+    next import records the whole recipe.
+    """
     stored = _stored_signature(conn, phone_id)
-    return bool(stored) and stored != _signature_of(here)
+    if not stored or stored == _signature_of(here):
+        return False
+    try:
+        old = json.loads(stored)
+    except (TypeError, ValueError):
+        return True
+    if isinstance(old, list):
+        old = {"name": old[0], "cone": old[1], "rows": old[2]}
+    if not isinstance(old, dict):
+        return True
+    now = _signature_parts(here)
+    watched = ["name", "cone", "rows"]
+    if recipe.notes is not None:
+        watched.append("notes")
+    if recipe.tags is not None:
+        watched.append("tags")
+    if recipe.batch_weight is not None or recipe.batch_weight_unit is not None:
+        watched.append("batch")
+    return any(key in old and old[key] != now[key] for key in watched)
 
 
 def _stored_saved_at(conn: sqlite3.Connection, phone_id: str) -> int:
@@ -605,6 +652,7 @@ def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRo
             older = bool(recipe.saved_at and stored and recipe.saved_at <= stored)
             row.recipe_id = previous
             here = models.get_recipe(conn, previous)
+            changes = carried_changes(here, recipe) if here is not None else []
             if older:
                 row.action = OLD
             elif (
@@ -613,25 +661,28 @@ def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRo
                 # A file that says grams for a percent copy is a change, even
                 # with the same numbers: 300 g is not 300 %.
                 and (recipe.unit is None or (here.amount_unit or "percent") == recipe.unit)
+                and not changes
             ):
-                # The rows did not change. A note, tag or batch size that did
-                # is still an edit, and the phone has no other way to send it,
-                # so it is written: the preview names each field before the
-                # press. With no carried change, write nothing -- a save would
-                # bump the recipe and could add a history entry for an edit
-                # nobody made. A newer save time on its own is not a reason to
-                # write.
-                row.changes = carried_changes(here, recipe)
-                row.action = UPDATE if row.changes else SAME
-            elif here is not None and _changed_here(conn, recipe.phone_id, here):
+                # The rows did not change, and neither did the note, tags or
+                # batch. Write nothing: a save would bump the recipe and could
+                # add a history entry for an edit nobody made. A newer save
+                # time on its own is not a reason to write.
+                row.action = SAME
+            elif here is not None and _changed_here(
+                conn, recipe.phone_id, here, recipe
+            ):
                 # The phone is newer going by its own clock, but this recipe
-                # was also edited here after the last import. The phone's time
-                # says nothing about that edit, so do not overwrite it unseen.
+                # was also edited here after the last import -- in its rows,
+                # name, cone, note, tags or batch size. The phone's time says
+                # nothing about that edit, so do not overwrite it unseen.
                 row.action = CONFLICT
+                row.changes = changes
             else:
+                # The rows or a carried field changed, and nothing here was
+                # edited since the last import, so the phone's copy is safe to
+                # write. The preview names the carried fields first.
                 row.action = UPDATE
-            if row.action in (UPDATE, CONFLICT):
-                row.changes = carried_changes(here, recipe)
+                row.changes = changes
             rows.append(row)
             continue
 

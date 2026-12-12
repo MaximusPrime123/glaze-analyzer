@@ -870,11 +870,14 @@ Things to know:
 - A recipe whose rows, note, tags and batch size are the same as your copy
   adds no history entry, even when its name or cone changed on the phone. A
   note, tag or batch size that did change still comes in, and the line under
-  the table names it before you press **Bring these in**. A recipe whose rows
+  the table names it before you press **Bring these in** — unless you changed
+  that field here after the last import, which asks first. A recipe whose rows
   changed on the phone is updated too, and that change goes into **File →
   Recipe history…**.
-- If you changed that recipe here after the last import, the window keeps
-  your copy and says so. Nothing is written for it. Each such recipe has
+- If you changed that recipe here after the last import — its rows, name,
+  cone, note, tags or batch size — the window keeps your copy and says so.
+  Nothing is written for it. An older file that sends no note, tags or batch
+  size cannot change them here, so it never asks about them. Each such recipe has
   its own tick in the **Replace?** column, and it starts unticked. Tick only
   the recipes you want the phone's rows for, then press **Bring these in**.
   Ticking asks once, "Replace your copy with the phone's rows?", and shows the

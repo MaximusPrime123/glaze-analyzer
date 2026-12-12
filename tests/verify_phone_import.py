@@ -1148,6 +1148,105 @@ def run_same_rows_checks() -> None:
     check("a file with nothing new is the same", again.action == phone_import.SAME, again.action)
 
 
+def run_signature_checks() -> None:
+    print("== a note changed here is not replaced unseen ==")
+    conn = seeded_conn("phone_signature")
+    folder = Path(tempfile.mkdtemp(prefix="phone_signature_"))
+    first = _write_carried_file(folder, "phone-recipes-g1.json")
+    phone_import.apply_import(conn, phone_import.read_export(first))
+    here = [r for r in models.list_recipes(conn) if r.name == "Carried Glaze"][0]
+    stored = str(conn.execute("SELECT desktop_signature FROM phone_imports").fetchone()[0])
+    check("the record holds the note", "First note" in stored, stored)
+    check("and the tags", "blue,matte" in stored, stored)
+    check("and the batch", "2000" in stored, stored)
+
+    # The same rows, a note from the phone, and a note typed here since.
+    items = [(i.material_id, i.amount, "percent", i.is_addition) for i in here.items]
+    models.save_recipe(
+        conn,
+        models.Recipe(
+            id=here.id,
+            name="Carried Glaze",
+            target_cone="cone 6",
+            notes="typed here",
+            tags="blue,matte",
+            batch_weight=2000.0,
+            batch_weight_unit="g",
+        ),
+        items,
+    )
+    second = _write_carried_file(
+        folder,
+        "phone-recipes-g2.json",
+        saved=1765500001000,
+        notes="from phone",
+    )
+    export = phone_import.read_export(second)
+    row = phone_import.plan_import(conn, export)[0]
+    check("a note typed here makes a conflict", row.action == phone_import.CONFLICT, row.action)
+    check(
+        "the preview shows both notes",
+        "typed here" in row.preview_text and "from phone" in row.preview_text,
+        row.preview_text,
+    )
+    kept = phone_import.apply_import(conn, export, [row])
+    check("nothing is written for it", kept.conflicts == 1, kept.message)
+    check("the note here stays", models.get_recipe(conn, here.id).notes == "typed here")
+
+    row.replace = True
+    told = phone_import.apply_import(conn, export, [row])
+    check("a tick writes it", told.updated == 1, told.message)
+    check(
+        "with the phone's note",
+        models.get_recipe(conn, here.id).notes == "from phone",
+        models.get_recipe(conn, here.id).notes,
+    )
+
+    # A record made before the note, tags and batch were in it holds only the
+    # name, cone and rows, so it cannot report every recipe as changed here.
+    old_conn = seeded_conn("phone_signature_old")
+    old_folder = Path(tempfile.mkdtemp(prefix="phone_signature_old_"))
+    old_first = _write_carried_file(old_folder, "phone-recipes-g3.json")
+    phone_import.apply_import(old_conn, phone_import.read_export(old_first))
+    old_here = [r for r in models.list_recipes(old_conn) if r.name == "Carried Glaze"][0]
+    old_items = [(i.material_id, i.amount, "percent", i.is_addition) for i in old_here.items]
+    models.save_recipe(
+        old_conn,
+        models.Recipe(
+            id=old_here.id,
+            name="Carried Glaze",
+            target_cone="cone 6",
+            notes="typed here",
+            tags="blue,matte",
+            batch_weight=2000.0,
+            batch_weight_unit="g",
+        ),
+        old_items,
+    )
+    old_now = models.get_recipe(old_conn, old_here.id)
+    old_rows = sorted(
+        [i.material_id, round(float(i.amount), 4), bool(i.is_addition)]
+        for i in old_now.items
+    )
+    old_conn.execute(
+        "UPDATE phone_imports SET desktop_signature = ? WHERE phone_id = ?",
+        (json.dumps(["Carried Glaze", "cone 6", old_rows], sort_keys=True), "phone-carried-row"),
+    )
+    old_conn.commit()
+    old_second = _write_carried_file(
+        old_folder,
+        "phone-recipes-g4.json",
+        saved=1765500001000,
+        notes="from phone",
+    )
+    old_row = phone_import.plan_import(old_conn, phone_import.read_export(old_second))[0]
+    check(
+        "an old record with the same rows does not hold the note back",
+        old_row.action == phone_import.UPDATE,
+        old_row.action,
+    )
+
+
 def run_history_field_checks() -> None:
     print("== the history says which fields changed ==")
     conn = seeded_conn("phone_history_fields")
@@ -1473,6 +1572,7 @@ def main() -> int:
     run_carried_checks()
     run_preview_checks()
     run_same_rows_checks()
+    run_signature_checks()
     run_history_field_checks()
     run_undo_carried_checks()
     run_unit_end_to_end_checks()
