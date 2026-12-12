@@ -966,7 +966,7 @@ def run_undo_button_checks() -> None:
     )
     twice = phone_import.undo_newest_import(conn)
     check("a second press changes nothing", twice.done is False, twice.message)
-    check("and says it was already undone", "already undone" in twice.message, twice.message)
+    check("and says it was undone already", "undone already" in twice.message, twice.message)
 
     # An import the main window did not wrap has no point: nothing to take back.
     plain_file = folder / "phone-recipes-2026-12-11.json"
@@ -989,9 +989,57 @@ def run_undo_button_checks() -> None:
     check("a pruned point cannot be used", pruned.done is False, pruned.message)
     check(
         "and the line says the undo is not kept",
-        "cannot be undone now" in pruned.message,
+        "no longer kept" in pruned.message,
         pruned.message,
     )
+
+    # Two imports: the button works down the list, newest first.
+    pair_conn = seeded_conn("phone_undo_pair")
+    pair_folder = Path(tempfile.mkdtemp(prefix="phone_undo_pair_"))
+    pair: list[str] = []
+    for name, phone_id, recipe_name in (
+        ("phone-recipes-2026-12-20.json", "phone-pair-one", "Pair One"),
+        ("phone-recipes-2026-12-21.json", "phone-pair-two", "Pair Two"),
+    ):
+        data = json.loads(text_of(PHONE_FILE))
+        data["recipes"][0]["id"] = phone_id
+        data["recipes"][0]["name"] = recipe_name
+        path = pair_folder / name
+        path.write_text(json.dumps(data), encoding="utf-8")
+        point = record_undo_point(pair_conn, "Phone import")
+        phone_import.apply_import(pair_conn, phone_import.read_export(path))
+        phone_import.link_run_to_point(pair_conn, point)
+        pair.append(name)
+
+    def pair_names() -> list[str]:
+        return sorted(recipe.name for recipe in models.list_recipes(pair_conn))
+
+    check("both imports wrote a recipe", pair_names() == ["Pair One", "Pair Two"], str(pair_names()))
+    target = phone_import.next_undo(pair_conn)
+    check(
+        "the button starts at the newest line",
+        target is not None and target["file_name"] == pair[1],
+        str(target),
+    )
+    first_press = phone_import.undo_newest_import(pair_conn)
+    check("the first press takes the newest back", first_press.done is True, first_press.message)
+    check("only the newer recipe is gone", pair_names() == ["Pair One"], str(pair_names()))
+    second_target = phone_import.next_undo(pair_conn)
+    check(
+        "the button moves down to the line before it",
+        second_target is not None and second_target["file_name"] == pair[0],
+        str(second_target),
+    )
+    second_press = phone_import.undo_newest_import(pair_conn)
+    check("the second press takes that one too", second_press.done is True, second_press.message)
+    check("the library is empty again", pair_names() == [], str(pair_names()))
+    check("and there is nothing left to undo", phone_import.next_undo(pair_conn) is None)
+    check(
+        "both lines say undone",
+        all(entry["undone"] for entry in phone_import.history_entries(pair_conn)),
+        str([entry["undone"] for entry in phone_import.history_entries(pair_conn)]),
+    )
+    pair_conn.close()
     conn.close()
 
 

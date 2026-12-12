@@ -1925,7 +1925,9 @@ the list, is that way: `newest_import` says whether the newest line can still
 be taken back (not undone, has a point, and the point is still in the
 journal), and `undo_newest_import` restores that point and says what happened.
 It leaves the copy the import kept, because that copy is the other record of
-a deleted file. The button is off whenever the newest line cannot be undone.
+a deleted file. `next_undo` picks the newest line that can still be taken
+back, so the button works down the list: after one undo the line before it is
+the next. It is off only when no line is left that can be undone.
 The dialog clears its `changed` flag after an undo, so the main window does
 not keep the undo point for work that is no longer there, and it re-reads the
 file it had loaded so the table matches the restored library.
@@ -2031,9 +2033,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (343 checks) and
-`verify_phone_import_dialog` (183 checks).
-All 3895 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (352 checks) and
+`verify_phone_import_dialog` (189 checks).
+All 3910 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

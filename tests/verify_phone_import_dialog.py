@@ -1080,6 +1080,63 @@ try:
         check("and the button is off again", not after.undo_button.isEnabled())
     finally:
         undo_conn.close()
+
+    print("== the undo button works down the list ==")
+    walk_conn = get_connection(folder / "walk.db")
+    try:
+        seed_materials(walk_conn)
+        walk = PhoneImportDialog(walk_conn)
+
+        def walk_file(name: str, phone_id: str, recipe_name: str) -> Path:
+            data = {
+                "format": "glaze-phone-recipes",
+                "version": 1,
+                "made": "2026-12-10",
+                "materials": "database",
+                "recipes": [
+                    {
+                        "id": phone_id,
+                        "name": recipe_name,
+                        "cone": "cone 6",
+                        "savedAt": 1766100000000,
+                        "unit": "percent",
+                        "items": [{"name": "Silica", "amount": 20}],
+                    }
+                ],
+            }
+            path = folder / name
+            path.write_text(json.dumps(data), encoding="utf-8")
+            return path
+
+        for name, phone_id, recipe_name in (
+            ("phone-recipes-2026-12-22.json", "phone-walk-1", "Walk One"),
+            ("phone-recipes-2026-12-23.json", "phone-walk-2", "Walk Two"),
+        ):
+            walk.load_file(walk_file(name, phone_id, recipe_name))
+            walk_point = record_undo_point(walk_conn, "Phone import")
+            walk.do_import()
+            dialog_module.phone_import.link_run_to_point(walk_conn, walk_point)
+
+        walked = PhoneImportDialog(walk_conn)
+        check(
+            "two imports are in the list",
+            walked.history.rowCount() == 2,
+            str(walked.history.rowCount()),
+        )
+        check("the undo button is on with two lines", walked.undo_button.isEnabled())
+        walked.undo_import()
+        names = sorted(recipe.name for recipe in models.list_recipes(walk_conn))
+        check("the first press takes the newest back", names == ["Walk One"], str(names))
+        check(
+            "and the button stays on for the line before it",
+            walked.undo_button.isEnabled(),
+        )
+        walked.undo_import()
+        names = sorted(recipe.name for recipe in models.list_recipes(walk_conn))
+        check("the second press takes that one too", names == [], str(names))
+        check("then the button goes off", not walked.undo_button.isEnabled())
+    finally:
+        walk_conn.close()
 finally:
     conn.close()
     shutil.rmtree(folder, ignore_errors=True)

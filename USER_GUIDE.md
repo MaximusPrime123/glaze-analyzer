@@ -902,8 +902,9 @@ Things to know:
   not appear in that list. The newest import can also be undone from this
   window: press **Undo the newest import**, under the list, and the library
   goes back to how it was before that import. The copy the import kept stays,
-  so you can still bring the file in again. The button is off when there is
-  nothing it can take back.
+  so you can still bring the file in again. Press the button again and the
+  import before that one is taken back too: it works down the list, newest
+  first. It is off when no line is left that it can take back.
 - The window keeps a short list of the last five imports under the table, in
   **Earlier imports**: the file's name, the day the phone made it, and what it
   changed, such as "1 added" or "2 updated", and which fields moved, such as

@@ -127,8 +127,9 @@ class PhoneImportDialog(QDialog):
         self.undo_button = QPushButton("Undo the newest import", self)
         self.undo_button.setEnabled(False)
         self.undo_button.setToolTip(
-            "Put the library back as it was before the newest import. The copy "
-            "that import kept stays."
+            "Put the library back as it was before the newest import that can "
+            "still be undone. Press it again for the line before that. The "
+            "copy an import kept stays."
         )
         self.undo_button.clicked.connect(self.undo_import)
         undo_row = QHBoxLayout()
@@ -265,8 +266,9 @@ class PhoneImportDialog(QDialog):
             for column, text in enumerate(cells):
                 self.history.setItem(index, column, QTableWidgetItem(text))
         self.history.setVisible(bool(entries))
-        newest = phone_import.newest_import(self._conn)
-        self.undo_button.setEnabled(bool(newest and newest["undoable"]))
+        # The button walks down the list: it stays on while any line can still
+        # be taken back, not only the newest one.
+        self.undo_button.setEnabled(phone_import.next_undo(self._conn) is not None)
         self.history_label.setText(
             "Earlier imports" if entries else "Earlier imports: no phone file has come in yet."
         )

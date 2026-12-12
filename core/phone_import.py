@@ -1201,19 +1201,8 @@ class UndoResult:
     message: str
 
 
-def newest_import(conn: sqlite3.Connection) -> Optional[dict]:
-    """The newest history line, and whether an undo can still take it back.
-
-    A line cannot be undone when it has already been undone, when it wrote
-    nothing (so it got no undo point), or when its point has been pruned from
-    the journal. The window uses this to switch its Undo button.
-    """
-    row = conn.execute(
-        "SELECT id, file_name, undo_point, undone_at FROM phone_import_runs "
-        "ORDER BY id DESC LIMIT 1"
-    ).fetchone()
-    if row is None:
-        return None
+def _run_entry(conn: sqlite3.Connection, row) -> dict:
+    """One history line, with whether an undo can still take it back."""
     try:
         point = int(row["undo_point"] or 0)
         undone = bool(str(row["undone_at"] or ""))
@@ -1236,43 +1225,74 @@ def newest_import(conn: sqlite3.Connection) -> Optional[dict]:
     }
 
 
+def newest_import(conn: sqlite3.Connection) -> Optional[dict]:
+    """The newest history line, and whether an undo can still take it back.
+
+    A line cannot be undone when it has already been undone, when it wrote
+    nothing (so it got no undo point), or when its point has been pruned from
+    the journal.
+    """
+    row = conn.execute(
+        "SELECT id, file_name, undo_point, undone_at FROM phone_import_runs "
+        "ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    return None if row is None else _run_entry(conn, row)
+
+
+def next_undo(conn: sqlite3.Connection) -> Optional[dict]:
+    """The newest history line that can still be undone.
+
+    The button works down the list: once the newest line is undone, the one
+    before it is the next the window can take back. A line that wrote nothing,
+    or whose point the journal has dropped, is passed over.
+    """
+    rows = conn.execute(
+        "SELECT id, file_name, undo_point, undone_at FROM phone_import_runs "
+        "ORDER BY id DESC"
+    ).fetchall()
+    for row in rows:
+        entry = _run_entry(conn, row)
+        if entry["undoable"]:
+            return entry
+    return None
+
+
 def undo_newest_import(conn: sqlite3.Connection) -> UndoResult:
-    """Put the library back as it was before the newest import.
+    """Put the library back as it was before the newest line that can be undone.
 
     The phone file has already gone, so this is the way back from inside the
-    import window. The copy the import kept is left alone: it is the only
-    other record of that file. A line that cannot be undone says why instead
-    of doing nothing in silence.
+    import window. One press takes one line, newest first: press again and the
+    line before it goes too. The copy an import kept is left alone, because it
+    is the only other record of that file. A line that cannot be undone says
+    why instead of doing nothing in silence.
     """
     # Local import: undo_journal imports this module inside a function, and a
     # module-level import here would close that loop.
     from core.undo_journal import KEEP_POINTS, restore_point
 
-    newest = newest_import(conn)
-    if newest is None:
-        return UndoResult(
-            False, "No phone file has come in yet, so there is nothing to undo."
-        )
-    name = newest["file_name"]
-    if newest["undone"]:
-        return UndoResult(
-            False, f"{name} was already undone. Your library did not change."
-        )
-    if not newest["undo_point"]:
-        return UndoResult(
-            False,
-            f"{name} cannot be undone. It wrote nothing to your library, so "
-            "there is nothing to take back.",
-        )
-    try:
-        restore_point(conn, newest["undo_point"])
-    except (ValueError, sqlite3.Error) as exc:
-        if not newest["undoable"]:
+    target = next_undo(conn)
+    if target is None:
+        newest = newest_import(conn)
+        if newest is None:
+            return UndoResult(
+                False, "No phone file has come in yet, so there is nothing to undo."
+            )
+        name = newest["file_name"]
+        if newest["undone"]:
             return UndoResult(
                 False,
-                f"{name} cannot be undone now. Only the last {KEEP_POINTS} "
-                "changes are kept for an undo.",
+                f"{name} was undone already, and no other line in the list can "
+                "be undone.",
             )
+        return UndoResult(
+            False,
+            f"{name} cannot be undone. It wrote nothing to your library, or its "
+            f"undo is no longer kept (only the last {KEEP_POINTS} changes are).",
+        )
+    name = target["file_name"]
+    try:
+        restore_point(conn, target["undo_point"])
+    except (ValueError, sqlite3.Error) as exc:
         return UndoResult(False, f"{name} could not be undone: {exc}")
     return UndoResult(
         True,
