@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from core import models, phone_import, undo_journal
-from core.database import SCHEMA_VERSION
+from core.database import SCHEMA_VERSION, get_connection, schema_version
 from core.models import Recipe
 from ui import unit_conversion
 from ui.recipe_editor_logic import row_weight_grams
@@ -98,6 +98,39 @@ def run_schema_checks() -> None:
         str(sorted(tables)),
     )
     check("the schema version covers the import history", SCHEMA_VERSION >= 9, str(SCHEMA_VERSION))
+    runs_columns = {
+        row["name"] for row in conn.execute("PRAGMA table_info(phone_import_runs)")
+    }
+    check(
+        "the history can count a rename",
+        "name_changed" in runs_columns and "cone_changed" in runs_columns,
+        str(sorted(runs_columns)),
+    )
+    check("and the schema step is stamped", SCHEMA_VERSION >= 13, str(SCHEMA_VERSION))
+
+    # A database from before schema 13 has the history table without the two
+    # new counts. Opening it adds them, and the row keeps working.
+    old_folder = Path(tempfile.mkdtemp(prefix="phone_schema_old_"))
+    old_db = old_folder / "old.db"
+    old = get_connection(old_db)
+    old.execute("ALTER TABLE phone_import_runs DROP COLUMN name_changed")
+    old.execute("ALTER TABLE phone_import_runs DROP COLUMN cone_changed")
+    old.execute("PRAGMA user_version = 12")
+    old.commit()
+    old.close()
+    reopened = get_connection(old_db)
+    old_columns = {row["name"] for row in reopened.execute("PRAGMA table_info(phone_import_runs)")}
+    check(
+        "an older database gains the rename count",
+        "name_changed" in old_columns and "cone_changed" in old_columns,
+        str(sorted(old_columns)),
+    )
+    check(
+        "and it is stamped with the new schema",
+        schema_version(reopened) == SCHEMA_VERSION,
+        str(schema_version(reopened)),
+    )
+    reopened.close()
 
 
 def run_reading_checks() -> None:
@@ -1877,10 +1910,27 @@ def run_name_cone_checks() -> None:
         "Cone: \u201ccone 6\u201d \u2192 \u201ccone 7\u201d" in preview,
         preview,
     )
-    phone_import.apply_import(conn, export, [row])
+    summary = phone_import.apply_import(conn, export, [row])
     after = models.get_recipe(conn, here.id)
     check("the recipe takes the name the preview showed", after.name == "Floating Blue 6", after.name)
     check("and the cone", after.target_cone == "cone 7", str(after.target_cone))
+    check(
+        "the summary counts the rename",
+        summary.name_changed == 1,
+        str(summary.name_changed),
+    )
+    check(
+        "and the new cone",
+        summary.cone_changed == 1,
+        str(summary.cone_changed),
+    )
+    check(
+        "the message names them as a sentence",
+        "Name and cone changed." in summary.message,
+        summary.message,
+    )
+    line = phone_import.history_entries(conn)[0]["what_changed"]
+    check("the history line names them", "name and cone changed" in line, line)
 
     # A new name alone, with the same rows and the same carried fields, is
     # still nothing to do: the copy here keeps its name and adds no history.

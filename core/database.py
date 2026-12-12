@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -159,8 +159,11 @@ CREATE TABLE IF NOT EXISTS phone_import_runs (
     older               INTEGER NOT NULL DEFAULT 0,
     conflicts           INTEGER NOT NULL DEFAULT 0,
     unmatched           TEXT NOT NULL DEFAULT '[]', -- JSON list of names, for the line
-    -- How many updated recipes changed each carried field. The history line
-    -- then says "note changed" instead of only "1 updated".
+    -- How many updated recipes changed each field. The history line then says
+    -- "note changed" instead of only "1 updated". A rename and a new cone are
+    -- named too: an update writes both over the copy here (schema 13).
+    name_changed        INTEGER NOT NULL DEFAULT 0,
+    cone_changed        INTEGER NOT NULL DEFAULT 0,
     notes_changed       INTEGER NOT NULL DEFAULT 0,
     tags_changed        INTEGER NOT NULL DEFAULT 0,
     batch_changed       INTEGER NOT NULL DEFAULT 0,
@@ -493,7 +496,10 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "undo_point": "undo_point INTEGER NOT NULL DEFAULT 0",
         "undone_at": "undone_at TEXT NOT NULL DEFAULT ''",
         "copy_path": "copy_path TEXT NOT NULL DEFAULT ''",
-        # Which carried fields the import changed, for the history line.
+        # Which fields the import changed, for the history line. A rename and
+        # a new cone are named too (schema 13).
+        "name_changed": "name_changed INTEGER NOT NULL DEFAULT 0",
+        "cone_changed": "cone_changed INTEGER NOT NULL DEFAULT 0",
         "notes_changed": "notes_changed INTEGER NOT NULL DEFAULT 0",
         "tags_changed": "tags_changed INTEGER NOT NULL DEFAULT 0",
         "batch_changed": "batch_changed INTEGER NOT NULL DEFAULT 0",

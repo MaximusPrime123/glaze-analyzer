@@ -1983,11 +1983,13 @@ used warns as well, in its own words, because its names may be just as far from
 this library's.
 
 Every press that brings a file in adds one line to a short history
-(`phone_import_runs`, schema 12): the file's name, the day the phone made it and
+(`phone_import_runs`, schema 13): the file's name, the day the phone made it and
 what it changed ("1 added", "2 updated", "1 already in your library", and any
-row it could not match). The line also names the carried fields that moved
-("note, tags and batch size changed"), from the `notes_changed`,
-`tags_changed` and `batch_changed` counts. The window shows the last five. A good import removes
+row it could not match). The line also names the fields that moved ("name, cone
+and note changed"), from the `name_changed`, `cone_changed`, `notes_changed`,
+`tags_changed` and `batch_changed` counts; the two new counts arrived in schema
+13, and an older database gains them when it opens. The same sentence follows
+the import message ("1 updated. Name and cone changed."). The window shows the last five. A good import removes
 the file, so the line and the copy in `data/phone_imports` are what is left
 of it; undoing the import does not remove the line. Undo marks it instead:
 `mark_runs_undone` (called from `restore_point`) sets `undone_at`, and the line
@@ -2003,9 +2005,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (304 checks) and
+New suites: `verify_phone_import` (312 checks) and
 `verify_phone_import_dialog` (150 checks).
-All 3823 automated checks pass across 83 suites.
+All 3831 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

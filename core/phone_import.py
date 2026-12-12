@@ -193,6 +193,9 @@ class ImportSummary:
     older: int = 0
     conflicts: int = 0
     # How many updated recipes had each carried field changed by this import.
+    # The name and cone an update wrote over the copy here (schema 13).
+    name_changed: int = 0
+    cone_changed: int = 0
     notes_changed: int = 0
     tags_changed: int = 0
     batch_changed: int = 0
@@ -200,8 +203,12 @@ class ImportSummary:
 
     @property
     def fields_changed(self) -> list[str]:
-        """The carried fields at least one updated recipe changed."""
+        """The fields at least one updated recipe changed."""
         names = []
+        if self.name_changed:
+            names.append("name")
+        if self.cone_changed:
+            names.append("cone")
         if self.notes_changed:
             names.append("note")
         if self.tags_changed:
@@ -842,8 +849,12 @@ def _write_rows(
         recipe_id = models._write_recipe(conn, recipe, items)
         written = models.get_recipe(conn, recipe_id)
         if action == UPDATE and here is not None and written is not None:
-            # The history says which carried fields really moved, not just
-            # that a recipe was updated.
+            # The history says which fields really moved, not just that a
+            # recipe was updated.
+            if written.name != here.name:
+                summary.name_changed += 1
+            if (written.target_cone or "") != (here.target_cone or ""):
+                summary.cone_changed += 1
             if written.notes != here.notes:
                 summary.notes_changed += 1
             if written.tags != here.tags:
@@ -1056,9 +1067,9 @@ def record_import(
     """Keep one line of history: which file came in and what it changed."""
     conn.execute(
         "INSERT INTO phone_import_runs (file_name, made, added, copied, updated, "
-        "same, skipped, older, conflicts, unmatched, notes_changed, "
-        "tags_changed, batch_changed) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "same, skipped, older, conflicts, unmatched, name_changed, cone_changed, "
+        "notes_changed, tags_changed, batch_changed) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             export.path.name if export.path is not None else "",
             export.made,
@@ -1070,6 +1081,8 @@ def record_import(
             summary.older,
             summary.conflicts,
             json.dumps(sorted(set(summary.unmatched))),
+            summary.name_changed,
+            summary.cone_changed,
             summary.notes_changed,
             summary.tags_changed,
             summary.batch_changed,
@@ -1200,6 +1213,10 @@ def history_entries(conn: sqlite3.Connection, limit: int = 5) -> list[dict]:
             conflicts=row["conflicts"],
         )
         fields = []
+        if row["name_changed"]:
+            fields.append("name")
+        if row["cone_changed"]:
+            fields.append("cone")
         if row["notes_changed"]:
             fields.append("note")
         if row["tags_changed"]:

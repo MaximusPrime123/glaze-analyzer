@@ -898,8 +898,10 @@ Things to know:
   not appear in that list.
 - The window keeps a short list of the last five imports under the table, in
   **Earlier imports**: the file's name, the day the phone made it, and what it
-  changed, such as "1 added" or "2 updated", and which carried fields moved,
-  such as "note, tags and batch size changed". A good import removes the file, but the copy
+  changed, such as "1 added" or "2 updated", and which fields moved, such as
+  "note, tags and batch size changed" or "name and cone changed". The message
+  after an import names the same fields, as in "1 updated. Name and cone
+  changed." A good import removes the file, but the copy
   in `data\phone_imports` stays, so that line and that copy are what is left
   of it. Undo does not remove the line; it marks it **undone**.
 
