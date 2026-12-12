@@ -1688,6 +1688,191 @@ try:
         check("then the button goes off", not walked.undo_button.isEnabled())
     finally:
         walk_conn.close()
+    print("== the rows follow a change to the library ==")
+    lib_conn = get_connection(folder / "library-change.db")
+    try:
+        seed_materials(lib_conn)
+        lib_silica = models.get_material_by_name(lib_conn, "Silica")
+        phone_import.remember_match(lib_conn, "Kryptonite", lib_silica.id)
+        change_path = folder / "phone-recipes-library.json"
+        change_path.write_text(
+            json.dumps(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-24",
+                    "materials": "database",
+                    "recipes": [
+                        {
+                            "id": "phone-library-1",
+                            "name": "Library Change",
+                            "cone": "cone 6",
+                            "savedAt": 1766200000000,
+                            "unit": "percent",
+                            "items": [{"name": "Kryptonite", "amount": 10}],
+                        },
+                        {
+                            "id": "phone-library-2",
+                            "name": "Second Change",
+                            "cone": "cone 6",
+                            "savedAt": 1766200000000,
+                            "unit": "percent",
+                            "items": [{"name": "Wondrium", "amount": 10}],
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        change = PhoneImportDialog(lib_conn)
+        check(
+            "a file with a saved answer and an unknown name is read",
+            change.load_file(change_path) is True,
+        )
+        check(
+            "both recipes get a row",
+            change.table.rowCount() == 2,
+            str(change.table.rowCount()),
+        )
+
+        def lists(dialog: PhoneImportDialog, row: int):
+            box = dialog.table.cellWidget(row, 2)
+            return (
+                box.findChildren(dialog_module.QComboBox) if box is not None else []
+            )
+
+        def labels(dialog: PhoneImportDialog, row: int):
+            box = dialog.table.cellWidget(row, 2)
+            return box.findChildren(dialog_module.QLabel) if box is not None else []
+
+        def offered(dialog: PhoneImportDialog, row: int) -> list[str]:
+            combos = lists(dialog, row)
+            if not combos:
+                return []
+            return [combos[0].itemText(i) for i in range(combos[0].count())]
+
+        check(
+            "the saved answer is on its row before the change",
+            any("saved answer" in label.text() for label in labels(change, 0)),
+            str([label.text() for label in labels(change, 0)]),
+        )
+        # The user leaves the first recipe out, then the library changes.
+        change.table.item(0, 4).setCheckState(Qt.CheckState.Unchecked)
+        check(
+            "a material added later is not in a list read before it",
+            "Frostite" not in offered(change, 1),
+            str(offered(change, 1)),
+        )
+        models.add_material(
+            lib_conn,
+            models.Material(id=None, name="Frostite", category="opacifier"),
+        )
+        change.refresh_library()
+        check(
+            "a material added while the window is open is offered after the check",
+            "Frostite" in offered(change, 1),
+            str(offered(change, 1)),
+        )
+        check(
+            "and the row the user left out stays left out",
+            cell(change, 0, 1) == "Left out by you \u2014 not brought in"
+            and change.table.item(0, 4).checkState() == Qt.CheckState.Unchecked,
+            cell(change, 0, 1),
+        )
+
+        # A pick that points at a material the library then loses must not
+        # stay in the plan: the row would try to write a material that is gone.
+        tio2 = models.get_material_by_name(lib_conn, "Frostite")
+        combos = lists(change, 1)
+        combos[0].setCurrentIndex(combos[0].findData(tio2.id))
+        check(
+            "the pick for the unknown name is saved",
+            phone_import.saved_matches(lib_conn).get("wondrium") == tio2.id,
+            str(phone_import.saved_matches(lib_conn)),
+        )
+        models.delete_material(lib_conn, tio2.id)
+        change.refresh_library()
+        check(
+            "a deleted material takes its answer with it",
+            "wondrium" not in phone_import.saved_matches(lib_conn),
+            str(phone_import.saved_matches(lib_conn)),
+        )
+        check(
+            "and the row asks for the name again",
+            cell(change, 1, 2) == "Wondrium" and bool(lists(change, 1)),
+            cell(change, 1, 2) + " / " + str(len(lists(change, 1))),
+        )
+        check(
+            "the deleted material is not in its list",
+            "Frostite" not in offered(change, 1)
+            and offered(change, 1)[:1] == ["Leave it out"],
+            str(offered(change, 1)),
+        )
+        check(
+            "and the row is skipped, not written with a missing id",
+            cell(change, 1, 1).startswith("Skip"),
+            cell(change, 1, 1),
+        )
+
+        # A rename can give the library the phone's own name, which settles
+        # the row without a pick at all.
+        lib_silica = models.get_material_by_name(lib_conn, "Silica")
+        lib_silica.name = "Kryptonite"
+        models.update_material(lib_conn, lib_silica)
+        change.refresh_library()
+        check(
+            "a material renamed to the phone's name matches the row",
+            cell(change, 0, 2) == "" and change.table.cellWidget(0, 2) is None,
+            cell(change, 0, 2)
+            + " / "
+            + ("list" if change.table.cellWidget(0, 2) else "empty"),
+        )
+        check(
+            "and no saved answer is shown for it",
+            not any("saved answer" in label.text() for label in labels(change, 0)),
+            str([label.text() for label in labels(change, 0)]),
+        )
+        check(
+            "the renamed material is in the other row's list, under its new name",
+            "Kryptonite" in offered(change, 1) and "Silica" not in offered(change, 1),
+            str(offered(change, 1)),
+        )
+
+        models.delete_material(
+            lib_conn, models.get_material_by_name(lib_conn, "Kryptonite").id
+        )
+        change.refresh_library()
+        check(
+            "a deleted match drops the saved answer too",
+            "kryptonite" not in phone_import.saved_matches(lib_conn),
+            str(phone_import.saved_matches(lib_conn)),
+        )
+        check(
+            "and its row asks for the name again",
+            cell(change, 0, 2) == "Kryptonite" and bool(lists(change, 0)),
+            cell(change, 0, 2) + " / " + str(len(lists(change, 0))),
+        )
+        check(
+            "with both rows still in file order",
+            change.table.rowCount() == 2 and cell(change, 1, 0) == "Second Change",
+            cell(change, 1, 0),
+        )
+        check(
+            "and the left-out row still left out",
+            cell(change, 0, 1) == "Left out by you \u2014 not brought in",
+            cell(change, 0, 1),
+        )
+
+        no_file = PhoneImportDialog(lib_conn)
+        no_file.refresh_library()
+        check(
+            "a check with no file does nothing",
+            no_file.table.rowCount() == 0,
+            str(no_file.table.rowCount()),
+        )
+    finally:
+        lib_conn.close()
+
 finally:
     conn.close()
     shutil.rmtree(folder, ignore_errors=True)

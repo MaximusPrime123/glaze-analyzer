@@ -10,7 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -274,6 +274,35 @@ class PhoneImportDialog(QDialog):
         self._fill(rows)
         self._show_list_warning()
         return True
+
+    def refresh_library(self) -> None:
+        """Read the library and the saved answers again, then plan again.
+
+        A material can be added, renamed or deleted while this window is open.
+        The lists in each row and the answers kept from earlier files were read
+        when the file was, so a row could offer a material that has gone or
+        miss one that has come. Read both again, then plan the file again; each
+        row keeps its own ticks.
+        """
+        if self._export is None:
+            return
+        self._saved_answers = phone_import.saved_matches(self._conn)
+        # Every answer made in this window was saved as it was made, and a
+        # deleted material takes its answer with it, so the saved answers are
+        # the whole truth for the names this library does not have.
+        self._matches = dict(self._saved_answers)
+        self._replan_rows()
+
+    def changeEvent(self, event) -> None:
+        """Check the file again when the window comes back to the front.
+
+        The library can change while this window is open: a material added,
+        renamed or deleted in another window. The rows and the saved answers
+        were read from the library as it was then, so they are read again now.
+        """
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self.refresh_library()
 
     def delete_phone_file(self) -> None:
         """Delete the chosen phone file, after asking. The library is untouched."""
@@ -621,9 +650,10 @@ class PhoneImportDialog(QDialog):
             return
         self._matches[name] = dialog.created_material.id
         phone_import.remember_match(self._conn, name, dialog.created_material.id)
-        # The plan is made again, and the cell drops the list once its last
-        # name is answered, so the row no longer looks missing.
-        self._replan_rows()
+        # The material list in this library has a new entry, so the file is
+        # read against it. The plan is made again, and the cell drops the list
+        # once its last name is answered, so the row no longer looks missing.
+        self.refresh_library()
 
     def _replan_rows(self) -> None:
         """Plan the file again after a choice, and keep the user's ticks."""

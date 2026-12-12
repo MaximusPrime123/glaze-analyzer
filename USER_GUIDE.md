@@ -854,8 +854,11 @@ Things to know:
   and shows the material, so you can see where the answer came from. Change
   it from the same list, or choose **Forget this saved answer**: the row then
   asks for the name again, and so will the next file. The answer also goes if
-  you delete that material from your library. The row, the line under the
-  table and **Bring these in** follow your choice at once.
+  you delete that material from your library. If a material is added, renamed
+  or deleted while this window is open, the window reads the library and the
+  saved answers again when you come back to it, so each row is up to date.
+  The row, the line under the table and **Bring these in** follow your choice
+  at once.
 - The file names each recipe's unit, **grams** or **percent**, so a fixed-gram
   recipe comes back a gram recipe. An older file that does not say keeps the
   unit your copy already has.

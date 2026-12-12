@@ -2077,6 +2077,12 @@ answer`, with the pick below it. The list holds this library's materials plus
 `forget_match`, drops the answer from the window and plans again, so the name
 is one to answer and the next file asks for it too.
 
+A material can be added, renamed or deleted while the window is open, and the
+rows would then offer one that has gone or miss one that has come.
+`refresh_library` reads `saved_matches` and the library again, then plans the
+file again; each row keeps its own ticks. The window calls it when it comes
+back to the front, and after it adds a material from a row.
+
 Each row also shows the time the phone saved that recipe, in the **Phone
 saved** column: `phone_import.saved_text` writes it as `YYYY-MM-DD HH:MM`, or
 `no time in the file` when an older phone app did not send one. A row kept as
@@ -2110,8 +2116,8 @@ only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (403 checks) and
-`verify_phone_import_dialog` (267 checks).
-All 4039 automated checks pass across 83 suites.
+`verify_phone_import_dialog` (286 checks).
+All 4058 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 
