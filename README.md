@@ -1855,8 +1855,9 @@ in** is pressed.
 
 Three rules keep a second import from making copies: a phone id that came in
 before updates its recipe (schema 8 adds `phone_imports` for that), a recipe
-with the same name and the same rows is left alone, and a recipe with the same
-name but different rows is added as "Name (phone)". Rows are matched to
+with the same name and the same rows is left alone unless its note, tags or
+batch size changed, and a recipe with the same name but different rows is
+added as "Name (phone)". Rows are matched to
 materials by name, then by alias; a material the library does not have is
 refused and named in the summary, never invented. A recipe the phone copied
 out of this library carries this program's id in its own (`desktop-<id>`,
@@ -1908,8 +1909,11 @@ carries the time the phone last saved it, and a file that is not newer than
 the copy in the library is skipped as an older copy -- an old file cannot
 write over newer work. A phone recipe whose rows match the copy that came in
 before is skipped as the same, even when its name or cone changed on the phone,
-so an unchanged recipe never adds a history entry. A changed row still updates
-the recipe and records one entry.
+so an unchanged recipe never adds a history entry. Its note, tags, batch weight
+and batch unit are a different matter: the phone has no other way to send
+those, so a carried change updates the recipe even when the rows match, and the
+preview names each field first. A changed row still updates the recipe and
+records one entry.
 
 A file whose recipes are all here still has its button: pressing it writes
 nothing, records each phone id and removes the file, so a later changed export
@@ -1980,9 +1984,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (241 checks) and
+New suites: `verify_phone_import` (249 checks) and
 `verify_phone_import_dialog` (132 checks).
-All 3742 automated checks pass across 83 suites.
+All 3750 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

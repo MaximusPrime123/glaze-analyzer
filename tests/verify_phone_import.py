@@ -1088,6 +1088,66 @@ def run_preview_checks() -> None:
     )
 
 
+def run_same_rows_checks() -> None:
+    print("== a note that comes in when the rows are the same ==")
+    conn = seeded_conn("phone_same_rows")
+    folder = Path(tempfile.mkdtemp(prefix="phone_same_rows_"))
+    first = _write_carried_file(folder, "phone-recipes-r1.json")
+    phone_import.apply_import(conn, phone_import.read_export(first))
+
+    # The same amount, so the rows do not change. The note, tag and batch do,
+    # and the phone has no other way to send them.
+    second = _write_carried_file(
+        folder,
+        "phone-recipes-r2.json",
+        saved=1765500001000,
+        notes="Second note",
+        tags="red",
+        weight=5.0,
+        unit="lb",
+    )
+    export = phone_import.read_export(second)
+    row = phone_import.plan_import(conn, export)[0]
+    check(
+        "the same rows still plan an update",
+        row.action == phone_import.UPDATE,
+        row.action,
+    )
+    check(
+        "and the preview names the new note",
+        "Second note" in row.preview_text,
+        row.preview_text,
+    )
+    summary = phone_import.apply_import(conn, export)
+    check("the import writes it", summary.updated == 1, summary.message)
+    done = [r for r in models.list_recipes(conn) if r.name == "Carried Glaze"][0]
+    check("the note arrives", done.notes == "Second note", done.notes)
+    check("the tags arrive", done.tags == "red", done.tags)
+    check(
+        "the batch arrives with its unit",
+        (done.batch_weight, done.batch_weight_unit) == (5.0, "lb"),
+        str((done.batch_weight, done.batch_weight_unit)),
+    )
+    line = phone_import.history_entries(conn)[0]["what_changed"]
+    check(
+        "the history names the fields",
+        "note, tags and batch size changed" in line,
+        line,
+    )
+
+    settled = _write_carried_file(
+        folder,
+        "phone-recipes-r3.json",
+        saved=1765500002000,
+        notes="Second note",
+        tags="red",
+        weight=5.0,
+        unit="lb",
+    )
+    again = phone_import.plan_import(conn, phone_import.read_export(settled))[0]
+    check("a file with nothing new is the same", again.action == phone_import.SAME, again.action)
+
+
 def run_history_field_checks() -> None:
     print("== the history says which fields changed ==")
     conn = seeded_conn("phone_history_fields")
@@ -1412,6 +1472,7 @@ def main() -> int:
     run_single_copy_checks()
     run_carried_checks()
     run_preview_checks()
+    run_same_rows_checks()
     run_history_field_checks()
     run_undo_carried_checks()
     run_unit_end_to_end_checks()

@@ -867,11 +867,12 @@ Things to know:
   library do not change.
 - Each recipe carries the time the phone saved it. A file that is not newer
   than your copy is skipped, so an old file cannot write over newer work.
-- A recipe whose rows are the same as your copy is skipped, so it adds no
-  history entry. That happens even when its name, cone, note, tags or batch
-  size differs, on either side: change a row as well if you want those to come
-  in. A recipe whose rows changed on the phone is updated, and that change
-  goes into **File → Recipe history…**.
+- A recipe whose rows, note, tags and batch size are the same as your copy
+  adds no history entry, even when its name or cone changed on the phone. A
+  note, tag or batch size that did change still comes in, and the line under
+  the table names it before you press **Bring these in**. A recipe whose rows
+  changed on the phone is updated too, and that change goes into **File →
+  Recipe history…**.
 - If you changed that recipe here after the last import, the window keeps
   your copy and says so. Nothing is written for it. Each such recipe has
   its own tick in the **Replace?** column, and it starts unticked. Tick only
@@ -901,16 +902,15 @@ batch.
 
 1. On the phone, open that recipe. In **Notes**, replace `cone 6 test` with
    `Fired well at cone 6`. In **Tags**, type `blue, matte`. In **Batch weight**,
-   type `2000` with unit `g`. Change Silica from 30 to 35 as well, or the
-   window sees the same rows and writes nothing. Tap **Save recipe**, then
-   **Export…**.
+   type `2000` with unit `g`. Leave the rows as they are. Tap **Save recipe**,
+   then **Export…**.
 2. Send the file here and open **File → Import phone recipes…**.
 3. Select the recipe's row. The line under the table says `Your copy → the
    phone: Note: “cone 6 test” → “Fired well at cone 6”; Tags: “blue” →
    “blue,matte”; Batch weight: “1000 g” → “2000 g”.`
 4. Press **Bring these in**. Open the recipe: the note, tags and batch are
-   there, and Silica reads 35. The tags are stored as `blue,matte`, without
-   the space.
+   there, and the rows did not change. The tags are stored as `blue,matte`,
+   without the space.
 
 ## 32. Library archive
 

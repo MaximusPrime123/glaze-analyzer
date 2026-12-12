@@ -25,7 +25,9 @@ Three rules keep a second import from making copies:
   saved again as "desktop-desktop-<id>") updates that recipe the first time
   it comes back, instead of being added as a copy;
 * a recipe with the same name and the same rows, or rows already in the
-  library, is left alone ("same");
+  library, is left alone ("same") -- unless its note, tags or batch size
+  changed, which still comes in as an update, because the phone has no other
+  way to send those fields;
 * a phone recipe whose desktop copy was edited here after the last import is
   left alone too ("conflict"), because the phone's save time cannot know about
   that edit; the window can offer to replace the copy, and does not by default;
@@ -612,11 +614,15 @@ def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRo
                 # with the same numbers: 300 g is not 300 %.
                 and (recipe.unit is None or (here.amount_unit or "percent") == recipe.unit)
             ):
-                # The rows did not change on the phone. Write nothing: a save
-                # would bump the recipe and could add a history entry for an
-                # edit nobody made. A real phone edit has different rows, and
-                # a newer save time on its own is not a reason to write.
-                row.action = SAME
+                # The rows did not change. A note, tag or batch size that did
+                # is still an edit, and the phone has no other way to send it,
+                # so it is written: the preview names each field before the
+                # press. With no carried change, write nothing -- a save would
+                # bump the recipe and could add a history entry for an edit
+                # nobody made. A newer save time on its own is not a reason to
+                # write.
+                row.changes = carried_changes(here, recipe)
+                row.action = UPDATE if row.changes else SAME
             elif here is not None and _changed_here(conn, recipe.phone_id, here):
                 # The phone is newer going by its own clock, but this recipe
                 # was also edited here after the last import. The phone's time
