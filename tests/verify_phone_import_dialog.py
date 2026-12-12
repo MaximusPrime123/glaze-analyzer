@@ -689,6 +689,52 @@ try:
               bare.history_label.text())
     finally:
         fresh.close()
+    print("== a copy's line shows in full ==")
+    models.save_recipe(
+        conn,
+        Recipe(id=None, name="Copper Red", target_cone="cone 10"),
+        [(silica.id, 40.0, "percent", False)],
+    )
+    copy_file = folder / "phone-recipes-2026-12-08.json"
+    copy_file.write_text(
+        json.dumps(
+            {
+                "format": "glaze-phone-recipes",
+                "version": 1,
+                "made": "2026-12-08",
+                "materials": "database",
+                "recipes": [
+                    {
+                        "id": "phone-red",
+                        "name": "Copper Red",
+                        "cone": "cone 10",
+                        "items": [{"name": "Silica", "amount": 45}],
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    dialog_copy = PhoneImportDialog(conn)
+    check("the copy file is read", dialog_copy.load_file(copy_file) is True)
+    line = cell(dialog_copy, 0, 1)
+    check(
+        "the copy's line names the new recipe in full",
+        line.startswith(
+            "Add as a copy, because a recipe with this name is already different:"
+        )
+        and '"Copper Red (phone)"' in line,
+        line,
+    )
+    check(
+        "the line wraps, so its row is taller than one line",
+        dialog_copy.table.wordWrap()
+        and dialog_copy.table.rowHeight(0)
+        > dialog_copy.table.fontMetrics().height() + 4,
+        f"row {dialog_copy.table.rowHeight(0)} high, "
+        f"one line {dialog_copy.table.fontMetrics().height()}",
+    )
+
     print("== the copies kept from phone files ==")
     copies_dir = folder / "copies_test"
     copies_conn = get_connection(copies_dir / "copies.db")

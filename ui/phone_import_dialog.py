@@ -81,6 +81,9 @@ class PhoneImportDialog(QDialog):
         )
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        # A copy's line names the new recipe, so it can be longer than its
+        # column. Let it wrap and let the row grow, rather than cut it short.
+        self.table.setWordWrap(True)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setColumnWidth(0, 210)
         self.table.setColumnWidth(1, 400)
@@ -230,6 +233,7 @@ class PhoneImportDialog(QDialog):
                     self.table.setItem(index, 3, QTableWidgetItem(""))
         finally:
             self._filling = False
+        self.table.resizeRowsToContents()
         self._refresh()
         self._show_selected_changes()
 
@@ -255,6 +259,8 @@ class PhoneImportDialog(QDialog):
             return
         row.replace = want
         self.table.item(index, 1).setText(row.action_text)
+        # The line is shorter after a tick, so the row can shrink again.
+        self.table.resizeRowsToContents()
         self._refresh()
 
     def _confirm_replace(self, row: phone_import.PlannedRow) -> bool:

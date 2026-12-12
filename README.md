@@ -1989,8 +1989,8 @@ only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (259 checks) and
-`verify_phone_import_dialog` (140 checks).
-All 3768 automated checks pass across 83 suites.
+`verify_phone_import_dialog` (143 checks).
+All 3771 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 
