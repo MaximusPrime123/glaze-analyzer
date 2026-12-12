@@ -1904,7 +1904,16 @@ time by accident; a file with a recipe that could not be matched is kept, so
 the material can be fixed and the same file tried again. A file with a recipe
 still in conflict, or one whose phone copy is older, is kept as well, and the
 message after the import names which reason kept it (`kept_reason`), so an
-unticked row is never reported as a material that was not found. Each phone
+unticked row is never reported as a material that was not found. The window's
+**Delete the file** button finishes that loop: it asks once, calls
+`delete_source_reason` (which refuses anything not named
+`phone-recipes-*.json`), and leaves the library alone. It sits at the far left of the button row, away from
+**Bring these in**, so the button that never writes to the library is not read
+as part of the import action. With no file read it is off, and the method
+behind it does nothing if it is called anyway. When a file stays, the warning
+gives its own reason: `delete_source_reason` says the name is not a phone file,
+that the file is not there, or that it may be open in another program, so a
+name that was refused is never reported as a file that moved. Each phone
 recipe carries the time the phone last saved it, and a file that is not newer
 than the copy in the library is skipped as an older copy -- an old file cannot
 write over newer work by itself. That row gets its own **Replace?** tick,
@@ -2005,9 +2014,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (312 checks) and
-`verify_phone_import_dialog` (150 checks).
-All 3831 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (320 checks) and
+`verify_phone_import_dialog` (167 checks).
+All 3856 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

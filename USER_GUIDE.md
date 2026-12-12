@@ -857,8 +857,10 @@ Things to know:
 - The file is removed after a good import, so it cannot come in twice. First a
   copy goes into `data\phone_imports` beside the database, so you can press
   **Choose the phone file…** and bring it in again if the import was wrong. If
-  a recipe names a material this program does not have, the file is kept. Fix
-  the material, then import the same file again.
+  a recipe names a material this program does not have, or one is in conflict
+  or older than your copy, the file is kept. Fix the material, then import the
+  same file again, or press **Delete the file**. That button asks once and
+  removes only the phone file; your library does not change.
 - Each kept copy adds a file to that folder, so **File → Phone import copies…**
   lists them with their size and date. **Bring this one in…** opens the import
   window on the copy you picked, so you do not have to find the file. **Delete

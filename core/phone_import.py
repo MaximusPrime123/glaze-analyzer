@@ -1392,7 +1392,7 @@ def kept_reason(rows: list[PlannedRow]) -> str:
                 f"{_count(skipped, 'recipe')} could not be matched to your materials."
             )
             return text
-        return text + ". Tick Replace? to use the phone's rows, or delete the file."
+        return text + ". Tick Replace? to use the phone's rows, or press Delete the file."
     return (
         f"The file was kept: {_count(skipped, 'recipe')} could not be matched to "
         "your materials."
@@ -1406,3 +1406,25 @@ def delete_file(path: Path | str) -> bool:
         return True
     except OSError:
         return False
+
+
+def delete_source_reason(path: Path | str) -> str:
+    """Delete a phone file the user chose to drop. '' when it went.
+
+    A file can be kept after an import (a conflict, an older copy, a material
+    that is missing) and then has to be dealt with by hand. The window's
+    Delete the file button calls this, and the name is checked first: this
+    removes a file, and a wrong one cannot be put back. Returns the sentence
+    that says why a file stayed, so the window never blames the wrong cause.
+    """
+    target = Path(path)
+    if not _is_export_name(target.name):
+        return f"{target.name} is not a phone recipe file, so it was not deleted."
+    if not target.is_file():
+        return f"{target.name} is not there any more, so there was nothing to delete."
+    if delete_file(target):
+        return ""
+    return (
+        f"{target.name} could not be deleted. It may be open in another program."
+    )
+

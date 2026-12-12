@@ -725,6 +725,64 @@ try:
               bare.history_label.text())
     finally:
         fresh.close()
+    print("== deleting the file from the window ==")
+    drop = phone_file(folder, "phone-recipes-2026-12-07.json", 33.0, saved_at=1765400000000)
+    dialog_del = PhoneImportDialog(conn)
+    asked_before = len(messages.asked)
+    dialog_del.delete_phone_file()
+    check(
+        "with no file the delete button asks nothing",
+        len(messages.asked) == asked_before,
+        str(messages.asked[asked_before:]),
+    )
+    check("and nothing is reported as deleted", dialog_del.summary_label.text() == "", dialog_del.summary_label.text())
+    check("the delete button is off with no file", not dialog_del.delete_button.isEnabled())
+    check(
+        "the delete button has a clear name",
+        dialog_del.delete_button.text() == "Delete the file",
+        dialog_del.delete_button.text(),
+    )
+    check("the file is read", dialog_del.load_file(drop) is True)
+    check("the delete button is on once a file is read", dialog_del.delete_button.isEnabled())
+    messages.answer = False
+    dialog_del.delete_phone_file()
+    check("a No keeps the file", drop.exists())
+    check("and the table keeps its rows", dialog_del.table.rowCount() == 1)
+    messages.answer = True
+    dialog_del.delete_phone_file()
+    check("a Yes removes the file", not drop.exists())
+    check("the table is cleared", dialog_del.table.rowCount() == 0)
+    check("the import button is off again", not dialog_del.import_button.isEnabled())
+    check(
+        "the window says what happened",
+        "was deleted" in dialog_del.summary_label.text(),
+        dialog_del.summary_label.text(),
+    )
+    check("and the button cannot be pressed twice", not dialog_del.delete_button.isEnabled())
+
+    print("== a file the button must not delete ==")
+    other = folder / "notes.json"
+    other.write_text(
+        json.dumps({"format": "glaze-phone-recipes", "version": 1, "recipes": []}),
+        encoding="utf-8",
+    )
+    dialog_bad = PhoneImportDialog(conn)
+    check("a file with another name is still read", dialog_bad.load_file(other) is True)
+    messages.answer = True
+    dialog_bad.delete_phone_file()
+    bad_warning = messages.shown[-1]
+    check(
+        "the warning names the name as the reason",
+        "not a phone recipe file" in bad_warning,
+        bad_warning,
+    )
+    check(
+        "and does not blame a move or a locked file",
+        "moved" not in bad_warning and "open in another program" not in bad_warning,
+        bad_warning,
+    )
+    check("the file stays where it is", other.exists())
+
     print("== a copy's line shows in full ==")
     models.save_recipe(
         conn,

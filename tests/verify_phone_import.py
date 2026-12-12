@@ -1944,6 +1944,54 @@ def run_name_cone_checks() -> None:
     check("and it previews nothing", quiet_row.preview_text == "", quiet_row.preview_text)
 
 
+def run_delete_source_checks() -> None:
+    print("== deleting a phone file the user chose to drop ==")
+    folder = Path(tempfile.mkdtemp(prefix="phone_delete_"))
+    good = folder / "phone-recipes-2026-12-12.json"
+    good.write_text("{}", encoding="utf-8")
+    check(
+        "a phone file can be deleted",
+        phone_import.delete_source_reason(good) == "",
+        phone_import.delete_source_reason(good),
+    )
+    check("and it is gone", not good.exists())
+
+    other = folder / "notes.json"
+    other.write_text("{}", encoding="utf-8")
+    check(
+        "a file with another name is refused",
+        phone_import.delete_source_reason(other) != "",
+        phone_import.delete_source_reason(other),
+    )
+    check("and stays where it is", other.exists())
+
+    check(
+        "a name that is not a phone file is the reason given",
+        "is not a phone recipe file" in phone_import.delete_source_reason(other),
+        phone_import.delete_source_reason(other),
+    )
+
+    missing = folder / "phone-recipes-2026-12-01.json"
+    check(
+        "a file that is not there is refused",
+        phone_import.delete_source_reason(missing) != "",
+        phone_import.delete_source_reason(missing),
+    )
+    check(
+        "and the reason is that it is not there, not a move",
+        "nothing to delete" in phone_import.delete_source_reason(missing),
+        phone_import.delete_source_reason(missing),
+    )
+
+    gone = folder / "phone-recipes-2026-12-11.json"
+    gone.write_text("{}", encoding="utf-8")
+    check(
+        "a good delete has no reason to give",
+        phone_import.delete_source_reason(gone) == "",
+        phone_import.delete_source_reason(gone),
+    )
+
+
 def run_failure_checks() -> None:
     print("== a failure halfway writes nothing ==")
     conn = seeded_conn("phone_failure")
@@ -2040,6 +2088,7 @@ def main() -> int:
     run_first_carried_checks()
     run_rows_changed_checks()
     run_name_cone_checks()
+    run_delete_source_checks()
     run_failure_checks()
     run_history_field_checks()
     run_undo_carried_checks()

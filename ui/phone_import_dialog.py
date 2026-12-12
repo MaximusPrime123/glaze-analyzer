@@ -128,8 +128,22 @@ class PhoneImportDialog(QDialog):
             "Bring these in", QDialogButtonBox.ButtonRole.AcceptRole
         )
         self.import_button.setEnabled(False)
+        # A file kept for a conflict, an older copy or a missing material has
+        # to be dealt with by hand; this is the way out without leaving the
+        # window to find it. It asks first, and the library never changes.
+        # ResetRole keeps it at the far left, away from Bring these in: the two
+        # look alike and sit side by side otherwise, and one of them writes to
+        # the library while the other never does.
+        self.delete_button = buttons.addButton(
+            "Delete the file", QDialogButtonBox.ButtonRole.ResetRole
+        )
+        self.delete_button.setEnabled(False)
+        self.delete_button.setToolTip(
+            "Remove the phone file. Nothing in your library changes."
+        )
         close_button = buttons.addButton("Close", QDialogButtonBox.ButtonRole.RejectRole)
         self.import_button.clicked.connect(self.do_import)
+        self.delete_button.clicked.connect(self.delete_phone_file)
         close_button.clicked.connect(self.reject)
         layout.addWidget(buttons)
 
@@ -171,10 +185,41 @@ class PhoneImportDialog(QDialog):
             return False
         rows = phone_import.plan_import(self._conn, export)
         self._export, self._rows = export, rows
+        self.delete_button.setEnabled(True)
         self.path_label.setText(f"{path.name} — made {export.made or 'on an unknown day'}")
         self._fill(rows)
         self._show_list_warning()
         return True
+
+    def delete_phone_file(self) -> None:
+        """Delete the chosen phone file, after asking. The library is untouched."""
+        if self._export is None or self._export.path is None:
+            return
+        path = self._export.path
+        answer = QMessageBox.question(
+            self,
+            "Import phone recipes",
+            f"Delete {path.name}? Nothing in your library changes.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        reason = phone_import.delete_source_reason(path)
+        if reason:
+            # The reason decides the sentence: a name that is not a phone file
+            # is not the same as a file that has already gone.
+            QMessageBox.warning(self, "Import phone recipes", reason)
+            return
+        self._export, self._rows = None, []
+        self.table.setRowCount(0)
+        self.path_label.setText(f"{path.name} \u2014 deleted.")
+        self.changes_label.setText("")
+        self.summary_label.setText(
+            f"{path.name} was deleted. Nothing in your library changed."
+        )
+        self.import_button.setEnabled(False)
+        self.delete_button.setEnabled(False)
 
     def _show_list_warning(self) -> None:
         """Say when the file's names may not be the names in this library."""
