@@ -220,7 +220,7 @@ class PhoneImportDialog(QDialog):
                 # A recipe that would overwrite work done here gets its own
                 # tick, unticked. The safe answer is to keep this program's
                 # copy, and one tick must never answer for another recipe.
-                if row.action == phone_import.CONFLICT:
+                if row.action in (phone_import.CONFLICT, phone_import.OLD):
                     row.replace = False
                     tick = QTableWidgetItem("")
                     tick.setFlags(
@@ -245,7 +245,7 @@ class PhoneImportDialog(QDialog):
         if index < 0 or index >= len(self._rows):
             return
         row = self._rows[index]
-        if row.action != phone_import.CONFLICT:
+        if row.action not in (phone_import.CONFLICT, phone_import.OLD):
             return
         want = item.checkState() == Qt.CheckState.Checked
         if want and not self._confirm_replace(row):
@@ -323,6 +323,7 @@ class PhoneImportDialog(QDialog):
         conflicts = sum(
             1 for row in rows if row.effective_action == phone_import.CONFLICT
         )
+        older = sum(1 for row in rows if row.effective_action == phone_import.OLD)
         self.import_button.setEnabled(bool(ready) or settled)
         if not rows:
             self.summary_label.setText("This file holds no recipes.")
@@ -330,11 +331,12 @@ class PhoneImportDialog(QDialog):
             self.summary_label.setText(
                 f"{len(rows)} recipe(s) in the file. {ready} will be brought in."
             )
-        elif conflicts:
+        elif conflicts or older:
             self.summary_label.setText(
                 f"{len(rows)} recipe(s) in the file. Nothing will be written for "
-                f"{conflicts} of them: your copy changed here since the last "
-                "import. Tick the recipes to replace with the phone's rows."
+                f"{conflicts + older} of them: your copy changed here since the "
+                "last import, or the phone's copy is older than yours. Tick the "
+                "recipes to replace with the phone's rows."
             )
         else:
             self.summary_label.setText(

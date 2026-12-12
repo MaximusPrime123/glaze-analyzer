@@ -865,8 +865,11 @@ Things to know:
   this copy** removes only the one you picked, after it asks. **Delete all but
   the newest 5** removes the older ones after it asks; the recipes in your
   library do not change.
-- Each recipe carries the time the phone saved it. A file that is not newer
-  than your copy is skipped, so an old file cannot write over newer work.
+- Each recipe carries the time the phone saved it. A recipe that is not newer
+  than your copy is kept as it is, so an old file cannot write over newer work
+  by itself. That recipe gets its own **Replace?** tick, unticked, and the file
+  stays until you tick it or delete the file. Tick it when the phone's clock
+  was behind and its copy is the one you want.
 - A recipe whose rows, note, tags and batch size are the same as your copy
   adds no history entry, even when its name or cone changed on the phone. A
   note, tag or batch size that did change still comes in, and the line under

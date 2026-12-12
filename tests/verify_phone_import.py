@@ -532,8 +532,13 @@ def run_plan_checks() -> None:
           phone_only.action == phone_import.ADD)
 
     print("== when the file can go ==")
-    check("a file with nothing skipped can be removed",
-          phone_import.may_delete_source([older_row]) is True)
+    check("an older copy keeps the file, so its work is not lost",
+          phone_import.may_delete_source([older_row]) is False)
+    older_row.replace = True
+    check("a ticked older copy is written instead",
+          older_row.effective_action == phone_import.UPDATE, older_row.effective_action)
+    check("and then the file can go", phone_import.may_delete_source([older_row]) is True)
+    older_row.replace = False
     skipped_row = phone_import.plan_import(
         conn5,
         phone_import.parse_export(text_of({
@@ -1500,6 +1505,25 @@ def run_kept_reason_checks() -> None:
         "a ticked conflict is not a reason to keep the file",
         phone_import.kept_reason([replaced]) == "",
         phone_import.kept_reason([replaced]),
+    )
+
+    older_row = phone_import.PlannedRow(recipe=recipe, action=phone_import.OLD)
+    older_text = phone_import.kept_reason([older_row])
+    check(
+        "an older copy is named as older",
+        "older than the copy here" in older_text,
+        older_text,
+    )
+    check(
+        "and the tick is offered for it",
+        "Replace?" in older_text,
+        older_text,
+    )
+    older_row.replace = True
+    check(
+        "a ticked older copy is not a reason to keep the file",
+        phone_import.kept_reason([older_row]) == "",
+        phone_import.kept_reason([older_row]),
     )
 
 

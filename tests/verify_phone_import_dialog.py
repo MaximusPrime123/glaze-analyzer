@@ -248,12 +248,43 @@ try:
         cell(dialog3, 0, 1) == "Older than the copy in your library — kept as it is",
         cell(dialog3, 0, 1),
     )
-    check("the button can still record and remove the file", dialog3.import_button.isEnabled())
+    check("the button can still record the file", dialog3.import_button.isEnabled())
+    check(
+        "the older recipe gets its own tick, unticked",
+        dialog3.table.item(0, 3).checkState() == Qt.CheckState.Unchecked,
+        str(dialog3.table.item(0, 3).checkState()),
+    )
     dialog3.do_import()
     check("the message says the older copy was kept",
           "1 older copy kept as it is" in messages.shown[-1], messages.shown[-1])
-    check("the file is gone", not older.exists())
+    check("the file stays, so a slow phone clock loses nothing", older.exists())
+    check(
+        "the message says why the file stays",
+        "older than the copy here" in messages.shown[-1],
+        messages.shown[-1],
+    )
     check("the rows did not change", models.get_recipe(conn, recipe_id).items[0].amount == 30.0)
+
+    # The phone's clock was behind, but the user can still take its copy.
+    messages.answer = True
+    tick_row(dialog3, 0)
+    check(
+        "a tick turns the older row into an update",
+        cell(dialog3, 0, 1) == "Update the recipe this phone recipe came in as before",
+        cell(dialog3, 0, 1),
+    )
+    check(
+        "and the question shows the amount that would replace the copy",
+        any("Silica 30 % \u2192 12 %" in text for text in messages.asked),
+        str(messages.asked[-1:]),
+    )
+    dialog3.do_import()
+    check(
+        "the phone's older amount is written",
+        models.get_recipe(conn, recipe_id).items[0].amount == 12.0,
+        str(models.get_recipe(conn, recipe_id).items[0].amount),
+    )
+    check("and then the file is gone", not older.exists())
 
     print("== the recipe was edited here after the last import ==")
     models.save_recipe(

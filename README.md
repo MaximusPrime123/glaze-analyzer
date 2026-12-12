@@ -1902,12 +1902,15 @@ does, with one undo point. `prune_copies(conn, keep=5)` in
 The file is removed after a good import, so it cannot be brought in a second
 time by accident; a file with a recipe that could not be matched is kept, so
 the material can be fixed and the same file tried again. A file with a recipe
-still in conflict is kept as well, and the message after the import names
-which of the two kept it (`kept_reason`), so an unticked row is never reported
-as a material that was not found. Each phone recipe
-carries the time the phone last saved it, and a file that is not newer than
-the copy in the library is skipped as an older copy -- an old file cannot
-write over newer work. A phone recipe whose rows match the copy that came in
+still in conflict, or one whose phone copy is older, is kept as well, and the
+message after the import names which reason kept it (`kept_reason`), so an
+unticked row is never reported as a material that was not found. Each phone
+recipe carries the time the phone last saved it, and a file that is not newer
+than the copy in the library is skipped as an older copy -- an old file cannot
+write over newer work by itself. That row gets its own **Replace?** tick,
+unticked: ticking it takes the phone's copy anyway, which is the way back when
+the phone's clock is behind, and only then can the file go. A phone recipe
+whose rows match the copy that came in
 before is skipped as the same, even when its name or cone changed on the phone,
 so an unchanged recipe never adds a history entry. Its note, tags, batch weight
 and batch unit are a different matter: the phone has no other way to send
@@ -1990,9 +1993,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (286 checks) and
-`verify_phone_import_dialog` (144 checks).
-All 3799 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (291 checks) and
+`verify_phone_import_dialog` (150 checks).
+All 3810 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

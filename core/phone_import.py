@@ -145,8 +145,13 @@ class PlannedRow:
 
     @property
     def effective_action(self) -> str:
-        """What will really happen: a replaced conflict is an update."""
-        if self.action == CONFLICT and self.replace:
+        """What will really happen: a ticked conflict or older copy is an update.
+
+        An older copy means the phone's clock is behind, not that the work is
+        worse. The tick is the user's answer to that, and the only way to take
+        it in; without the tick the copy here stays and the file stays too.
+        """
+        if self.action in (CONFLICT, OLD) and self.replace:
             return UPDATE
         return self.action
 
@@ -658,6 +663,7 @@ def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRo
             changes = carried_changes(here, recipe) if here is not None else []
             if older:
                 row.action = OLD
+                row.changes = changes
             elif (
                 here is not None
                 and _existing_signature(here) == _matched_signature(matched)
@@ -1192,10 +1198,13 @@ def may_delete_source(rows: list[PlannedRow]) -> bool:
     """True when every recipe in the file was dealt with, so the file can go.
 
     A skipped recipe (no row matched) keeps the file: the user may want to fix
-    the material and try the same file again.
+    the material and try the same file again. A conflict or an older copy keeps
+    it too: nothing from that row was read in, and a phone with a slow clock
+    can lose work when its file is thrown away. Ticking Replace? settles either
+    one, and then the file can go.
     """
     return bool(rows) and all(
-        row.effective_action not in (SKIP, CONFLICT) for row in rows
+        row.effective_action not in (SKIP, CONFLICT, OLD) for row in rows
     )
 
 
@@ -1304,26 +1313,31 @@ def _count(count: int, word: str) -> str:
 def kept_reason(rows: list[PlannedRow]) -> str:
     """Why the file stays, in the words the window shows. Empty when it can go.
 
-    Two things keep it: a recipe still in conflict (the copy changed here and
-    its Replace? tick is off), and a recipe with no row that matched a
+    Three things keep it: a recipe still in conflict (the copy changed here and
+    its Replace? tick is off), a recipe whose phone copy is older than the copy
+    here (its tick is off too), and a recipe with no row that matched a
     material. They are different problems and are named as such; the conflict
     used to be reported as a material that was not found.
     """
     conflicts = sum(1 for row in rows if row.effective_action == CONFLICT)
+    older = sum(1 for row in rows if row.effective_action == OLD)
     skipped = sum(1 for row in rows if row.effective_action == SKIP)
-    if not conflicts and not skipped:
+    if not conflicts and not older and not skipped:
         return ""
-    if conflicts and skipped:
-        return (
-            f"The file was kept: {_count(conflicts, 'recipe')} still in conflict "
-            "(tick Replace? to use the phone's rows), and "
-            f"{_count(skipped, 'recipe')} could not be matched to your materials."
-        )
-    if conflicts:
-        return (
-            f"The file was kept: {_count(conflicts, 'recipe')} still in conflict. "
-            "Tick Replace? to use the phone's rows, or delete the file."
-        )
+    if conflicts or older:
+        reasons = []
+        if conflicts:
+            reasons.append(f"{_count(conflicts, 'recipe')} still in conflict")
+        if older:
+            reasons.append(f"{_count(older, 'recipe')} older than the copy here")
+        text = "The file was kept: " + " and ".join(reasons)
+        if skipped:
+            text += (
+                ", and "
+                f"{_count(skipped, 'recipe')} could not be matched to your materials."
+            )
+            return text
+        return text + ". Tick Replace? to use the phone's rows, or delete the file."
     return (
         f"The file was kept: {_count(skipped, 'recipe')} could not be matched to "
         "your materials."
