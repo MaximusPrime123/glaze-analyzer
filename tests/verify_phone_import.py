@@ -1009,12 +1009,13 @@ def _write_carried_file(
     weight: float | None = 2000.0,
     unit: str = "g",
     include_carried: bool = True,
+    cone: str = "cone 6",
 ) -> Path:
     """One phone file with a note, tags and a batch, or without them."""
     recipe = {
         "id": "phone-carried-row",
         "name": "Carried Glaze",
-        "cone": "cone 6",
+        "cone": cone,
         "savedAt": saved,
         "items": [
             {"name": "Silica", "amount": amount},
@@ -1146,6 +1147,37 @@ def run_same_rows_checks() -> None:
     )
     again = phone_import.plan_import(conn, phone_import.read_export(settled))[0]
     check("a file with nothing new is the same", again.action == phone_import.SAME, again.action)
+
+    # The phone has no cone set, so its file sends an empty one. That is the
+    # file not saying, not the phone clearing the cone here.
+    no_cone = _write_carried_file(
+        folder,
+        "phone-recipes-r4.json",
+        saved=1765500003000,
+        notes="Third note",
+        tags="red",
+        weight=5.0,
+        unit="lb",
+        cone="",
+    )
+    no_cone_rows = phone_import.plan_import(conn, phone_import.read_export(no_cone))
+    check(
+        "a file with no cone still brings in its note",
+        no_cone_rows[0].action == phone_import.UPDATE,
+        no_cone_rows[0].action,
+    )
+    phone_import.apply_import(conn, phone_import.read_export(no_cone), no_cone_rows)
+    kept_cone = models.get_recipe(conn, done.id)
+    check(
+        "the cone here stays when the file sends none",
+        kept_cone.target_cone == "cone 6",
+        str(kept_cone.target_cone),
+    )
+    check(
+        "and the note still arrives",
+        kept_cone.notes == "Third note",
+        kept_cone.notes,
+    )
 
 
 def run_signature_checks() -> None:
@@ -1554,6 +1586,106 @@ def run_unit_checks() -> None:
     )
 
 
+def run_first_carried_checks() -> None:
+    print("== a first file that matches a recipe already here ==")
+    conn = seeded_conn("phone_first_carried")
+    folder = Path(tempfile.mkdtemp(prefix="phone_first_carried_"))
+    recipe_id = models.save_recipe(
+        conn,
+        models.Recipe(
+            id=None,
+            name="Carried Glaze",
+            target_cone="cone 6",
+            notes="typed here",
+            tags="",
+            batch_weight=1000.0,
+            batch_weight_unit="g",
+        ),
+        [
+            (models.get_material_by_name(conn, "Silica").id, 25.0, "percent", False),
+            (
+                models.get_material_by_name(conn, "Cobalt Oxide").id,
+                1.0,
+                "percent",
+                True,
+            ),
+        ],
+    )
+    check(
+        "the phone has no import record yet",
+        conn.execute("SELECT COUNT(*) FROM phone_imports").fetchone()[0] == 0,
+    )
+
+    # Same rows, same note, tags and batch: nothing to do, as before.
+    settled = _write_carried_file(
+        folder,
+        "phone-recipes-first-same.json",
+        notes="typed here",
+        tags="",
+        weight=1000.0,
+    )
+    settled_row = phone_import.plan_import(conn, phone_import.read_export(settled))[0]
+    check(
+        "the same rows and fields are still left alone",
+        settled_row.action == phone_import.SAME,
+        settled_row.action,
+    )
+
+    # Same rows, but the phone's note, tags and batch are new.
+    changed = _write_carried_file(
+        folder,
+        "phone-recipes-first-changed.json",
+        notes="from the phone",
+        tags="blue, matte",
+        weight=2000.0,
+    )
+    export = phone_import.read_export(changed)
+    row = phone_import.plan_import(conn, export)[0]
+    check(
+        "its note, tags and batch plan an update",
+        row.action == phone_import.UPDATE,
+        row.action,
+    )
+    check(
+        "the row points at the recipe already here",
+        row.recipe_id == recipe_id,
+        str(row.recipe_id),
+    )
+    check("the preview names the note", "from the phone" in row.preview_text, row.preview_text)
+    check("the preview names the tags", "blue,matte" in row.preview_text, row.preview_text)
+    check("the preview names the batch", "2000 g" in row.preview_text, row.preview_text)
+    check("the file can go once it is in", phone_import.may_delete_source([row]))
+
+    summary = phone_import.apply_import(conn, export, [row])
+    check("the import writes one update", summary.updated == 1, summary.message)
+    done = models.get_recipe(conn, recipe_id)
+    check("the phone's note arrives", done.notes == "from the phone", done.notes)
+    check("the phone's tags arrive", done.tags == "blue,matte", done.tags)
+    check(
+        "the phone's batch arrives",
+        (done.batch_weight, done.batch_weight_unit) == (2000.0, "g"),
+        str((done.batch_weight, done.batch_weight_unit)),
+    )
+    check(
+        "it adds no second copy of the recipe",
+        len([r for r in models.list_recipes(conn) if r.name.lower() == "carried glaze"]) == 1,
+        str([r.name for r in models.list_recipes(conn)]),
+    )
+    check(
+        "the message names the fields",
+        "Note, tags and batch size changed." in summary.message,
+        summary.message,
+    )
+    # The same file again: its save time is not newer than the record's, so
+    # it is an older copy, and either way nothing is written twice.
+    again = phone_import.plan_import(conn, phone_import.read_export(changed))[0]
+    check(
+        "a second look at the same file writes nothing new",
+        again.action in (phone_import.SAME, phone_import.OLD),
+        again.action,
+    )
+
+
 def main() -> int:
     run_schema_checks()
     run_reading_checks()
@@ -1573,6 +1705,7 @@ def main() -> int:
     run_preview_checks()
     run_same_rows_checks()
     run_signature_checks()
+    run_first_carried_checks()
     run_history_field_checks()
     run_undo_carried_checks()
     run_unit_end_to_end_checks()

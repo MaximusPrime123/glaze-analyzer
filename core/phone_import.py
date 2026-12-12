@@ -695,9 +695,19 @@ def plan_import(conn: sqlite3.Connection, export: PhoneExport) -> list[PlannedRo
         ).fetchone()
         existing = models.get_recipe(conn, other["id"]) if other is not None else None
         if existing is not None:
+            changes = carried_changes(existing, recipe)
             if _existing_signature(existing) == _matched_signature(matched):
-                row.action = SAME
-                row.recipe_id = existing.id
+                if changes:
+                    # The same rows, and no record of this phone id: a first
+                    # file, or one after a database backup was restored. The
+                    # phone has no other way to send the note, tags and batch,
+                    # so they come in as an update, not as a silent "same".
+                    row.action = UPDATE
+                    row.recipe_id = existing.id
+                    row.changes = changes
+                else:
+                    row.action = SAME
+                    row.recipe_id = existing.id
             else:
                 row.action = COPY
                 row.new_name = _unique_copy_name(conn, recipe.name)
@@ -787,7 +797,11 @@ def apply_import(
         recipe = models.Recipe(
             id=row.recipe_id if action == UPDATE else None,
             name=row.new_name or row.recipe.name,
-            target_cone=row.recipe.cone or None,
+            # An empty cone means the file does not say -- an older phone app,
+            # or a recipe saved on the phone with no cone. An update then keeps
+            # the cone the copy here has, like a field the file leaves out.
+            target_cone=row.recipe.cone
+            or (here.target_cone if here is not None else None),
             amount_unit=unit,
             notes=_kept(row.recipe.notes, here.notes if here is not None else ""),
             tags=_kept(row.recipe.tags, here.tags if here is not None else ""),
