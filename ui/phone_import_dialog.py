@@ -59,6 +59,11 @@ class PhoneImportDialog(QDialog):
         # material: "sum" or "first". Planning reads the file again, so this
         # is put back on every plan, including the one the press makes.
         self._merges: dict[tuple[str, int], str] = {}
+        # A percent total the user settled here, by phone recipe id: "hundred"
+        # for the base rows scaled to 100, "kept" for the amounts left as the
+        # file sent them. Planning reads the file again, so this is put back
+        # on every plan, including the one the press makes.
+        self._totals: dict[str, str] = {}
         # The user's own answer for a phone name this library does not have:
         # the name, lower case, mapped to a material here. The answers given
         # before come back with every file, so a name is answered once; a
@@ -128,37 +133,75 @@ class PhoneImportDialog(QDialog):
         self.total_label.setVisible(False)
         layout.addWidget(self.total_label)
 
-        # A material that two names would write can be settled here, before
-        # the press: one row with the amounts added, or the first row alone.
-        # The buttons act on the selected recipe and say which material they
-        # will settle, so there is no guess about what a press will change.
+        # Two kinds of fix the user can make before the press: a material that
+        # two names would write, and a percent recipe whose base rows do not
+        # read 100. Each pair of buttons acts on the selected recipe and says
+        # what it will change, so there is no guess about what a press will do.
         self.settle_box = QWidget(self)
         settle = QVBoxLayout(self.settle_box)
         settle.setContentsMargins(0, 0, 0, 0)
-        settle.setSpacing(2)
-        self.settle_label = QLabel("", self.settle_box)
+        settle.setSpacing(4)
+
+        self.repeat_box = QWidget(self.settle_box)
+        repeat = QVBoxLayout(self.repeat_box)
+        repeat.setContentsMargins(0, 0, 0, 0)
+        repeat.setSpacing(2)
+        self.settle_label = QLabel("", self.repeat_box)
         self.settle_label.setWordWrap(True)
         self.settle_label.setStyleSheet("color: #444;")
-        settle.addWidget(self.settle_label)
-        settle_buttons = QHBoxLayout()
-        self.merge_button = QPushButton("Add the amounts into one row", self.settle_box)
+        repeat.addWidget(self.settle_label)
+        repeat_buttons = QHBoxLayout()
+        self.merge_button = QPushButton("Add the amounts into one row", self.repeat_box)
         self.merge_button.setToolTip(
             "Write one row for this material, with the two amounts added."
         )
         self.merge_button.clicked.connect(
             lambda: self.settle_duplicate(phone_import.MERGE_SUM)
         )
-        self.keep_button = QPushButton("Keep the first row", self.settle_box)
+        self.keep_button = QPushButton("Keep the first row", self.repeat_box)
         self.keep_button.setToolTip(
             "Write the first row for this material and drop the rows after it."
         )
         self.keep_button.clicked.connect(
             lambda: self.settle_duplicate(phone_import.MERGE_FIRST)
         )
-        settle_buttons.addWidget(self.merge_button)
-        settle_buttons.addWidget(self.keep_button)
-        settle_buttons.addStretch(1)
-        settle.addLayout(settle_buttons)
+        repeat_buttons.addWidget(self.merge_button)
+        repeat_buttons.addWidget(self.keep_button)
+        repeat_buttons.addStretch(1)
+        repeat.addLayout(repeat_buttons)
+        settle.addWidget(self.repeat_box)
+
+        self.total_box = QWidget(self.settle_box)
+        total = QVBoxLayout(self.total_box)
+        total.setContentsMargins(0, 0, 0, 0)
+        total.setSpacing(2)
+        self.settle_total_label = QLabel("", self.total_box)
+        self.settle_total_label.setWordWrap(True)
+        self.settle_total_label.setStyleSheet("color: #444;")
+        total.addWidget(self.settle_total_label)
+        # The same two words as the warning above the table, so the fix and
+        # the number it changes read as one thing.
+        total_buttons = QHBoxLayout()
+        self.hundred_button = QPushButton("Make them add up to 100", self.total_box)
+        self.hundred_button.setToolTip(
+            "Scale every base row so the recipe reads 100 %, and keeps the "
+            "share each row has now."
+        )
+        self.hundred_button.clicked.connect(
+            lambda: self.settle_total(phone_import.TOTAL_HUNDRED)
+        )
+        self.leave_total_button = QPushButton("Leave them as they are", self.total_box)
+        self.leave_total_button.setToolTip(
+            "Write the amounts this file sent, with their own total."
+        )
+        self.leave_total_button.clicked.connect(
+            lambda: self.settle_total(phone_import.TOTAL_KEPT)
+        )
+        total_buttons.addWidget(self.hundred_button)
+        total_buttons.addWidget(self.leave_total_button)
+        total_buttons.addStretch(1)
+        total.addLayout(total_buttons)
+        settle.addWidget(self.total_box)
         self.settle_box.setVisible(False)
         layout.addWidget(self.settle_box)
 
@@ -365,24 +408,28 @@ class PhoneImportDialog(QDialog):
             for row in phone_import.plan_import(self._conn, export, self._matches):
                 self._rows.append(row)
                 self._row_files.append(index)
-        self._put_merges_back()
+        self._put_settles_back()
 
-    def _put_merges_back(self) -> None:
-        """Settle the repeats the user already settled, after a fresh plan."""
-        self._put_merges_into(self._rows)
+    def _put_settles_back(self) -> None:
+        """Settle what the user already settled, after a fresh plan."""
+        self._put_settles_into(self._rows)
 
-    def _put_merges_into(self, rows: list[phone_import.PlannedRow]) -> None:
-        """Settle the repeats the user already settled, in these rows.
+    def _put_settles_into(self, rows: list[phone_import.PlannedRow]) -> None:
+        """Settle what the user already settled, in these rows.
 
-        A fresh plan reads the file again and puts both rows back. The
-        choice is kept by recipe and material, so the recipe the press writes
-        is the one the table showed, preview and total included.
+        A fresh plan reads the file again and puts both repeated rows back,
+        and its base rows add up to what the file sent. The choices are kept
+        by recipe, so the recipe the press writes is the one the table showed,
+        preview and total included. A total the user left alone needs no
+        change here: the warning reads the same list and stays quiet.
         """
         for row in rows:
             recipe_id = str(row.recipe.phone_id)
             for (saved_id, material_id), mode in self._merges.items():
                 if saved_id == recipe_id:
                     phone_import.merge_duplicate(row, material_id, mode)
+            if self._totals.get(recipe_id) == phone_import.TOTAL_HUNDRED:
+                phone_import.scale_to_hundred(self._conn, row)
 
     def _rows_of(self, index: int) -> list[phone_import.PlannedRow]:
         """The rows one loaded file planned, in table order."""
@@ -514,8 +561,15 @@ class PhoneImportDialog(QDialog):
             self.total_label.setText("")
             self.total_label.setVisible(False)
             return
+        # A total the user has already settled is not named again: scaling it
+        # makes it read 100, and a total left as it is was accepted.
+        rows = [
+            row
+            for row in self._rows
+            if str(row.recipe.phone_id) not in self._totals
+        ]
         text = phone_import.total_warning(
-            self._conn, self._rows, PERCENT_BALANCED_TOLERANCE
+            self._conn, rows, PERCENT_BALANCED_TOLERANCE
         )
         self.total_label.setText(text)
         self.total_label.setVisible(bool(text))
@@ -986,6 +1040,30 @@ class PhoneImportDialog(QDialog):
         if not phone_import.merge_duplicate(row, material_id, mode):
             return
         self._merges[(str(row.recipe.phone_id), material_id)] = mode
+        self._after_settle(index, row)
+
+    def settle_total(self, mode: str) -> None:
+        """Settle the selected recipe's percent total.
+
+        The row keeps its action, so the amounts, the rows preview and the
+        total change and the table is not planned again; the user's ticks stay
+        exactly as they are.
+        """
+        selected = self.table.selectedItems()
+        if not selected:
+            return
+        index = selected[0].row()
+        if index < 0 or index >= len(self._rows):
+            return
+        row = self._rows[index]
+        if mode == phone_import.TOTAL_HUNDRED:
+            if not phone_import.scale_to_hundred(self._conn, row):
+                return
+        self._totals[str(row.recipe.phone_id)] = mode
+        self._after_settle(index, row)
+
+    def _after_settle(self, index: int, row: phone_import.PlannedRow) -> None:
+        """Put the row's line, previews and warnings in step after a fix."""
         item = self.table.item(index, 1)
         if item is not None:
             item.setText(row.action_text)
@@ -994,21 +1072,55 @@ class PhoneImportDialog(QDialog):
         self._show_selected_changes()
 
     def _show_settle(self, index: Optional[int]) -> None:
-        """Show the two fixes for a repeated material, or hide them."""
-        material_id = None
+        """Show the fixes the selected recipe can use, or hide them.
+
+        A repeat and a short total can both sit in one recipe, so each gets
+        its own line and its own pair of buttons.
+        """
+        row = None
         if index is not None and 0 <= index < len(self._rows):
-            material_id = phone_import.duplicate_material(self._rows[index])
+            row = self._rows[index]
+        repeat = self._show_repeat(row)
+        total = self._show_total(row)
+        self.settle_box.setVisible(repeat or total)
+
+    def _show_repeat(self, row: Optional[phone_import.PlannedRow]) -> bool:
+        """Show the repeated-material fix when this row has a repeat."""
+        material_id = (
+            phone_import.duplicate_material(row) if row is not None else None
+        )
+        self.repeat_box.setVisible(material_id is not None)
         if material_id is None:
             self.settle_label.setText("")
-            self.settle_box.setVisible(False)
-            return
+            return False
         material = models.get_material(self._conn, material_id)
         name = material.name if material is not None else "this material"
         self.settle_label.setText(
             f"{name} is written twice. Add the amounts into one row, or keep "
             "the first row."
         )
-        self.settle_box.setVisible(True)
+        return True
+
+    def _show_total(self, row: Optional[phone_import.PlannedRow]) -> bool:
+        """Show the total fix when this row's base rows are off 100.
+
+        A recipe whose total the user settled, by scaling it or by leaving it,
+        is not offered again.
+        """
+        total = None
+        if row is not None and str(row.recipe.phone_id) not in self._totals:
+            found = phone_import.base_total_percent(self._conn, row)
+            if found is not None and abs(found - 100.0) > PERCENT_BALANCED_TOLERANCE:
+                total = found
+        self.total_box.setVisible(total is not None)
+        if total is None:
+            self.settle_total_label.setText("")
+            return False
+        self.settle_total_label.setText(
+            f"The base rows add up to {total:g} %. Make them add up to 100, or "
+            "leave them as they are."
+        )
+        return True
 
     def _show_selected_changes(self) -> None:
         """Put the selected row's carried changes and rows under the table."""
@@ -1148,7 +1260,7 @@ class PhoneImportDialog(QDialog):
                     row.replace = replace
             # A repeat settled in the window is settled in the rows the press
             # writes too, not only in the table that showed it.
-            self._put_merges_into(rows)
+            self._put_settles_into(rows)
             name = export.path.name if export.path is not None else "the file"
             try:
                 summary = phone_import.apply_import(self._conn, export, rows)

@@ -2038,6 +2038,18 @@ colorant adds on top. `write_rows_text` ends a percent preview with the total,
 as in `The base rows add up to 97 %. The additions add 2 % more.`, so the
 number is visible without opening the warning.
 
+The warning alone left the user nowhere to go, so the selected row offers the
+same kind of fix as a repeated material. `scale_to_hundred` gives every base
+row its share of the total, rounded to a tenth of a percent, and the largest
+row takes the last tenth, so the rows read exactly 100 and the editor's check
+passes on the first read. An addition keeps its amount: it is added on top of
+the base, not taken out of it. A grams recipe and a recipe that writes nothing
+are left alone. `TOTAL_HUNDRED` and `TOTAL_KEPT` are kept per phone recipe in
+`_totals`, so a fresh plan puts the scaled rows back, and the window leaves a
+settled recipe out of `total_warning`'s rows. The window shows `Make them add
+up to 100` and `Leave them as they are` under the table, beside the repeat
+fixes; a recipe can need both.
+
 The whole import is one undo point: *Edit → Undo bulk change…* lists "Phone
 import" and puts the library back in one step, and an import that wrote nothing
 discards its point instead of offering an undo that would do nothing.
@@ -2181,9 +2193,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (472 checks) and
-`verify_phone_import_dialog` (376 checks).
-All 4220 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (480 checks) and
+`verify_phone_import_dialog` (385 checks).
+All 4237 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

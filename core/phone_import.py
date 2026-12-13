@@ -1131,6 +1131,47 @@ def total_warning(
     )
 
 
+# What a percent recipe's short total can become: the base rows scaled so they
+# read 100, or the amounts left exactly as the file sent them.
+TOTAL_HUNDRED = "hundred"
+TOTAL_KEPT = "kept"
+
+
+def scale_to_hundred(conn: sqlite3.Connection, row: PlannedRow) -> bool:
+    """Scale a percent recipe's base rows so they add up to 100 %. True when
+    it changed something.
+
+    Each base row keeps its share of the total, rounded to a tenth of a
+    percent; the largest row takes the last tenth, so the rows read exactly
+    100 and the editor's own check passes on the first read. An addition keeps
+    its amount: it is added on top of the base, so scaling it would change the
+    share the recipe asks for. A grams recipe has no 100 to add up to, and a
+    recipe that writes nothing is left alone, so both return False.
+    """
+    total = base_total_percent(conn, row)
+    if total is None or total <= 0 or abs(total - 100.0) <= 1e-9:
+        return False
+    base = [
+        (index, float(amount))
+        for index, (_material_id, amount, addition) in enumerate(row.items)
+        if not addition and float(amount) > 0
+    ]
+    factor = 100.0 / total
+    scaled = {index: round(amount * factor, 1) for index, amount in base}
+    gap = round(100.0 - sum(scaled.values()), 1)
+    if gap:
+        largest = max(base, key=lambda pair: pair[1])[0]
+        scaled[largest] = round(scaled[largest] + gap, 1)
+    # Only the amount moves; the names and the addition flags stay as they are,
+    # and both lists keep their order, so the row positions do not change.
+    for index, amount in scaled.items():
+        name, material_id, _old, addition = row.item_sources[index]
+        row.item_sources[index] = (name, material_id, amount, addition)
+        item_material_id, _old_item, item_addition = row.items[index]
+        row.items[index] = (item_material_id, amount, item_addition)
+    return True
+
+
 # What a repeated material in one recipe can become: one row with the
 # amounts added, or the first row alone.
 MERGE_SUM = "sum"

@@ -897,8 +897,12 @@ Things to know:
   window checks the same thing. When they do not (with a little room either
   side), a warning above the table names each recipe and its total, like
   `"Loose Glaze": 97 %.`, before you press **Bring these in**. Addition rows
-  are not counted: a colorant adds on top of the base. The press stays on: the
-  warning tells you, it does not stop you.
+  are not counted: a colorant adds on top of the base. Choose that recipe's
+  row and settle it there: **Make them add up to 100** scales every base row
+  and keeps each row's share, and **Leave them as they are** writes the
+  amounts the file sent. The rows under the table, the total and the warning
+  all follow at once. The press stays on: a total left as it is does not stop
+  you.
 - The file names each recipe's unit, **grams** or **percent**, so a fixed-gram
   recipe comes back a gram recipe. An older file that does not say keeps the
   unit your copy already has.

@@ -2590,7 +2590,11 @@ try:
             "The base rows add up to 30 %." in view.rows_label.text(),
             view.rows_label.text(),
         )
-        check("the fixes go once settled", view.settle_box.isHidden())
+        check(
+            "the repeat fixes go once settled",
+            view.repeat_box.isHidden(),
+            view.settle_label.text(),
+        )
         check(
             "the row keeps its action and stays ticked",
             cell(view, 0, 1) == "Add as a new recipe"
@@ -2741,6 +2745,74 @@ try:
             "and ticking it again brings it back",
             not loose_view.total_label.isHidden(),
             loose_view.total_label.text(),
+        )
+        check(
+            "the short total offers its own fixes",
+            not loose_view.total_box.isHidden()
+            and "The base rows add up to 97 %" in loose_view.settle_total_label.text(),
+            loose_view.settle_total_label.text(),
+        )
+        check(
+            "the repeat fixes stay hidden for it",
+            loose_view.repeat_box.isHidden(),
+            loose_view.settle_label.text(),
+        )
+        loose_view.hundred_button.click()
+        app.processEvents()
+        check(
+            "making them add up to 100 settles it",
+            loose_view.total_label.isHidden(),
+            loose_view.total_label.text(),
+        )
+        check(
+            "the preview follows at once",
+            "The base rows add up to 100 %." in loose_view.rows_label.text()
+            and "Silica 100 %" in loose_view.rows_label.text(),
+            loose_view.rows_label.text(),
+        )
+        check("and the fixes go", loose_view.settle_box.isHidden())
+        loose_view.do_import()
+        scaled = [r for r in models.list_recipes(total_conn) if r.name == "Loose Glaze"]
+        scaled_items = (
+            models.get_recipe(total_conn, scaled[0].id).items if scaled else []
+        )
+        check(
+            "the press writes the scaled amounts",
+            [(i.material_name, i.amount) for i in scaled_items]
+            == [("Silica", 100.0), ("Cobalt Oxide", 2.0)],
+            str([(i.material_name, i.amount) for i in scaled_items]),
+        )
+
+        kept_total = total_file(
+            "phone-recipes-kept-total.json",
+            [("Silica", 60.0, False), ("EPK Kaolin", 37.0, False)],
+            phone_id="phone-kept-total",
+            recipe_name="Sixty Glaze",
+        )
+        kept_view = PhoneImportDialog(total_conn)
+        kept_view.load_file(kept_total)
+        kept_view.table.selectRow(0)
+        app.processEvents()
+        kept_view.leave_total_button.click()
+        app.processEvents()
+        check(
+            "leaving them as they are clears the warning",
+            kept_view.total_label.isHidden(),
+            kept_view.total_label.text(),
+        )
+        check(
+            "and the preview still names 97",
+            "The base rows add up to 97 %." in kept_view.rows_label.text(),
+            kept_view.rows_label.text(),
+        )
+        kept_view.do_import()
+        sixty = [r for r in models.list_recipes(total_conn) if r.name == "Sixty Glaze"]
+        sixty_items = models.get_recipe(total_conn, sixty[0].id).items if sixty else []
+        check(
+            "and the press writes the amounts the file sent",
+            [(i.material_name, i.amount) for i in sixty_items]
+            == [("Silica", 60.0), ("EPK Kaolin", 37.0)],
+            str([(i.material_name, i.amount) for i in sixty_items]),
         )
 
         fine = total_file(

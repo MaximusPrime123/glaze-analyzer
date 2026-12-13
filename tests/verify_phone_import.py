@@ -3000,6 +3000,66 @@ def run_total_checks() -> None:
         phone_import.total_warning(conn, [near_row], 0.5),
     )
 
+    uneven = write(
+        "phone-recipes-total6.json",
+        [
+            ("Silica", 33.0, False),
+            ("EPK Kaolin", 35.0, False),
+            ("Cobalt Oxide", 29.0, False),
+        ],
+        phone_id="phone-uneven",
+        recipe_name="Uneven Glaze",
+    )
+    uneven_row = phone_import.plan_import(conn, phone_import.read_export(uneven))[0]
+    check(
+        "making the rows add up to 100 scales them",
+        phone_import.scale_to_hundred(conn, uneven_row) is True,
+        str(uneven_row.items),
+    )
+    check(
+        "and the base rows read exactly 100",
+        phone_import.base_total_percent(conn, uneven_row) == 100.0,
+        str(phone_import.base_total_percent(conn, uneven_row)),
+    )
+    check(
+        "each base row keeps its share, to a tenth",
+        [
+            amount for _mid, amount, addition in uneven_row.items if not addition
+        ]
+        == [34.0, 36.1, 29.9],
+        str(uneven_row.items),
+    )
+    added = write(
+        "phone-recipes-total7.json",
+        [("Silica", 50.0, False), ("Cobalt Oxide", 2.0, True)],
+        phone_id="phone-added",
+        recipe_name="Added Glaze",
+    )
+    added_row = phone_import.plan_import(conn, phone_import.read_export(added))[0]
+    phone_import.scale_to_hundred(conn, added_row)
+    check(
+        "an addition keeps its own amount when the base is scaled",
+        [amount for _mid, amount, addition in added_row.items if addition]
+        == [2.0]
+        and phone_import.base_total_percent(conn, added_row) == 100.0,
+        str(added_row.items),
+    )
+    check(
+        "the settled total stops its warning",
+        phone_import.total_warning(conn, [uneven_row], 0.5) == "",
+        phone_import.total_warning(conn, [uneven_row], 0.5),
+    )
+    check(
+        "scaling a second time changes nothing",
+        phone_import.scale_to_hundred(conn, uneven_row) is False,
+    )
+    check(
+        "the settled rows read 100 in the preview",
+        "The base rows add up to 100 %." in phone_import.write_rows_text(conn, uneven_row),
+        phone_import.write_rows_text(conn, uneven_row),
+    )
+
+
     grams = write(
         "phone-recipes-total4.json",
         [("Silica", 250.0, False), ("Cobalt Oxide", 5.0, True)],
@@ -3013,6 +3073,12 @@ def run_total_checks() -> None:
         phone_import.base_total_percent(conn, grams_row) is None
         and phone_import.total_warning(conn, [grams_row], 0.5) == "",
         str(phone_import.base_total_percent(conn, grams_row)),
+    )
+    check(
+        "so its weights are not scaled",
+        phone_import.scale_to_hundred(conn, grams_row) is False
+        and [amount for _mid, amount, _add in grams_row.items] == [250.0, 5.0],
+        str(grams_row.items),
     )
     check(
         "and its preview names no total",
