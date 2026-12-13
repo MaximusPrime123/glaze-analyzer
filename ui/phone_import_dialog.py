@@ -55,6 +55,10 @@ class PhoneImportDialog(QDialog):
         # For each row in `_rows`, the file it came from: an index into
         # `_exports`. The table shows the files in the order the user chose.
         self._row_files: list[int] = []
+        # A repeated material the user settled here, by phone recipe id and
+        # material: "sum" or "first". Planning reads the file again, so this
+        # is put back on every plan, including the one the press makes.
+        self._merges: dict[tuple[str, int], str] = {}
         # The user's own answer for a phone name this library does not have:
         # the name, lower case, mapped to a material here. The answers given
         # before come back with every file, so a name is answered once; a
@@ -123,6 +127,40 @@ class PhoneImportDialog(QDialog):
         self.total_label.setStyleSheet("color: #8a5a00;")
         self.total_label.setVisible(False)
         layout.addWidget(self.total_label)
+
+        # A material that two names would write can be settled here, before
+        # the press: one row with the amounts added, or the first row alone.
+        # The buttons act on the selected recipe and say which material they
+        # will settle, so there is no guess about what a press will change.
+        self.settle_box = QWidget(self)
+        settle = QVBoxLayout(self.settle_box)
+        settle.setContentsMargins(0, 0, 0, 0)
+        settle.setSpacing(2)
+        self.settle_label = QLabel("", self.settle_box)
+        self.settle_label.setWordWrap(True)
+        self.settle_label.setStyleSheet("color: #444;")
+        settle.addWidget(self.settle_label)
+        settle_buttons = QHBoxLayout()
+        self.merge_button = QPushButton("Add the amounts into one row", self.settle_box)
+        self.merge_button.setToolTip(
+            "Write one row for this material, with the two amounts added."
+        )
+        self.merge_button.clicked.connect(
+            lambda: self.settle_duplicate(phone_import.MERGE_SUM)
+        )
+        self.keep_button = QPushButton("Keep the first row", self.settle_box)
+        self.keep_button.setToolTip(
+            "Write the first row for this material and drop the rows after it."
+        )
+        self.keep_button.clicked.connect(
+            lambda: self.settle_duplicate(phone_import.MERGE_FIRST)
+        )
+        settle_buttons.addWidget(self.merge_button)
+        settle_buttons.addWidget(self.keep_button)
+        settle_buttons.addStretch(1)
+        settle.addLayout(settle_buttons)
+        self.settle_box.setVisible(False)
+        layout.addWidget(self.settle_box)
 
         # One press for the whole file, so a long list of recipes does not need
         # one click per row. They act on Bring in? only: the Replace? tick asks
@@ -327,6 +365,24 @@ class PhoneImportDialog(QDialog):
             for row in phone_import.plan_import(self._conn, export, self._matches):
                 self._rows.append(row)
                 self._row_files.append(index)
+        self._put_merges_back()
+
+    def _put_merges_back(self) -> None:
+        """Settle the repeats the user already settled, after a fresh plan."""
+        self._put_merges_into(self._rows)
+
+    def _put_merges_into(self, rows: list[phone_import.PlannedRow]) -> None:
+        """Settle the repeats the user already settled, in these rows.
+
+        A fresh plan reads the file again and puts both rows back. The
+        choice is kept by recipe and material, so the recipe the press writes
+        is the one the table showed, preview and total included.
+        """
+        for row in rows:
+            recipe_id = str(row.recipe.phone_id)
+            for (saved_id, material_id), mode in self._merges.items():
+                if saved_id == recipe_id:
+                    phone_import.merge_duplicate(row, material_id, mode)
 
     def _rows_of(self, index: int) -> list[phone_import.PlannedRow]:
         """The rows one loaded file planned, in table order."""
@@ -898,6 +954,50 @@ class PhoneImportDialog(QDialog):
         )
         return answer == QMessageBox.StandardButton.Yes
 
+    def settle_duplicate(self, mode: str) -> None:
+        """Settle the selected recipe's first repeated material.
+
+        The row keeps its action, so only the amounts, the rows preview, the
+        total and the warning change; the table is not planned again, and the
+        user's ticks stay exactly as they are.
+        """
+        selected = self.table.selectedItems()
+        if not selected:
+            return
+        index = selected[0].row()
+        if index < 0 or index >= len(self._rows):
+            return
+        row = self._rows[index]
+        material_id = phone_import.duplicate_material(row)
+        if material_id is None:
+            return
+        if not phone_import.merge_duplicate(row, material_id, mode):
+            return
+        self._merges[(str(row.recipe.phone_id), material_id)] = mode
+        item = self.table.item(index, 1)
+        if item is not None:
+            item.setText(row.action_text)
+        self.table.resizeRowsToContents()
+        self._refresh()
+        self._show_selected_changes()
+
+    def _show_settle(self, index: Optional[int]) -> None:
+        """Show the two fixes for a repeated material, or hide them."""
+        material_id = None
+        if index is not None and 0 <= index < len(self._rows):
+            material_id = phone_import.duplicate_material(self._rows[index])
+        if material_id is None:
+            self.settle_label.setText("")
+            self.settle_box.setVisible(False)
+            return
+        material = models.get_material(self._conn, material_id)
+        name = material.name if material is not None else "this material"
+        self.settle_label.setText(
+            f"{name} is written twice. Add the amounts into one row, or keep "
+            "the first row."
+        )
+        self.settle_box.setVisible(True)
+
     def _show_selected_changes(self) -> None:
         """Put the selected row's carried changes and rows under the table."""
         selected = self.table.selectedItems()
@@ -909,12 +1009,15 @@ class PhoneImportDialog(QDialog):
                 else ""
             )
             self.rows_label.setText("")
+            self._show_settle(None)
             return
         index = selected[0].row()
         if index < 0 or index >= len(self._rows):
             self.changes_label.setText("")
             self.rows_label.setText("")
+            self._show_settle(None)
             return
+        self._show_settle(index)
         row = self._rows[index]
         text = row.preview_text
         if not text:
@@ -1021,6 +1124,9 @@ class PhoneImportDialog(QDialog):
                     include, replace = wants[index][position]
                     row.include = include
                     row.replace = replace
+            # A repeat settled in the window is settled in the rows the press
+            # writes too, not only in the table that showed it.
+            self._put_merges_into(rows)
             name = export.path.name if export.path is not None else "the file"
             try:
                 summary = phone_import.apply_import(self._conn, export, rows)

@@ -875,8 +875,12 @@ Things to know:
   when the file sends the same name twice, or when you match a name to a
   material the recipe already has. The line names the recipe and its rows, for
   example `"Twice Glaze": Silica 25 % (from "Silica") and Silica 5 % (from
-  "Frostite").`, so you can change one answer or leave the recipe out. The
-  press stays on: the warning tells you, it does not stop you.
+  "Frostite").` Choose that row and settle it here: **Add the amounts into one
+  row** writes one row of 30 %, and **Keep the first row** writes 25 % and
+  drops the other. The line under the table, the total and the recipe the
+  press writes all follow at once. You can still change one answer or leave
+  the recipe out instead. The press stays on: the warning tells you, it does
+  not stop you.
 - Several files at once: choose them all in the picker, then press **Bring
   these in** once. The table shows every file's recipes in turn, and each
   recipe's name has its file under it, so two files with a recipe of the same

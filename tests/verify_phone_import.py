@@ -2697,6 +2697,169 @@ def run_duplicate_rows_checks() -> None:
     )
 
 
+def run_merge_checks() -> None:
+    print("== settling a material written twice ==")
+    conn = seeded_conn("phone_merge")
+    folder = Path(tempfile.mkdtemp(prefix="phone_merge_"))
+    silica = models.get_material_by_name(conn, "Silica")
+    cobalt = models.get_material_by_name(conn, "Cobalt Oxide")
+
+    def write(
+        name: str,
+        rows: list[tuple[str, float, bool]],
+        phone_id: str = "phone-merge",
+        recipe_name: str = "Twice Glaze",
+    ) -> Path:
+        path = folder / name
+        path.write_text(
+            text_of(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-18",
+                    "materials": "database",
+                    "recipes": [
+                        {
+                            "id": phone_id,
+                            "name": recipe_name,
+                            "cone": "cone 6",
+                            "savedAt": 1765800000000,
+                            "unit": "percent",
+                            "batchWeight": 500,
+                            "items": [
+                                {
+                                    "name": material,
+                                    "amount": amount,
+                                    "isAddition": addition,
+                                }
+                                for material, amount, addition in rows
+                            ],
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    twice = write(
+        "phone-recipes-merge1.json",
+        [("Silica", 25.0, False), ("Frostite", 5.0, False)],
+    )
+    row = phone_import.plan_import(
+        conn, phone_import.read_export(twice), {"frostite": silica.id}
+    )[0]
+    check(
+        "the plan names the repeated material",
+        phone_import.duplicate_materials(row) == [silica.id],
+        str(phone_import.duplicate_materials(row)),
+    )
+    check(
+        "the repeat is named before a choice",
+        phone_import.duplicate_rows_text(conn, [row]) != "",
+        phone_import.duplicate_rows_text(conn, [row]),
+    )
+    check(
+        "adding the amounts settles it",
+        phone_import.merge_duplicate(row, silica.id, phone_import.MERGE_SUM) is True,
+    )
+    check(
+        "the row now holds one Silica of 30 %",
+        row.items == [(silica.id, 30.0, False)],
+        str(row.items),
+    )
+    check(
+        "the warning goes",
+        phone_import.duplicate_rows_text(conn, [row]) == "",
+        phone_import.duplicate_rows_text(conn, [row]),
+    )
+    merged_text = phone_import.write_rows_text(conn, row)
+    check("the preview shows the one row", "Silica 30 %" in merged_text, merged_text)
+    check(
+        "and the total counts it once",
+        "The base rows add up to 30 %." in merged_text,
+        merged_text,
+    )
+    check(
+        "nothing is left to settle",
+        phone_import.duplicate_material(row) is None,
+        str(phone_import.duplicate_material(row)),
+    )
+    summary = phone_import.apply_import(conn, phone_import.read_export(twice), [row])
+    written = [
+        recipe for recipe in models.list_recipes(conn) if recipe.name == "Twice Glaze"
+    ]
+    items = models.get_recipe(conn, written[0].id).items if written else []
+    check(
+        "the written recipe has one Silica row of 30 %",
+        summary.added == 1
+        and len(items) == 1
+        and items[0].material_name == "Silica"
+        and items[0].amount == 30.0,
+        f"{summary.message} | {[i.material_name + ' ' + str(i.amount) for i in items]}",
+    )
+
+    conn2 = seeded_conn("phone_merge_first")
+    silica2 = models.get_material_by_name(conn2, "Silica")
+    conn2_cobalt = models.get_material_by_name(conn2, "Cobalt Oxide")
+    keep = phone_import.plan_import(
+        conn2, phone_import.read_export(twice), {"frostite": silica2.id}
+    )[0]
+    check(
+        "keeping the first row drops the later one",
+        phone_import.merge_duplicate(keep, silica2.id, phone_import.MERGE_FIRST) is True
+        and keep.items == [(silica2.id, 25.0, False)],
+        str(keep.items),
+    )
+    check(
+        "and that one row is still named",
+        "Silica 25 %" in phone_import.write_rows_text(conn2, keep),
+        phone_import.write_rows_text(conn2, keep),
+    )
+
+    additions = write(
+        "phone-recipes-merge2.json",
+        [("Cobalt Oxide", 1.0, True), ("Kobalt Blue", 2.0, True)],
+        phone_id="phone-both-add",
+        recipe_name="Both Additions",
+    )
+    both = phone_import.plan_import(
+        conn2, phone_import.read_export(additions), {"kobalt blue": conn2_cobalt.id}
+    )[0]
+    phone_import.merge_duplicate(both, conn2_cobalt.id, phone_import.MERGE_SUM)
+    check(
+        "two additions add up and stay an addition",
+        both.items == [(conn2_cobalt.id, 3.0, True)],
+        str(both.items),
+    )
+
+    mixed = write(
+        "phone-recipes-merge3.json",
+        [("Silica", 20.0, False), ("Frostite", 5.0, True)],
+        phone_id="phone-mixed",
+        recipe_name="Mixed Glaze",
+    )
+    mixed_row = phone_import.plan_import(
+        conn2, phone_import.read_export(mixed), {"frostite": silica2.id}
+    )[0]
+    phone_import.merge_duplicate(mixed_row, silica2.id, phone_import.MERGE_SUM)
+    check(
+        "one base row and one addition make a base row",
+        mixed_row.items == [(silica2.id, 25.0, False)],
+        str(mixed_row.items),
+    )
+    check(
+        "a material written once is not settled",
+        phone_import.merge_duplicate(keep, silica2.id, phone_import.MERGE_SUM) is False,
+    )
+    try:
+        phone_import.merge_duplicate(keep, silica2.id, "add them up")
+        raised = False
+    except ValueError:
+        raised = True
+    check("a mode the code does not know is refused", raised)
+
+
 def run_total_checks() -> None:
     print("== a percent recipe that does not add up to 100 ==")
     conn = seeded_conn("phone_totals")
@@ -3330,6 +3493,7 @@ def main() -> int:
     run_rows_changed_checks()
     run_write_rows_checks()
     run_duplicate_rows_checks()
+    run_merge_checks()
     run_total_checks()
     run_multi_file_checks()
     run_name_cone_checks()

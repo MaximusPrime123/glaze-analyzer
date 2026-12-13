@@ -1131,6 +1131,76 @@ def total_warning(
     )
 
 
+# What a repeated material in one recipe can become: one row with the
+# amounts added, or the first row alone.
+MERGE_SUM = "sum"
+MERGE_FIRST = "first"
+
+
+def duplicate_materials(row: PlannedRow) -> list[int]:
+    """The materials this recipe would write more than once, in file order.
+
+    Empty for a row that writes nothing: a copy already here, a recipe left
+    out, an unticked conflict, or a row with no matched material.
+    """
+    if row.effective_action not in (ADD, COPY, UPDATE):
+        return []
+    counts: dict[int, int] = {}
+    order: list[int] = []
+    for _name, material_id, _amount, _addition in row.item_sources:
+        if material_id not in counts:
+            order.append(material_id)
+        counts[material_id] = counts.get(material_id, 0) + 1
+    return [material_id for material_id in order if counts[material_id] > 1]
+
+
+def duplicate_material(row: PlannedRow) -> Optional[int]:
+    """The first material this recipe would write twice, or None."""
+    found = duplicate_materials(row)
+    return found[0] if found else None
+
+
+def merge_duplicate(row: PlannedRow, material_id: int, mode: str) -> bool:
+    """Settle one material the recipe would write twice. True when it changed.
+
+    `MERGE_SUM` writes one row with the amounts added, marked as an addition
+    only when every one of them was; `MERGE_FIRST` keeps the first row as the
+    file writes it and drops the rest. The row keeps the first position, so
+    the order of the other rows does not move. The write, the rows preview
+    and the total all read these rows, so they cannot disagree.
+    """
+    if mode not in (MERGE_SUM, MERGE_FIRST):
+        raise ValueError(f"Unknown merge mode: {mode}")
+    uses = [
+        (amount, addition)
+        for _name, mid, amount, addition in row.item_sources
+        if mid == material_id
+    ]
+    if len(uses) < 2:
+        return False
+    sources: list[tuple[str, int, float, bool]] = []
+    items: list[tuple[int, float, bool]] = []
+    settled = False
+    for name, mid, amount, addition in row.item_sources:
+        if mid != material_id:
+            sources.append((name, mid, amount, addition))
+            items.append((mid, amount, addition))
+            continue
+        if settled:
+            continue
+        settled = True
+        if mode == MERGE_SUM:
+            total = sum(float(value) for value, _flag in uses)
+            add = all(bool(flag) for _value, flag in uses)
+            sources.append((name, mid, float(total), add))
+            items.append((mid, float(total), add))
+        else:
+            sources.append((name, mid, amount, addition))
+            items.append((mid, amount, addition))
+    row.item_sources, row.items = sources, items
+    return True
+
+
 def duplicate_rows_text(
     conn: sqlite3.Connection, rows: list[PlannedRow]
 ) -> str:

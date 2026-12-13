@@ -2008,6 +2008,17 @@ every row and the phone name it came from (`Silica 25 % (from "Silica")`), and
 it. The warning sits above the table, follows every tick and untick, and does
 not block the press.
 
+A repeat can also be settled without leaving the window. `duplicate_material`
+and `duplicate_materials` name the material a recipe would write twice, and
+`merge_duplicate` has two answers: `MERGE_SUM` writes one row with the amounts
+added and marks it an addition only when every row was one, and `MERGE_FIRST`
+keeps the first row and drops the rest. The row keeps the first position, so
+the other rows do not move. The window records the choice by phone recipe id
+and material in `_merges` and puts it back on every fresh plan, including the
+plan `do_import` makes just before it writes, so the recipe the press writes
+is the recipe the table showed. The chosen row's fixes sit under the warning,
+naming the material; they show only while the selected row has a repeat.
+
 A percent recipe's base rows should add up to 100. The editor checks this with
 `is_percent_total_balanced` and `PERCENT_BALANCED_TOLERANCE`; the import now
 asks the same question through `base_total_percent` and `total_warning`, with
@@ -2162,9 +2173,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (451 checks) and
-`verify_phone_import_dialog` (355 checks).
-All 4178 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (466 checks) and
+`verify_phone_import_dialog` (371 checks).
+All 4209 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

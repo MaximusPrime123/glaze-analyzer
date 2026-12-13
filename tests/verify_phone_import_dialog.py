@@ -2472,6 +2472,162 @@ try:
     finally:
         multi_conn.close()
 
+    print("== settling a material written twice ==")
+    settle_conn = get_connection(folder / "settle.db")
+    try:
+        seed_materials(settle_conn)
+        settle_silica = models.get_material_by_name(settle_conn, "Silica")
+
+        def settle_file(name: str, rows, phone_id: str) -> Path:
+            path = folder / name
+            path.write_text(
+                json.dumps(
+                    {
+                        "format": "glaze-phone-recipes",
+                        "version": 1,
+                        "made": "2026-12-18",
+                        "materials": "database",
+                        "recipes": [
+                            {
+                                "id": phone_id,
+                                "name": "Twice Glaze",
+                                "cone": "cone 6",
+                                "savedAt": 1765800000000,
+                                "unit": "percent",
+                                "batchWeight": 500,
+                                "items": [
+                                    {"name": m, "amount": a, "isAddition": add}
+                                    for m, a, add in rows
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            return path
+
+        twice = settle_file(
+            "phone-recipes-settle1.json",
+            [("Silica", 25.0, False), ("Frostite", 5.0, False)],
+            "phone-settle",
+        )
+        view = PhoneImportDialog(settle_conn)
+        check("the two names are read", view.load_file(twice) is True)
+        box = view.table.cellWidget(0, 2)
+        combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+        check("the second name has a list", len(combos) == 1, str(len(combos)))
+        if combos:
+            combos[0].setCurrentIndex(combos[0].findData(settle_silica.id))
+        check(
+            "the repeat warns before a choice",
+            not view.duplicate_label.isHidden(),
+            view.duplicate_label.text(),
+        )
+        check("no fix is offered before a row is chosen", view.settle_box.isHidden())
+        view.table.selectRow(0)
+        app.processEvents()
+        check(
+            "the chosen row offers the two fixes",
+            not view.settle_box.isHidden(),
+            view.settle_label.text(),
+        )
+        check(
+            "and names the material",
+            "Silica is written twice" in view.settle_label.text(),
+            view.settle_label.text(),
+        )
+        check(
+            "both fixes are ready",
+            view.merge_button.isEnabled() and view.keep_button.isEnabled(),
+        )
+        view.merge_button.click()
+        app.processEvents()
+        check(
+            "adding the amounts clears the warning",
+            view.duplicate_label.isHidden(),
+            view.duplicate_label.text(),
+        )
+        check(
+            "the preview shows one row of 30 %",
+            "Silica 30 %" in view.rows_label.text(),
+            view.rows_label.text(),
+        )
+        check(
+            "and the total counts it once",
+            "The base rows add up to 30 %." in view.rows_label.text(),
+            view.rows_label.text(),
+        )
+        check("the fixes go once settled", view.settle_box.isHidden())
+        check(
+            "the row keeps its action and stays ticked",
+            cell(view, 0, 1) == "Add as a new recipe"
+            and view.table.item(0, 4).checkState() == Qt.CheckState.Checked,
+            cell(view, 0, 1),
+        )
+        view.do_import()
+        settled = [
+            r for r in models.list_recipes(settle_conn) if r.name == "Twice Glaze"
+        ]
+        items = models.get_recipe(settle_conn, settled[0].id).items if settled else []
+        check(
+            "the press writes one Silica row of 30 %",
+            len(items) == 1 and items[0].material_name == "Silica" and items[0].amount == 30.0,
+            str([(i.material_name, i.amount) for i in items]),
+        )
+
+        keep_path = settle_file(
+            "phone-recipes-settle2.json",
+            [("Silica", 20.0, False), ("Frostite", 3.0, False)],
+            "phone-keep",
+        )
+        keep_view = PhoneImportDialog(settle_conn)
+        keep_view.load_file(keep_path)
+        box = keep_view.table.cellWidget(0, 2)
+        combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+        if combos:
+            combos[0].setCurrentIndex(combos[0].findData(settle_silica.id))
+        keep_view.table.selectRow(0)
+        app.processEvents()
+        keep_view.keep_button.click()
+        app.processEvents()
+        check(
+            "keeping the first row leaves 20 %",
+            "Silica 20 %" in keep_view.rows_label.text()
+            and "Silica 3 %" not in keep_view.rows_label.text(),
+            keep_view.rows_label.text(),
+        )
+        keep_view.do_import()
+        # The second file's name is taken, so its recipe comes in as a copy.
+        kept = [
+            r
+            for r in models.list_recipes(settle_conn)
+            if r.name == "Twice Glaze (phone)"
+        ]
+        kept_items = models.get_recipe(settle_conn, kept[0].id).items if kept else []
+        check(
+            "and the press writes 20 % only",
+            len(kept_items) == 1 and kept_items[0].amount == 20.0,
+            str([(i.material_name, i.amount) for i in kept_items]),
+        )
+
+        plain = settle_file(
+            "phone-recipes-settle3.json",
+            [("Silica", 100.0, False)],
+            "phone-plain",
+        )
+        plain_view = PhoneImportDialog(settle_conn)
+        plain_view.load_file(plain)
+        plain_view.table.selectRow(0)
+        app.processEvents()
+        check(
+            "a row with no repeat offers no fix",
+            plain_view.settle_box.isHidden(),
+            plain_view.settle_label.text(),
+        )
+    finally:
+        settle_conn.close()
+
     print("== a percent recipe that does not add up to 100 ==")
     total_conn = get_connection(folder / "totals.db")
     try:
