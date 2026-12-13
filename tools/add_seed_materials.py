@@ -35,10 +35,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from core.backup import create_backup  # noqa: E402  (path set above)
 from core.database import DEFAULT_DB_PATH, get_connection  # noqa: E402
 from core.models import material_count  # noqa: E402
-from core.seed import missing_seed_materials, seed_materials  # noqa: E402
+from core.seed import add_missing_seed_materials, missing_seed_materials  # noqa: E402
 from core.seed_data import SEED_MATERIALS  # noqa: E402
 
 
@@ -93,9 +92,7 @@ def main() -> int:
 
     conn = get_connection(path)
     try:
-        backup = create_backup(conn, path)
-        inserted, _ = seed_materials(conn)
-        conn.commit()
+        inserted, backup = add_missing_seed_materials(conn, path)
         print(f"Added {inserted}.")
         print(f"Materials now: {material_count(conn)}")
         print(f"Backup: {backup}")

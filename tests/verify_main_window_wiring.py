@@ -960,6 +960,7 @@ def main() -> int:
             "Bench mode…": "_on_open_bench_mode",
             "Substitute a material…": "_on_open_substitution",
             "Import materials from a file…": "_on_import_materials",
+            "Add missing starter materials…": "_on_add_seed_materials",
             "Merge duplicate materials…": "_on_merge_materials",
             "Tag manager…": "_on_open_tag_manager",
             "Cone and temperature…": "_on_cone_converter",

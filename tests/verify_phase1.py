@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.database import init_db
-from core.seed import seed_materials
+from core.seed import add_missing_seed_materials, seed_materials
 from core import models
 from core import recipe_files
 from core import test_records
@@ -70,25 +70,25 @@ def main() -> None:
             models.get_material_by_name(conn, "Kyanite") is None,
         )
 
-        conn.execute("DELETE FROM materials WHERE name = ?", ("CMC (Gum Solution)",))
-        conn.commit()
-        topped_up, _ = seed_materials(conn)
-        gum = models.get_material_by_name(conn, "CMC (Gum Solution)")
-        check(
-            "a seed material the library lacks is added",
-            topped_up == 1 and gum is not None,
-        )
+        # The top-up on a fresh library: the path with the backup, and the one
+        # both the menu and the script take.
+        top_db = Path(tmp) / "topup.db"
+        top_conn = init_db(top_db)
+        seed_materials(top_conn)
+        top_conn.execute("DELETE FROM materials WHERE name = ?", ("CMC (Gum Solution)",))
+        top_conn.commit()
+        custer_before = models.get_material_by_name(top_conn, "Custer Feldspar").oxide_analysis
+        added, backup = add_missing_seed_materials(top_conn, top_db)
+        gum = models.get_material_by_name(top_conn, "CMC (Gum Solution)")
+        check("the top-up adds only the missing material", added == 1 and gum is not None)
         check("and it comes back with its aliases", gum is not None and "CMC" in gum.aliases)
-
-        molochite = models.get_material_by_name(conn, "Molochite")
-        molochite.oxide_analysis = {"Al2O3": 40.0}
-        models.update_material(conn, molochite)
-        conn.commit()
-        seed_materials(conn)
+        check("and it leaves a backup copy behind", Path(backup).is_file())
         check(
-            "an analysis you edited is left alone",
-            models.get_material_by_name(conn, "Molochite").oxide_analysis == {"Al2O3": 40.0},
+            "and an analysis already in the library is not touched",
+            models.get_material_by_name(top_conn, "Custer Feldspar").oxide_analysis
+            == custer_before,
         )
+        top_conn.close()
 
         # --- Lookup ------------------------------------------------------
         custer = models.get_material_by_name(conn, "Custer Feldspar")

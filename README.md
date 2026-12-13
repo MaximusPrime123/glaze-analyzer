@@ -132,6 +132,10 @@ python tools/add_seed_materials.py            # show what is missing, write noth
 python tools/add_seed_materials.py --apply    # add them, after a backup copy
 ```
 
+The same step is in the app, with no command line: **Tools → Add missing starter
+materials…**. It shows the names first and makes a backup copy before it adds
+them.
+
 The preview opens the file read-only, so looking at a library cannot change it,
 and nothing is written until you pass `--apply`. It inserts only seed materials
 whose name and aliases are all absent, so a seed material you renamed (with the
@@ -2226,7 +2230,7 @@ nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (480 checks) and
 `verify_phone_import_dialog` (400 checks).
-All 4257 automated checks pass across 83 suites.
+All 4259 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

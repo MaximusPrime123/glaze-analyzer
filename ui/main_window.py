@@ -50,6 +50,7 @@ from core.database import DEFAULT_DB_PATH, get_connection
 from core.glazy import glazy_text
 from core.hazards import flag_materials
 from core import phone_import
+from core.seed import add_missing_seed_materials, missing_seed_materials
 from core.layering import layered_details
 from core.export import (
     recipe_book_cover_html,
@@ -522,6 +523,12 @@ class MainWindow(QMainWindow):
         tools_menu.addSeparator()
         import_materials_action = tools_menu.addAction("Import materials from a file…")
         import_materials_action.triggered.connect(self._on_import_materials)
+        top_up_action = tools_menu.addAction("Add missing starter materials…")
+        top_up_action.setToolTip(
+            "Add the starter materials this library is missing, after a backup copy; "
+            "nothing already in the library is changed"
+        )
+        top_up_action.triggered.connect(self._on_add_seed_materials)
         merge_action = tools_menu.addAction("Merge duplicate materials…")
         merge_action.triggered.connect(self._on_merge_materials)
         tag_action = tools_menu.addAction("Tag manager…")
@@ -1560,6 +1567,50 @@ class MainWindow(QMainWindow):
         self._on_recipe_changed()
         self.statusBar().showMessage(
             "Substitution is in the editor -- review it, then Save to keep it.", 8000
+        )
+
+    def _on_add_seed_materials(self) -> None:
+        """Top up the library with the starter materials it is missing.
+
+        The starter list grows as the app gains materials, and a database made
+        earlier never picks the new rows up. This adds only names the library
+        does not have, so a material that is already there -- including one
+        whose analysis was edited -- is left exactly as it is, and a backup
+        copy is written before anything changes.
+        """
+        missing = missing_seed_materials(self.conn)
+        if not missing:
+            QMessageBox.information(
+                self,
+                "Starter materials",
+                "Your library already has every starter material.",
+            )
+            return
+
+        count = len(missing)
+        noun = "material" if count == 1 else "materials"
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Add missing starter materials")
+        box.setText(f"Your library does not have {count} starter {noun}.")
+        box.setInformativeText(
+            "A backup copy of the library is made first. Nothing already in "
+            "the library is changed, including an analysis you edited."
+        )
+        box.setDetailedText("\n".join(entry["name"] for entry in missing))
+        add_button = box.addButton(f"Add {count}", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is not add_button:
+            return
+
+        added, backup = add_missing_seed_materials(self.conn, self.db_path)
+        self._on_materials_changed()
+        QMessageBox.information(
+            self,
+            "Starter materials",
+            f"Added {added}.\n\nThe library now has every starter material.\n\n"
+            f"A backup copy is in:\n{backup}",
         )
 
     def _on_import_materials(self) -> None:

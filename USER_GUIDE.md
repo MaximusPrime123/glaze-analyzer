@@ -697,6 +697,12 @@ the analysis. That flag is what the audit screen looks at.
 **Tools → Import materials from a file…** brings in a list of materials from a
 spreadsheet or CSV. It previews what it will add and what it will skip.
 
+**Tools → Add missing starter materials…** adds the materials the program ships
+with that your library does not have. A library made by an older version keeps
+the materials it started with, so this is how it gains the newer ones. The
+program makes a backup copy first. It never changes a material already in the
+library, including one whose analysis you edited.
+
 **Tools → Merge duplicate materials…** combines two records for the same real
 material: the recipes that use one are pointed at the other. This is a bulk
 change, so it can be undone with **Edit → Undo bulk change…**.

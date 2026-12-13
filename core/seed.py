@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from core.backup import create_backup
 from core.models import Material, add_material
 from core.seed_data import SEED_MATERIALS
 
@@ -66,3 +67,20 @@ def seed_materials(conn: sqlite3.Connection) -> tuple[int, int]:
         add_material(conn, m)
         inserted += 1
     return inserted, len(SEED_MATERIALS) - inserted
+
+
+def add_missing_seed_materials(
+    conn: sqlite3.Connection, db_path: Path
+) -> tuple[int, Path]:
+    """Add the seed materials the library lacks, after a backup copy.
+
+    The one path both the Tools menu and tools/add_seed_materials.py take, so
+    the two cannot drift on the rules: only absent names are inserted, nothing
+    already in the library is updated, and a copy exists before any write.
+
+    Returns (num_inserted, backup_path), so a caller can name the copy.
+    """
+    backup = create_backup(conn, db_path)
+    inserted, _ = seed_materials(conn)
+    conn.commit()
+    return inserted, backup
