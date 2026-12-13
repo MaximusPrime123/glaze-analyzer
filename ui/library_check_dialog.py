@@ -33,16 +33,29 @@ from PySide6.QtWidgets import (
 )
 
 from core.library_health import LibraryCheck, check_library, summarise
-from ui.table_cells import compact_table, tooltip_cells
+from ui.table_cells import tooltip_cells
 
 COL_CHECK = 0
 COL_ITEM = 1
 COL_DETAIL = 2
 COL_FIX = 3
 
+DEFAULT_WIDTH = 1000
+DEFAULT_HEIGHT = 520
+MARGIN = 24
+
 ITEM_WIDTH = 220
 ITEM_NARROWEST = 120
 REASON_NARROWEST = 200
+
+
+def screen_room() -> tuple[int, int]:
+    """The usable screen size, less a margin, or the size the window asks for."""
+    screen = QGuiApplication.primaryScreen()
+    if screen is None:
+        return DEFAULT_WIDTH, DEFAULT_HEIGHT
+    room = screen.availableGeometry()
+    return max(room.width() - MARGIN, 240), max(room.height() - MARGIN, 240)
 
 
 class LibraryCheckDialog(QDialog):
@@ -59,14 +72,9 @@ class LibraryCheckDialog(QDialog):
         self.setWindowTitle("Check my library")
         # At 150% scaling this window was wider and taller than the screen.
         # Take the size asked for, or what the screen has, whichever is less.
-        width, height = 1000, 520
-        screen = QGuiApplication.primaryScreen()
-        if screen is not None:
-            room = screen.availableGeometry()
-            width = min(width, room.width() - 24)
-            height = min(height, room.height() - 24)
-        self.resize(width, height)
-        self._sized = False
+        room_width, room_height = screen_room()
+        self.resize(min(DEFAULT_WIDTH, room_width), min(DEFAULT_HEIGHT, room_height))
+        self._widths_set = False
         self._conn = conn
         self._db_path = Path(db_path)
         self._now = now
@@ -89,16 +97,17 @@ class LibraryCheckDialog(QDialog):
         self.table = QTableWidget(0, 4, self)
         self.table.setHorizontalHeaderLabels(["Check", "Item", "What is wrong", "Where to fix it"])
         # "What is wrong" is the sentence worth reading, so it takes the space
-        # that is left. The item is held to a fixed width: one long photo path
-        # would otherwise take half the table. Text wraps rather than ending in
-        # an ellipsis, because a row is no use if its reason is hidden.
-        compact_table(self.table, fit_columns=(COL_CHECK,), stretch_columns=(COL_DETAIL,))
+        # that is left. The item is held to a width: one long photo path would
+        # otherwise take half the table. Text wraps rather than ending in an
+        # ellipsis, because a row is no use if its reason is hidden.
         header = self.table.horizontalHeader()
+        header.setSectionResizeMode(COL_CHECK, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(COL_ITEM, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(COL_DETAIL, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(COL_FIX, QHeaderView.ResizeMode.ResizeToContents)
+        header.sectionResized.connect(self._fit_rows)
         self.table.setColumnWidth(COL_ITEM, ITEM_WIDTH)
         self.table.setWordWrap(True)
-        self.table.horizontalHeader().sectionResized.connect(self._fit_rows)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setAccessibleName("Library check results")
@@ -137,15 +146,43 @@ class LibraryCheckDialog(QDialog):
         self._fit_rows()
 
     def _fit_rows(self, *_args) -> None:
-        """Fit the table after the widths settle, and set the widths once."""
-        QTimer.singleShot(0, self, self._fit_table)
+        """Refit the table after the widths settle, and set the columns once."""
+        QTimer.singleShot(0, self._fit_table)
 
     def _fit_table(self) -> None:
-        """Fit the rows, and once, fit the columns to the screen."""
-        if not self._sized:
-            self._sized = True
-            self._fit_widths()
+        """Fit the columns, once, then the height of every row."""
+        if not self._widths_set:
+            self._widths_set = True
+            self._fit_columns()
         self._measure_rows()
+
+    def _fit_columns(self) -> None:
+        """Shrink the item column if needed, and set the least width the window uses.
+
+        The check and fix columns take the width their text needs. The item
+        gives way first, down to 120 px. The window may then shrink no
+        further than the point where the reason column has 200 px, unless
+        the screen itself is narrower than that.
+        """
+        header = self.table.horizontalHeader()
+        fixed = header.sectionSize(COL_CHECK) + header.sectionSize(COL_FIX)
+        # The scrollbar and the window frame take width the columns cannot use.
+        overhead = self.width() - self.table.viewport().width()
+        if overhead <= 0:
+            overhead = self.table.verticalScrollBar().sizeHint().width() + 20
+        room = screen_room()[0]
+        item = max(
+            ITEM_NARROWEST,
+            min(ITEM_WIDTH, room - fixed - REASON_NARROWEST - overhead),
+        )
+        self.table.setColumnWidth(COL_ITEM, item)
+        needed = fixed + item + REASON_NARROWEST + overhead
+        if needed > room:
+            # The screen cannot hold all four columns side by side, so keep
+            # the reason at its least width and let the table scroll sideways.
+            header.setSectionResizeMode(COL_DETAIL, QHeaderView.ResizeMode.Interactive)
+            self.table.setColumnWidth(COL_DETAIL, REASON_NARROWEST)
+        self.setMinimumWidth(min(needed, room))
 
     def _measure_rows(self) -> None:
         """Set each row's height to the text it wraps to.
@@ -168,35 +205,6 @@ class LibraryCheckDialog(QDialog):
                 )
                 height = max(height, wrapped.height())
             self.table.setRowHeight(row, height + pad)
-
-    def _fit_widths(self) -> None:
-        """Shrink the item column if needed, and set the least width the window uses.
-
-        The check and fix columns take the width their text needs. The item
-        gives way first, down to 120 px. The window may then shrink no
-        further than the point where the reason column has 200 px, unless
-        the screen itself is narrower than that.
-        """
-        header = self.table.horizontalHeader()
-        fixed = header.sectionSize(COL_CHECK) + header.sectionSize(COL_FIX)
-        # The scrollbar and the window frame take width the columns cannot use.
-        overhead = self.width() - self.table.viewport().width()
-        if overhead <= 0:
-            overhead = self.table.verticalScrollBar().sizeHint().width() + 20
-        screen = QGuiApplication.primaryScreen()
-        room = screen.availableGeometry().width() - 24 if screen else self.width()
-        item = max(
-            ITEM_NARROWEST,
-            min(ITEM_WIDTH, room - fixed - REASON_NARROWEST - overhead),
-        )
-        self.table.setColumnWidth(COL_ITEM, item)
-        needed = fixed + item + REASON_NARROWEST + overhead
-        if needed > room:
-            # The screen cannot hold all four columns side by side, so keep
-            # the reason at its least width and let the table scroll sideways.
-            header.setSectionResizeMode(COL_DETAIL, QHeaderView.ResizeMode.Interactive)
-            self.table.setColumnWidth(COL_DETAIL, REASON_NARROWEST)
-        self.setMinimumWidth(min(needed, room))
 
     def refresh(self) -> None:
         """Run all six checks and rebuild the table."""
