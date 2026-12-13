@@ -816,8 +816,10 @@ The phone app can save a recipe and send it back to this program.
    one recipe. It also stops when the amounts of a percent recipe's base
    materials do not add up to 100. Additions do not count toward 100. The
    phone says the same thing under the material rows while you type, so you
-   can fix a recipe before you save it. The message names each recipe that
-   needs a fix. Fix it, then tap **Export…** again. Or tap **OK** to export the
+   can fix a recipe before you save it. When a material is listed twice, tap
+   **Add the amounts into one row**. The two amounts become one row, and the
+   other rows stay where they are. The message names each recipe that needs a
+   fix. Fix it, then tap **Export…** again. Or tap **OK** to export the
    file as it is.
 2. Send the file to this computer. Mail it to yourself, or put it in OneDrive
    and copy it here.
