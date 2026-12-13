@@ -90,6 +90,21 @@ def main() -> None:
         )
         top_conn.close()
 
+        # The other way round: a name the library already has matches a
+        # starter's alias, so the starter is not added under its own name.
+        near_db = Path(tmp) / "near.db"
+        near_conn = init_db(near_db)
+        seed_materials(near_conn)
+        near_conn.execute("DELETE FROM materials WHERE name = ?", ("Kyanite",))
+        near_conn.commit()
+        models.add_material(
+            near_conn,
+            models.Material(id=None, name="Kyanite 48", category="other", oxide_analysis={}),
+        )
+        added_near, _ = add_missing_seed_materials(near_conn, near_db)
+        check("a starter you have under an alias is not added again", added_near == 0)
+        near_conn.close()
+
         # --- Lookup ------------------------------------------------------
         custer = models.get_material_by_name(conn, "Custer Feldspar")
         check("lookup by exact name works", custer is not None)

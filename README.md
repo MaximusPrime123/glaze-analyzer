@@ -137,11 +137,13 @@ materials…**. It shows the names first and makes a backup copy before it adds
 them.
 
 The preview opens the file read-only, so looking at a library cannot change it,
-and nothing is written until you pass `--apply`. It inserts only seed materials
-whose name and aliases are all absent, so a seed material you renamed (with the
-old name kept as an alias) is not added twice. It never updates a row that is
-already there, so an analysis you edited stays as you typed it. `--db PATH`
-points it at another database file.
+and nothing is written until you pass `--apply`. It adds a seed material only
+when none of its names is already in the library. That works both ways: a
+material you renamed (keeping the old name as an alias) is not added twice, and
+neither is one your library already has under a seed alias, such as
+"Kyanite 48" for "Kyanite". It never updates a row that is already there, so an
+analysis you edited stays as you typed it. `--db PATH` points it at another
+database file.
 
 ## Running it
 
@@ -2230,7 +2232,7 @@ nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (480 checks) and
 `verify_phone_import_dialog` (400 checks).
-All 4259 automated checks pass across 83 suites.
+All 4260 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

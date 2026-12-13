@@ -11,9 +11,9 @@ Safety, in the order the script does it:
   * the preview opens the database read-only, so looking at a library cannot
     change the file;
   * nothing is written unless you pass --apply;
-  * it inserts only seed materials whose name and aliases are all absent, so a
-    seed material you renamed (with the old name kept as an alias) is left
-    alone and is not added twice;
+  * it adds a seed material only when none of its names is already in the
+    library, so a material you renamed, or one you have under a seed alias
+    such as "Kyanite 48" for "Kyanite", is not added twice;
   * it never updates a material that is already there, so an analysis you
     edited stays as you typed it;
   * with --apply it copies the database into the backups folder first, and

@@ -4,17 +4,19 @@ Populate the materials table from core.seed_data.SEED_MATERIALS.
 Idempotent: re-running only inserts seed materials the library does not have
 yet, so it's safe to call on every app startup.
 
-A seed material counts as present when its name, or any name it is known by,
-is already in the library. That is what keeps a renamed material from coming
-back: rename "Kyanite" to "Kyanite 48 (mine)" and keep "Kyanite" as an alias,
-and the seed entry is not added a second time. Nothing already in the table is
-ever updated -- an analysis the user edited stays as they typed it.
+A seed material counts as present when any name it answers to is already in
+the library. That works both ways round: rename "Kyanite" to "Kyanite 48
+(mine)" and keep "Kyanite" as an alias, or simply keep the library's own
+"Kyanite 48", and the seed entry is not added a second time. Nothing already
+in the table is ever updated -- an analysis the user edited stays as they
+typed it.
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
+from pathlib import Path
 
 from core.backup import create_backup
 from core.models import Material, add_material
@@ -34,13 +36,22 @@ def _known_names(conn: sqlite3.Connection) -> set[str]:
     return known
 
 
+def _names_of(entry: dict) -> set[str]:
+    """Every name a seed entry answers to, trimmed and lowercased."""
+    names = {str(entry["name"]).strip().lower()}
+    names.update(str(alias).strip().lower() for alias in entry.get("aliases", []))
+    return names
+
+
 def missing_seed_materials(conn: sqlite3.Connection) -> list[dict]:
-    """The seed entries the library does not have yet, in seed order."""
+    """The seed entries the library does not have yet, in seed order.
+
+    A seed entry counts as present when any name it answers to is already in
+    the library, so "Kyanite 48" keeps "Kyanite" out just as well as a
+    material renamed to keep "Kyanite" as an alias.
+    """
     known = _known_names(conn)
-    return [
-        entry for entry in SEED_MATERIALS
-        if entry["name"].strip().lower() not in known
-    ]
+    return [entry for entry in SEED_MATERIALS if not _names_of(entry) & known]
 
 
 def seed_materials(conn: sqlite3.Connection) -> tuple[int, int]:
