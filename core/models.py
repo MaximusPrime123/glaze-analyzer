@@ -823,7 +823,10 @@ def get_recipe(conn: sqlite3.Connection, recipe_id: int) -> Optional[Recipe]:
 
 
 def list_recipes(conn: sqlite3.Connection) -> list[Recipe]:
-    rows = conn.execute("SELECT * FROM recipes ORDER BY date_created DESC").fetchall()
+    # id breaks a tie on date_created, which datetime('now') gives to the
+    # second: two recipes saved in the same second come back newest first,
+    # in a fixed order rather than whatever the table happens to return.
+    rows = conn.execute("SELECT * FROM recipes ORDER BY date_created DESC, id DESC").fetchall()
     return [Recipe.from_row(r) for r in rows]
 
 
@@ -926,7 +929,8 @@ def list_firing_tests(conn: sqlite3.Connection, recipe_id: int) -> list[FiringTe
     sort after every dated one -- SQLite orders NULL as the smallest
     value, so DESC naturally puts them last."""
     rows = conn.execute(
-        "SELECT * FROM firing_tests WHERE recipe_id = ? ORDER BY date_fired DESC, created_at DESC",
+        "SELECT * FROM firing_tests WHERE recipe_id = ? "
+        "ORDER BY date_fired DESC, created_at DESC, id DESC",
         (recipe_id,),
     ).fetchall()
     return [FiringTest.from_row(r) for r in rows]
@@ -940,7 +944,7 @@ def list_all_firing_tests(conn: sqlite3.Connection) -> list[KilnLogEntry]:
         SELECT ft.*, r.name AS recipe_name, r.target_cone AS recipe_cone
         FROM firing_tests ft
         JOIN recipes r ON r.id = ft.recipe_id
-        ORDER BY ft.date_fired DESC, ft.created_at DESC
+        ORDER BY ft.date_fired DESC, ft.created_at DESC, ft.id DESC
         """
     ).fetchall()
     return [
