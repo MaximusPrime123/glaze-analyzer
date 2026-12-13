@@ -57,7 +57,7 @@ SEED_MATERIALS: list[dict] = [
     # ---------------------------------------------------------------
     # Silica sources
     # ---------------------------------------------------------------
-    dict(name="Silica", aliases=["Flint", "Quartz", "Silica 325 mesh"], category="silica",
+    dict(name="Silica", aliases=["Flint", "Quartz", "Silica 325 mesh", "Silica 200 mesh", "Silica 400 mesh"], category="silica",
          oxide_analysis={"SiO2": 99.5, "Fe2O3": 0.02}, loi=0.3,
          source_notes="Ground quartz; standard glaze silica source"),
     dict(name="Silica Sand", aliases=["Feldspathic Sand"], category="silica",

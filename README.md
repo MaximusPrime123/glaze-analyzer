@@ -2232,7 +2232,7 @@ nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (480 checks) and
 `verify_phone_import_dialog` (400 checks).
-All 4260 automated checks pass across 83 suites.
+All 4261 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

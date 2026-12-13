@@ -116,6 +116,15 @@ def main() -> None:
         results = models.search_materials(conn, "custer spar")
         check("alias substring search finds Custer Feldspar", any(m.name == "Custer Feldspar" for m in results))
 
+        # The mesh grades are names for the same material, so the field offers
+        # all three and each one resolves to Silica.
+        silica = models.get_material_by_name(conn, "Silica")
+        check(
+            "Silica answers to the 200, 325 and 400 mesh names",
+            {"Silica 200 mesh", "Silica 325 mesh", "Silica 400 mesh"}
+            <= set(silica.aliases),
+        )
+
         # category filter
         feldspars = models.list_materials(conn, category="feldspar")
         check("category filter returns only feldspars", all(m.category == "feldspar" for m in feldspars))
