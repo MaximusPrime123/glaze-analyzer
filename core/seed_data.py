@@ -82,7 +82,7 @@ SEED_MATERIALS: list[dict] = [
     dict(name="Helmer Kaolin", aliases=[], category="clay",
          oxide_analysis={"SiO2": 46.0, "Al2O3": 37.5, "Fe2O3": 0.3, "TiO2": 0.05},
          loi=13.5, source_notes="Approximate; low-iron Idaho kaolin, popular for porcelain"),
-    dict(name="OM4 Ball Clay", aliases=["Old Mine 4", "OM #4"], category="clay",
+    dict(name="OM4 Ball Clay", aliases=["Old Mine 4", "OM #4", "OM4"], category="clay",
          oxide_analysis={"SiO2": 48.6, "Al2O3": 32.6, "Fe2O3": 1.0, "TiO2": 1.4, "CaO": 0.2, "MgO": 0.3, "K2O": 0.4, "Na2O": 0.2},
          loi=10.6, source_notes="Digitalfire typical analysis; common Tennessee ball clay"),
     dict(name="Kentucky Special Ball Clay (KT-1)", aliases=["KT-1", "Kentucky Special"], category="clay",
@@ -122,7 +122,7 @@ SEED_MATERIALS: list[dict] = [
     dict(name="Dolomite", aliases=[], category="flux",
          oxide_analysis={"CaO": 30.4, "MgO": 21.7}, loi=47.9,
          source_notes="Calcium-magnesium carbonate; common secondary flux and matte-glaze source of MgO"),
-    dict(name="Talc", aliases=["Magnesium Silicate"], category="flux",
+    dict(name="Talc", aliases=["Magnesium Silicate", "French Talc"], category="flux",
          oxide_analysis={"MgO": 31.7, "SiO2": 63.5, "CaO": 0.5}, loi=4.3,
          source_notes="Approximate; MgO source, common in low-fire bodies and glazes"),
     dict(name="Wollastonite", aliases=["Calcium Silicate"], category="flux",
@@ -211,6 +211,9 @@ SEED_MATERIALS: list[dict] = [
     dict(name="Molochite", aliases=["Calcined Kaolin"], category="other",
          oxide_analysis={"Al2O3": 38.0, "SiO2": 58.0, "Fe2O3": 1.0}, loi=1.0,
          source_notes="Approximate; calcined kaolin grog, used for texture/reduced shrinkage"),
+    dict(name="Kyanite", aliases=["Kyanite 48", "Kyanite 100", "Kyanite 200"], category="other",
+         oxide_analysis={"Al2O3": 62.9, "SiO2": 37.1}, loi=0.0,
+         source_notes="Theoretical kyanite (Al2SiO5); the mesh grades differ in particle size, not chemistry"),
 
     # ---------------------------------------------------------------
     # Colorant oxides & carbonates
@@ -312,6 +315,14 @@ SEED_MATERIALS: list[dict] = [
     dict(name="Encapsulated Red Stain (Cadmium-Selenium)", aliases=["Cd/Se Red Stain"], category="stain",
          oxide_analysis={}, loi=None,
          source_notes="Proprietary encapsulated stain; cadmium/selenium-bearing — follow manufacturer guidance closely for food-surface use and firing limits",
+         verified=False),
+
+    # ---------------------------------------------------------------
+    # Binders and suspension agents
+    # ---------------------------------------------------------------
+    dict(name="CMC (Gum Solution)", aliases=["CMC", "CMC Gum", "Gum Solution", "Carboxymethyl Cellulose"], category="other",
+         oxide_analysis={}, loi=None,
+         source_notes="Organic gum, sold as a weak solution in water; holds a glaze in suspension and hardens the raw surface. Burns out in the firing and adds no oxides, so add it on top of the 100% base rather than inside it",
          verified=False),
 
     # ---------------------------------------------------------------

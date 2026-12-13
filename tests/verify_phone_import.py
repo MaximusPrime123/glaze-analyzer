@@ -58,7 +58,8 @@ def expect_error(name: str, action, message_part: str = "") -> None:
 
 
 # The shape the phone app writes, with one material the seeded library does not
-# have (the user's own CMC row), one addition, and a name that already exists
+# have (a binder the seed library does not carry), one addition, and a name
+# that already exists
 # on the desktop in the later checks.
 PHONE_FILE = {
     "format": "glaze-phone-recipes",
@@ -76,7 +77,7 @@ PHONE_FILE = {
                 {"name": "Silica", "amount": 20.3, "isAddition": False},
                 {"name": "EPK Kaolin", "amount": 5.4, "isAddition": False},
                 {"name": "Cobalt Oxide", "amount": 1, "isAddition": True},
-                {"name": "CMC (Gum Solution)", "amount": 0.05, "isAddition": True},
+                {"name": "Sodium Hexametaphosphate", "amount": 0.05, "isAddition": True},
             ],
         }
     ],
@@ -203,10 +204,10 @@ def run_list_checks() -> None:
     check(
         "a built-in file's warning names the list and the row",
         "built-in material list" in phone_import.list_warning(
-            builtin_export, ["CMC (Gum Solution)"])
-        and "CMC (Gum Solution)" in phone_import.list_warning(
-            builtin_export, ["CMC (Gum Solution)"]),
-        phone_import.list_warning(builtin_export, ["CMC (Gum Solution)"]),
+            builtin_export, ["Sodium Hexametaphosphate"])
+        and "Sodium Hexametaphosphate" in phone_import.list_warning(
+            builtin_export, ["Sodium Hexametaphosphate"]),
+        phone_import.list_warning(builtin_export, ["Sodium Hexametaphosphate"]),
     )
     quiet_export = phone_import.parse_export(
         text_of({**PHONE_FILE, "materials": "database"})
@@ -250,7 +251,7 @@ def run_history_checks() -> None:
     check("and the day the phone made it", entries[0]["made"] == "2026-12-10", entries[0]["made"])
     check("and what it changed", entries[0]["what_changed"].startswith("1 added"),
           entries[0]["what_changed"])
-    check("and the row it could not match", "CMC (Gum Solution)" in entries[0]["what_changed"],
+    check("and the row it could not match", "Sodium Hexametaphosphate" in entries[0]["what_changed"],
           entries[0]["what_changed"])
 
     again = phone_import.read_export(path)
@@ -278,7 +279,7 @@ def run_plan_checks() -> None:
     check("a new recipe is added", rows[0].action == phone_import.ADD, rows[0].action)
     check(
         "a material the library does not have is named and refused",
-        rows[0].unmatched == ["CMC (Gum Solution)"],
+        rows[0].unmatched == ["Sodium Hexametaphosphate"],
         str(rows[0].unmatched),
     )
 
@@ -286,14 +287,14 @@ def run_plan_checks() -> None:
     check("the import writes one recipe", summary.added == 1, summary.message)
     check(
         "the unmatched material is named in the summary",
-        "CMC (Gum Solution)" in summary.message,
+        "Sodium Hexametaphosphate" in summary.message,
         summary.message,
     )
     saved = [r for r in models.list_recipes(conn) if r.name == "Floating Blue"]
     check("the recipe is in the library", len(saved) == 1, str([r.name for r in models.list_recipes(conn)]))
     full = models.get_recipe(conn, saved[0].id)
     check("the matched rows are written", len(full.items) == 5, str(len(full.items)))
-    check("the refused row is not invented", all(i.material_name != "CMC (Gum Solution)" for i in full.items))
+    check("the refused row is not invented", all(i.material_name != "Sodium Hexametaphosphate" for i in full.items))
     check("the colorant is an addition", [i.material_name for i in full.items if i.is_addition] == ["Cobalt Oxide"])
     check("the cone comes across", full.target_cone == "cone 6", str(full.target_cone))
 

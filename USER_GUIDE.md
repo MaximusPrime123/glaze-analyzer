@@ -151,7 +151,7 @@ There is a ready-made copy. You do not install Python.
    If the person who set this up made a desktop shortcut called
    **Glaze Analyzer**, use that.
 3. The first start creates your database in `data\glaze_analyzer.db` next to
-   the program. It also fills it with about 87 common studio materials, each
+   the program. It also fills it with about 89 common studio materials, each
    with an oxide analysis.
 4. Windows may warn about an unknown publisher. Choose **More info → Run
    anyway**. The program is not signed.

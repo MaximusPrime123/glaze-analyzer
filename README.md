@@ -105,7 +105,7 @@ never the other way around.
 
 ## Seed data
 
-`core/seed_data.py` ships 87 materials covering feldspars, silica
+`core/seed_data.py` ships 89 materials covering feldspars, silica
 sources, kaolins/ball clays/fireclays, carbonate and borate fluxes,
 common Ferro frits, alumina sources, colorant oxides/carbonates,
 opacifiers, a handful of commercial stains, and a few notably variable
