@@ -177,6 +177,17 @@ class PhotoCleanupDialog(QDialog):
             self.duplicates_label.setText("No byte-identical duplicate photos.")
         self.delete_button.setEnabled(bool(orphans))
 
+    def select_file(self, relative: str) -> bool:
+        """Select the row for one file in the list, if it is there."""
+        needle = relative.replace("\\", "/")
+        for row in range(self.orphan_table.rowCount()):
+            item = self.orphan_table.item(row, 0)
+            if item is not None and item.text().replace("\\", "/") == needle:
+                self.orphan_table.selectRow(row)
+                self.orphan_table.scrollToItem(item)
+                return True
+        return False
+
     def _on_delete(self) -> None:
         if not self.orphan_count:
             return

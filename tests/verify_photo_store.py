@@ -163,6 +163,18 @@ try:
     check("the dialog counts the orphan", dialog.orphan_count == 1, str(dialog.orphan_count))
     check("the dialog lists it", dialog.orphan_table.rowCount() == 1, str(dialog.orphan_table.rowCount()))
 
+    check(
+        "the dialog can select the file a check row names",
+        dialog.select_file("recipe_files/{}/dialog-orphan.jpg".format(recipe_id))
+        and dialog.orphan_table.currentRow() == 0,
+        str(dialog.orphan_table.currentRow()),
+    )
+    check(
+        "an unknown file name selects nothing",
+        not dialog.select_file("recipe_files/9999/not-there.jpg"),
+        "selected anyway",
+    )
+
     dialog.resize(720, 460)
     dialog.show()
     app.processEvents()

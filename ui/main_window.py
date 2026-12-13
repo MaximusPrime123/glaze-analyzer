@@ -1954,7 +1954,7 @@ class MainWindow(QMainWindow):
         dialog or command that owns the fix, with the item chosen.
         """
         if key == UNUSED_PHOTOS:
-            self._on_photo_cleanup()
+            self._photo_cleanup(item)
             return
         if key == DUPLICATE_MATERIALS:
             names = tuple(part.strip() for part in item.split(" / "))
@@ -1973,7 +1973,14 @@ class MainWindow(QMainWindow):
                 self.inventory_screen.select_material(material.id)
 
     def _on_photo_cleanup(self) -> None:
-        PhotoCleanupDialog(self.conn, self).exec()
+        self._photo_cleanup()
+
+    def _photo_cleanup(self, select: str | None = None) -> None:
+        """Open Photo cleanup, on one file if a check row named it."""
+        dialog = PhotoCleanupDialog(self.conn, self)
+        if select:
+            dialog.select_file(select)
+        dialog.exec()
         self._refresh_notes()
 
     def _on_library_archive(self) -> None:

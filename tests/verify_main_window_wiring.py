@@ -195,9 +195,13 @@ def main() -> int:
             str(merge.call_args),
         )
 
-        with patch.object(window, "_on_photo_cleanup") as cleanup:
+        with patch.object(window, "_photo_cleanup") as cleanup:
             window._open_library_fix(UNUSED_PHOTOS, "recipe_files/1/orphan.jpg")
-        check("the photo row opens Photo cleanup", cleanup.called, "not opened")
+        check(
+            "the photo row opens Photo cleanup on that file",
+            cleanup.called and cleanup.call_args.args[0] == "recipe_files/1/orphan.jpg",
+            str(cleanup.call_args),
+        )
 
         with patch.object(window, "_merge_materials") as merge, patch.object(
             window, "_on_open_inventory"
