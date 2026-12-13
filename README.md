@@ -1999,6 +1999,15 @@ named by the material here. A grams recipe has no batch to name, so it says
 `by weight` and shows `25 g`. A recipe that writes nothing -- already here,
 left out by you, or kept as it is -- has no lines, so the space stays empty.
 
+Two names in one file can settle on one material: the file can send a name
+twice, or a user's pick can be a material the recipe already writes under its
+own name. The written recipe would then hold that material twice.
+`duplicate_rows_text` names each recipe that would be written that way, with
+every row and the phone name it came from (`Silica 25 % (from "Silica")`), and
+`PlannedRow.item_sources` keeps the phone name beside each resolved row for
+it. The warning sits above the table, follows every tick and untick, and does
+not block the press.
+
 The whole import is one undo point: *Edit → Undo bulk change…* lists "Phone
 import" and puts the library back in one step, and an import that wrote nothing
 discards its point instead of offering an undo that would do nothing.
@@ -2058,8 +2067,11 @@ rows are resolved once, into `PlannedRow.items`, and the write and the preview
 read them from there, so what the window showed is what is written. A pick
 rebuilds the plan, carries the **Replace?** ticks across by position, and
 refreshes the summary, the warning and the delete question. A row whose names
-are all answered loses its lists, so it no longer looks missing, and a row
-with names left to answer keeps theirs. The old lists are hidden first: a list
+are all answered by the library loses its lists, so it no longer looks
+missing, and a row with names left to answer keeps theirs. A name answered by
+hand keeps a saved-answer line in this window too: the answer was saved as it
+was made (`remember_match`), so the pick can be changed here with the same
+list, or forgotten with `FORGET`, without loading another file. The old lists are hidden first: a list
 is replaced while its own signal is still running, so Qt deletes it later, and
 until then it would be drawn over the new cell.
 
@@ -2124,9 +2136,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (415 checks) and
-`verify_phone_import_dialog` (298 checks).
-All 4082 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (427 checks) and
+`verify_phone_import_dialog` (320 checks).
+All 4116 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

@@ -2495,6 +2495,205 @@ def run_write_rows_checks() -> None:
     )
 
 
+def run_duplicate_rows_checks() -> None:
+    print("== two phone names that would write one material twice ==")
+    conn = seeded_conn("phone_duplicates")
+    folder = Path(tempfile.mkdtemp(prefix="phone_duplicates_"))
+    silica = models.get_material_by_name(conn, "Silica")
+    cobalt = models.get_material_by_name(conn, "Cobalt Oxide")
+
+    def write(
+        name: str,
+        recipes: list[tuple[str, str, list[tuple[str, float, bool]]]],
+        saved: int = 1765800000000,
+        phone_id: str = "phone-dup",
+        unit: str = "percent",
+        batch: float = 500,
+    ) -> Path:
+        path = folder / name
+        path.write_text(
+            text_of(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-14",
+                    "materials": "database",
+                    "recipes": [
+                        {
+                            "id": recipe_id,
+                            "name": recipe_name,
+                            "cone": "cone 6",
+                            "savedAt": saved,
+                            "unit": unit,
+                            "batchWeight": batch,
+                            "items": [
+                                {
+                                    "name": material,
+                                    "amount": amount,
+                                    "isAddition": addition,
+                                }
+                                for material, amount, addition in recipe_rows
+                            ],
+                        }
+                        for recipe_id, recipe_name, recipe_rows in recipes
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    twice = write(
+        "phone-recipes-dup1.json",
+        [(
+            "phone-dup",
+            "Twice Glaze",
+            [("Silica", 25.0, False), ("Frostite", 5.0, False)],
+        )],
+    )
+    twice_row = phone_import.plan_import(
+        conn, phone_import.read_export(twice), {"frostite": silica.id}
+    )[0]
+    text = phone_import.duplicate_rows_text(conn, [twice_row])
+    check(
+        "a name matched to a material the recipe has warns",
+        text.startswith("A material would be written twice in one recipe."),
+        text,
+    )
+    check("the warning names the recipe", '"Twice Glaze":' in text, text)
+    check(
+        "and both rows, each with its phone name",
+        'Silica 25 % (from "Silica")' in text
+        and 'Silica 5 % (from "Frostite")' in text,
+        text,
+    )
+
+    clean = write(
+        "phone-recipes-dup2.json",
+        [("phone-clean", "Clean Glaze", [("Silica", 25.0, False)])],
+    )
+    clean_row = phone_import.plan_import(conn, phone_import.read_export(clean))[0]
+    check(
+        "a recipe with one row for each material does not warn",
+        phone_import.duplicate_rows_text(conn, [clean_row]) == "",
+        phone_import.duplicate_rows_text(conn, [clean_row]),
+    )
+    clean_row.include = False
+    check(
+        "a recipe left out writes nothing, so it does not warn",
+        phone_import.duplicate_rows_text(conn, [clean_row]) == "",
+        phone_import.duplicate_rows_text(conn, [clean_row]),
+    )
+
+    same_name = write(
+        "phone-recipes-dup3.json",
+        [("phone-same", "Same Name", [("Silica", 25.0, False), ("Silica", 5.0, False)])],
+    )
+    same_row = phone_import.plan_import(conn, phone_import.read_export(same_name))[0]
+    same_text = phone_import.duplicate_rows_text(conn, [same_row])
+    check(
+        "the same name sent twice warns too",
+        same_text.count('(from "Silica")') == 2
+        and '"Same Name"' in same_text,
+        same_text,
+    )
+
+    three = write(
+        "phone-recipes-dup4.json",
+        [
+            (
+                "phone-three",
+                "Three Names",
+                [
+                    ("Silica", 25.0, False),
+                    ("Frostite", 5.0, False),
+                    ("Unknownium", 2.0, False),
+                ],
+            )
+        ],
+    )
+    three_row = phone_import.plan_import(
+        conn,
+        phone_import.read_export(three),
+        {"frostite": silica.id, "unknownium": silica.id},
+    )[0]
+    three_text = phone_import.duplicate_rows_text(conn, [three_row])
+    check(
+        "three names on one material are all named",
+        three_text.count("(from ") == 3
+        and 'Silica 25 %' in three_text
+        and 'Silica 5 %' in three_text
+        and 'Silica 2 %' in three_text,
+        three_text,
+    )
+
+    two_recipes = write(
+        "phone-recipes-dup5.json",
+        [
+            ("phone-one", "First Glaze", [("Silica", 20.0, False)]),
+            (
+                "phone-two",
+                "Second Glaze",
+                [("Silica", 25.0, False), ("Frostite", 5.0, False)],
+            ),
+        ],
+    )
+    both_rows = phone_import.plan_import(
+        conn, phone_import.read_export(two_recipes), {"frostite": silica.id}
+    )
+    both_text = phone_import.duplicate_rows_text(conn, both_rows)
+    check(
+        "only the recipe with the repeat is named",
+        '"Second Glaze"' in both_text and '"First Glaze"' not in both_text,
+        both_text,
+    )
+    check(
+        "and the lead is said once",
+        both_text.count("A material would be written twice") == 1,
+        both_text,
+    )
+
+    # A copy changed here holds the file back until its own tick, so the
+    # warning waits for the tick as well.
+    phone_import.apply_import(conn, phone_import.read_export(clean))
+    here = [r for r in models.list_recipes(conn) if r.name == "Clean Glaze"][0]
+    models.save_recipe(
+        conn, models.get_recipe(conn, here.id), [(silica.id, 30.0, "percent", False)]
+    )
+    clash = write(
+        "phone-recipes-dup6.json",
+        [
+            (
+                "phone-clean",
+                "Clean Glaze",
+                [("Silica", 20.0, False), ("Frostite", 5.0, False)],
+            )
+        ],
+        saved=1765800001000,
+    )
+    clash_row = phone_import.plan_import(
+        conn, phone_import.read_export(clash), {"frostite": silica.id}
+    )[0]
+    check(
+        "a copy changed here plans a conflict",
+        clash_row.action == phone_import.CONFLICT,
+        clash_row.action,
+    )
+    check(
+        "an unticked conflict does not warn",
+        phone_import.duplicate_rows_text(conn, [clash_row]) == "",
+        phone_import.duplicate_rows_text(conn, [clash_row]),
+    )
+    clash_row.replace = True
+    check(
+        "a ticked conflict warns about its rows",
+        'Silica 20 % (from "Silica")' in phone_import.duplicate_rows_text(
+            conn, [clash_row]
+        ),
+        phone_import.duplicate_rows_text(conn, [clash_row]),
+    )
+
+
 def run_name_cone_checks() -> None:
     print("== the name and cone an update would write ==")
     conn = seeded_conn("phone_name_cone")
@@ -2862,6 +3061,7 @@ def main() -> int:
     run_first_carried_checks()
     run_rows_changed_checks()
     run_write_rows_checks()
+    run_duplicate_rows_checks()
     run_name_cone_checks()
     run_delete_source_checks()
     run_failure_checks()

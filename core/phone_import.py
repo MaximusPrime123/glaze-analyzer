@@ -144,6 +144,10 @@ class PlannedRow:
     # (material id, amount, is an addition). A name the user matched by hand
     # is in here too, so the write and the preview never look a name up again.
     items: list[tuple[int, float, bool]] = field(default_factory=list)
+    # The same rows as `items`, each with the phone's own name: (phone name,
+    # material id, amount, is an addition). `items` alone cannot say which
+    # name wrote what, and the duplicate warning needs to name both.
+    item_sources: list[tuple[str, int, float, bool]] = field(default_factory=list)
     note: str = ""
     # Set by the window when the user ticks "use the phone's rows" for a
     # recipe whose desktop copy changed since the last import.
@@ -746,6 +750,7 @@ def plan_import(
         matched: list[tuple[int, float, str, bool]] = []
         unmatched: list[str] = []
         resolved: list[tuple[int, float, bool]] = []
+        sources: list[tuple[str, int, float, bool]] = []
         for item in recipe.items:
             key = item["name"].strip().lower()
             material_id = materials.get(key)
@@ -756,6 +761,9 @@ def plan_import(
                 continue
             matched.append((material_id, item["amount"], "percent", item["is_addition"]))
             resolved.append((material_id, item["amount"], item["is_addition"]))
+            sources.append(
+                (item["name"], material_id, item["amount"], item["is_addition"])
+            )
 
         row = PlannedRow(
             recipe=recipe,
@@ -763,6 +771,7 @@ def plan_import(
             new_name=recipe.name,
             unmatched=unmatched,
             items=resolved,
+            item_sources=sources,
         )
         if not matched:
             row.action = SKIP
@@ -1061,6 +1070,68 @@ def rows_changed_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
     return lead + "; ".join(parts) + "."
 
 
+def _write_unit(row: PlannedRow, here: Optional[models.Recipe]) -> str:
+    """The unit the write would use for this recipe's rows.
+
+    The file's own unit when it says one; an older file keeps the copy's unit,
+    and a new recipe is a percent recipe. The write and the previews both ask
+    here, so they cannot disagree.
+    """
+    if row.recipe.unit is not None:
+        return row.recipe.unit
+    if here is not None:
+        return here.amount_unit or "percent"
+    return "percent"
+
+
+def duplicate_rows_text(
+    conn: sqlite3.Connection, rows: list[PlannedRow]
+) -> str:
+    """Name each recipe whose rows would write one material twice.
+
+    Two phone names in one file can settle on the same material: the file can
+    send a name twice, or a name the user matched by hand can be a material
+    the recipe already writes under its own name. The written recipe would
+    then hold that material twice, and nothing else would say so. Empty when
+    no recipe that would be written has a repeat. A recipe left out or held
+    back writes nothing, so it is not named.
+    """
+    lines: list[str] = []
+    for row in rows:
+        if row.effective_action not in (ADD, COPY, UPDATE):
+            continue
+        here = (
+            models.get_recipe(conn, row.recipe_id)
+            if row.effective_action == UPDATE
+            else None
+        )
+        unit = _write_unit(row, here)
+        by_material: dict[int, list[tuple[str, float]]] = {}
+        for phone_name, material_id, amount, _addition in row.item_sources:
+            by_material.setdefault(material_id, []).append(
+                (str(phone_name), float(amount))
+            )
+        for material_id, uses in by_material.items():
+            if len(uses) < 2:
+                continue
+            material = models.get_material(conn, material_id)
+            material_name = (
+                material.name if material is not None else f"material {material_id}"
+            )
+            parts = [
+                f'{material_name} {_amount_label(amount, unit)} (from "{name}")'
+                for name, amount in uses
+            ]
+            recipe_name = row.new_name or row.recipe.name
+            lines.append(f'"{recipe_name}": ' + " and ".join(parts) + ".")
+    if not lines:
+        return ""
+    return (
+        "A material would be written twice in one recipe. Check these rows "
+        "before you press Bring these in:\n" + "\n".join(lines)
+    )
+
+
 def write_rows_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
     """The rows and the batch weight this import would write, line by line.
 
@@ -1075,12 +1146,7 @@ def write_rows_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
     if action not in (ADD, COPY, UPDATE):
         return ""
     here = models.get_recipe(conn, row.recipe_id) if action == UPDATE else None
-    if row.recipe.unit is not None:
-        unit = row.recipe.unit
-    elif here is not None:
-        unit = here.amount_unit or "percent"
-    else:
-        unit = "percent"
+    unit = _write_unit(row, here)
     lines: list[str] = []
     for material_id, amount, is_addition in row.items:
         material = models.get_material(conn, material_id)

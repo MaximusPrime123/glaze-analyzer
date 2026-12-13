@@ -99,6 +99,16 @@ class PhoneImportDialog(QDialog):
         self.builtin_label.setVisible(False)
         layout.addWidget(self.builtin_label)
 
+        # A repeat no other line would show: two phone names settling on one
+        # material would write that material twice in a recipe. Said before
+        # the press, with the recipe and its rows, because the written recipe
+        # would hold the material twice.
+        self.duplicate_label = QLabel("", self)
+        self.duplicate_label.setWordWrap(True)
+        self.duplicate_label.setStyleSheet("color: #8a5a00;")
+        self.duplicate_label.setVisible(False)
+        layout.addWidget(self.duplicate_label)
+
         # One press for the whole file, so a long list of recipes does not need
         # one click per row. They act on Bring in? only: the Replace? tick asks
         # a question for each row and is never answered in bulk.
@@ -280,7 +290,7 @@ class PhoneImportDialog(QDialog):
         self.delete_button.setEnabled(True)
         self.path_label.setText(f"{path.name} — made {export.made or 'on an unknown day'}")
         self._fill(rows)
-        self._show_list_warning()
+        self._show_warnings()
         return True
 
     def refresh_library(self) -> None:
@@ -336,7 +346,7 @@ class PhoneImportDialog(QDialog):
         self.table.setRowCount(0)
         # The material-list warning above the table belongs to the file that
         # has just gone, so it must not stay on screen.
-        self._show_list_warning()
+        self._show_warnings()
         self.path_label.setText(f"{path.name} \u2014 deleted.")
         self.changes_label.setText("")
         self.rows_label.setText("")
@@ -347,6 +357,22 @@ class PhoneImportDialog(QDialog):
         self.delete_button.setEnabled(False)
         self.tick_all_button.setEnabled(False)
         self.tick_none_button.setEnabled(False)
+
+    def _show_warnings(self) -> None:
+        """Say what the file's names would do, before the press."""
+        self._show_list_warning()
+        self._show_duplicate_warning()
+
+    def _show_duplicate_warning(self) -> None:
+        """Name each recipe whose rows would write one material twice."""
+        if self._export is None:
+            # No file, no warning: the words belong to the file that is gone.
+            self.duplicate_label.setText("")
+            self.duplicate_label.setVisible(False)
+            return
+        text = phone_import.duplicate_rows_text(self._conn, self._rows)
+        self.duplicate_label.setText(text)
+        self.duplicate_label.setVisible(bool(text))
 
     def _show_list_warning(self) -> None:
         """Say when the file's names may not be the names in this library."""
@@ -428,7 +454,7 @@ class PhoneImportDialog(QDialog):
         elif path is not None:
             self._export, self._rows = None, []
             self.table.setRowCount(0)
-            self._show_list_warning()
+            self._show_warnings()
             self.changes_label.setText("")
             self.rows_label.setText("")
             self.summary_label.setText("")
@@ -636,10 +662,10 @@ class PhoneImportDialog(QDialog):
             # Remembered for the next file: the same unknown name comes back
             # with every export until the material is added.
             phone_import.remember_match(self._conn, name, int(material_id))
-            if name in self._saved_answers:
-                # The row still says the answer is from before, with the pick
-                # the user has just made.
-                self._saved_answers[name] = int(material_id)
+            # The answer is saved for the next file, so the row keeps a
+            # saved-answer line for this pick too: it can be changed or
+            # forgotten here, not only in the file that comes next.
+            self._saved_answers[name] = int(material_id)
         self._replan_rows()
 
     def _add_material_for(self, name: str, combo: QComboBox, display: str) -> None:
@@ -660,6 +686,9 @@ class PhoneImportDialog(QDialog):
             return
         self._matches[name] = dialog.created_material.id
         phone_import.remember_match(self._conn, name, dialog.created_material.id)
+        # The answer is saved, so the row can say so when the new material
+        # does not carry the phone's own name.
+        self._saved_answers[name] = dialog.created_material.id
         # The material list in this library has a new entry, so the file is
         # read against it. The plan is made again, and the cell drops the list
         # once its last name is answered, so the row no longer looks missing.
@@ -691,7 +720,7 @@ class PhoneImportDialog(QDialog):
             self._filling = False
             self.table.item(index, 1).setText(row.action_text)
         self._refresh()
-        self._show_list_warning()
+        self._show_warnings()
 
     def _on_item_changed(self, item: QTableWidgetItem) -> None:
         """Carry one row's tick into the plan, then re-read the table."""
@@ -781,6 +810,10 @@ class PhoneImportDialog(QDialog):
 
     def _refresh(self) -> None:
         """Set the button and the summary line from what will really happen."""
+        # The warnings above the table follow every change: a tick or an
+        # untick can decide that a recipe writes nothing, and a repeat must
+        # not stay on screen for a recipe that no longer writes it.
+        self._show_warnings()
         rows = self._rows
         # The two bulk ticks do nothing with an empty table.
         self.tick_all_button.setEnabled(bool(rows))

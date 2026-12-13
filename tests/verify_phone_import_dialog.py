@@ -1097,15 +1097,21 @@ try:
             str([label.text() for label in next_labels]),
         )
 
-        # An answered name takes its list away, so a matched row does not
-        # still look missing.
+        # A pick is saved for the next file, so the row keeps a saved-answer
+        # line here too: the answer can be changed or forgotten in this
+        # window, not only in the file that comes next.
         box = pick.table.cellWidget(0, 2)
+        pick_labels = box.findChildren(dialog_module.QLabel) if box is not None else []
+        pick_combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
         check(
-            "the cell is empty once the name is matched",
-            box is None and cell(pick, 0, 2) == "",
-            ("widget still there" if box is not None else "no widget")
-            + " / "
-            + repr(cell(pick, 0, 2)),
+            "a pick keeps a saved-answer line on the row",
+            any("saved answer" in label.text() for label in pick_labels),
+            str([label.text() for label in pick_labels]),
+        )
+        check(
+            "and shows the material the pick chose",
+            bool(pick_combos) and pick_combos[0].currentText() == "Silica",
+            pick_combos[0].currentText() if pick_combos else "no list",
         )
 
         # A name the library does not have can be made into a material here,
@@ -1244,17 +1250,23 @@ try:
                 combos[0].setCurrentIndex(combos[0].findData(pick_silica.id))
             box = two_names.table.cellWidget(0, 2)
             combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+            labels = box.findChildren(dialog_module.QLabel) if box is not None else []
             check(
                 "one answer keeps the list for the other name",
-                len(combos) == 1,
-                str(len(combos)),
+                len(combos) == 2
+                and any("Mysterium \u2014 saved answer" in label.text() for label in labels),
+                str([label.text() for label in labels]) + " / " + str(len(combos)),
             )
             if combos:
                 combos[0].setCurrentIndex(combos[0].findData(pick_silica.id))
+            box = two_names.table.cellWidget(0, 2)
+            labels = box.findChildren(dialog_module.QLabel) if box is not None else []
+            saved_lines = [label.text() for label in labels]
             check(
-                "and the cell is empty once both are matched",
-                two_names.table.cellWidget(0, 2) is None,
-                "a list is still there",
+                "and both answers keep a saved-answer line",
+                "Mysterium \u2014 saved answer" in saved_lines
+                and "Wondrium \u2014 saved answer" in saved_lines,
+                str(saved_lines),
             )
 
             # A name an earlier file answered says so on the row, and the pick
@@ -2036,6 +2048,209 @@ try:
         )
     finally:
         rows_conn.close()
+
+    print("== a material that would be written twice ==")
+    dup_conn = get_connection(folder / "duplicate.db")
+    try:
+        seed_materials(dup_conn)
+        dup_silica = models.get_material_by_name(dup_conn, "Silica")
+
+        def dup_file(name: str, rows: list[tuple[str, float]], phone_id: str) -> Path:
+            path = folder / name
+            path.write_text(
+                json.dumps(
+                    {
+                        "format": "glaze-phone-recipes",
+                        "version": 1,
+                        "made": "2026-12-14",
+                        "materials": "database",
+                        "recipes": [
+                            {
+                                "id": phone_id,
+                                "name": "Twice Glaze",
+                                "cone": "cone 6",
+                                "savedAt": 1765800000000,
+                                "unit": "percent",
+                                "batchWeight": 500,
+                                "items": [
+                                    {"name": material, "amount": amount}
+                                    for material, amount in rows
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            return path
+
+        dup_path = dup_file(
+            "phone-recipes-dup.json", [("Silica", 25.0), ("Frostite", 5.0)], "phone-dup"
+        )
+        dup_view = PhoneImportDialog(dup_conn)
+        check("the file is read for the duplicate check", dup_view.load_file(dup_path) is True)
+        check(
+            "no repeat is named before the name is answered",
+            dup_view.duplicate_label.isHidden(),
+            dup_view.duplicate_label.text(),
+        )
+        box = dup_view.table.cellWidget(0, 2)
+        combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+        check("the unknown name has a list", len(combos) == 1, str(len(combos)))
+        if combos:
+            combos[0].setCurrentIndex(combos[0].findData(dup_silica.id))
+        dup_text = dup_view.duplicate_label.text()
+        check(
+            "a pick that repeats a material warns",
+            not dup_view.duplicate_label.isHidden(),
+            dup_text,
+        )
+        check(
+            "the warning names the recipe and both rows",
+            '"Twice Glaze"' in dup_text
+            and 'Silica 25 % (from "Silica")' in dup_text
+            and 'Silica 5 % (from "Frostite")' in dup_text,
+            dup_text,
+        )
+        check("and the press is still allowed", dup_view.import_button.isEnabled())
+        dup_view.table.item(0, 4).setCheckState(Qt.CheckState.Unchecked)
+        app.processEvents()
+        check(
+            "a left-out recipe clears the warning",
+            dup_view.duplicate_label.isHidden(),
+            dup_view.duplicate_label.text(),
+        )
+        dup_view.table.item(0, 4).setCheckState(Qt.CheckState.Checked)
+        app.processEvents()
+        check(
+            "and ticking it again brings the warning back",
+            not dup_view.duplicate_label.isHidden(),
+            dup_view.duplicate_label.text(),
+        )
+
+        same = dup_file(
+            "phone-recipes-dup-same.json",
+            [("Silica", 25.0), ("Silica", 5.0)],
+            "phone-same",
+        )
+        same_view = PhoneImportDialog(dup_conn)
+        same_view.load_file(same)
+        same_text = same_view.duplicate_label.text()
+        check(
+            "the same name sent twice warns at once",
+            not same_view.duplicate_label.isHidden(),
+            same_text,
+        )
+        check(
+            "and says which name wrote both rows",
+            same_text.count('(from "Silica")') == 2,
+            same_text,
+        )
+    finally:
+        dup_conn.close()
+
+    print("== a pick keeps its saved answer on the row ==")
+    keep_conn = get_connection(folder / "keep-answer.db")
+    try:
+        seed_materials(keep_conn)
+        keep_silica = models.get_material_by_name(keep_conn, "Silica")
+        keep_cobalt = models.get_material_by_name(keep_conn, "Cobalt Oxide")
+
+        def keep_file(name: str, material: str, phone_id: str) -> Path:
+            path = folder / name
+            path.write_text(
+                json.dumps(
+                    {
+                        "format": "glaze-phone-recipes",
+                        "version": 1,
+                        "made": "2026-12-15",
+                        "materials": "database",
+                        "recipes": [
+                            {
+                                "id": phone_id,
+                                "name": "Keep Glaze",
+                                "cone": "cone 6",
+                                "savedAt": 1765900000000,
+                                "unit": "percent",
+                                "items": [{"name": material, "amount": 10}],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            return path
+
+        picked_file = keep_file("phone-recipes-keep.json", "Kryptonite", "phone-keep")
+        view = PhoneImportDialog(keep_conn)
+        check("the file is read for the kept answer", view.load_file(picked_file) is True)
+        box = view.table.cellWidget(0, 2)
+        combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+        check("the unknown name has a list", len(combos) == 1, str(len(combos)))
+        if combos:
+            combos[0].setCurrentIndex(combos[0].findData(keep_silica.id))
+        box = view.table.cellWidget(0, 2)
+        labels = box.findChildren(dialog_module.QLabel) if box is not None else []
+        combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+        check(
+            "a pick keeps a saved-answer line on the row",
+            any("Kryptonite \u2014 saved answer" in label.text() for label in labels),
+            str([label.text() for label in labels]),
+        )
+        check(
+            "with the material just picked",
+            bool(combos) and combos[0].currentText() == "Silica",
+            combos[0].currentText() if combos else "no list",
+        )
+        check(
+            "and the answer is saved for the next file",
+            phone_import.saved_matches(keep_conn).get("kryptonite") == keep_silica.id,
+            str(phone_import.saved_matches(keep_conn)),
+        )
+        check(
+            "the row still comes in",
+            cell(view, 0, 1) == "Add as a new recipe",
+            cell(view, 0, 1),
+        )
+        if combos:
+            combos[0].setCurrentIndex(combos[0].findData(keep_cobalt.id))
+        check(
+            "the answer can be changed after the pick",
+            phone_import.saved_matches(keep_conn).get("kryptonite") == keep_cobalt.id,
+            str(phone_import.saved_matches(keep_conn)),
+        )
+        box = view.table.cellWidget(0, 2)
+        combos = box.findChildren(dialog_module.QComboBox) if box is not None else []
+        check(
+            "and the line still shows the new material",
+            bool(combos) and combos[0].currentText() == "Cobalt Oxide",
+            combos[0].currentText() if combos else "no list",
+        )
+        if combos:
+            combos[0].setCurrentIndex(combos[0].count() - 1)
+        check(
+            "the answer can be forgotten after the pick",
+            "kryptonite" not in phone_import.saved_matches(keep_conn),
+            str(phone_import.saved_matches(keep_conn)),
+        )
+        check(
+            "and the row asks for the name again",
+            cell(view, 0, 1).startswith("Skip") and cell(view, 0, 2) == "Kryptonite",
+            cell(view, 0, 1) + " / " + cell(view, 0, 2),
+        )
+
+        plain_file = keep_file(
+            "phone-recipes-keep-plain.json", "Silica", "phone-keep-plain"
+        )
+        plain = PhoneImportDialog(keep_conn)
+        plain.load_file(plain_file)
+        check(
+            "a name the library has leaves the cell empty",
+            plain.table.cellWidget(0, 2) is None and cell(plain, 0, 2) == "",
+            cell(plain, 0, 2),
+        )
+    finally:
+        keep_conn.close()
 
 finally:
     conn.close()

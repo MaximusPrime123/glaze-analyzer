@@ -846,24 +846,35 @@ Things to know:
   name is not in your library is left out of its recipe. The warning names
   those rows. An older phone file that does not say which list it used
   warns too. A name your library does not have is yours to answer: the **Not
-  in your library** column holds a list for each such name,   and picking one of your materials brings that row in with it. When every
-  name in a row is answered, the cell becomes empty, so a matched row no
-  longer looks missing; a row with more names keeps the lists for the rest.
-  Leave the list at **Leave it out** and the row stays out. A name your library already has is never changed by the list,
-  so it only fills a gap. If you do not have that material yet, choose **Add
+  in your library** column holds a list for each such name, and picking one of
+  your materials brings that row in with it. A name your library already has
+  needs no list, so that part of the cell is empty and a matched row does not
+  look missing; a row with more names keeps the list for the rest. A name you
+  pick here keeps a line that says **— saved answer**, so the answer can be
+  changed or forgotten in this window too, not only in the next file. Leave
+  the list at **Leave it out** and the row stays out. A pick only fills a gap:
+  it never changes a name the library already has. If you do not have that material yet, choose **Add
   this material to your library…** at the end of the list. The new-material
   form opens with the phone's name filled in, and the row uses the new
   material as soon as you save it. The file, the plan and the ticks stay.
   The window keeps your answer for that name, so the next phone file that
-  sends it is matched without a click. The row then says **— saved answer**
-  and shows the material, so you can see where the answer came from. Change
-  it from the same list, or choose **Forget this saved answer**: the row then
-  asks for the name again, and so will the next file. The answer also goes if
+  sends it is matched without a click. The row says **— saved answer** and
+  shows the material, in this window and in the next, so you can see where
+  the answer came from. Change it from the same list, or choose **Forget this
+  saved answer**: the row then asks for the name again, and so will the next
+  file. The answer also goes if
   you delete that material from your library. If a material is added, renamed
   or deleted while this window is open, the window reads the library and the
   saved answers again when you come back to it, so each row is up to date.
   The row, the line under the table and **Bring these in** follow your choice
   at once.
+- If two names in one recipe would write the same material here, the window
+  says so above the table before you press **Bring these in**. That happens
+  when the file sends the same name twice, or when you match a name to a
+  material the recipe already has. The line names the recipe and its rows, for
+  example `"Twice Glaze": Silica 25 % (from "Silica") and Silica 5 % (from
+  "Frostite").`, so you can change one answer or leave the recipe out. The
+  press stays on: the warning tells you, it does not stop you.
 - The file names each recipe's unit, **grams** or **percent**, so a fixed-gram
   recipe comes back a gram recipe. An older file that does not say keeps the
   unit your copy already has.
