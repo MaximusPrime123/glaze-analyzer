@@ -57,6 +57,7 @@ from core.chemistry import reference_data as ref
 from core.chemistry.compound_oxides import COMPOUNDS, analysis_from_compound, parse_compound
 from ui.material_form_logic import validate_new_material, OxideEntry
 from ui.materials_cache import MaterialsCache
+from ui.screen_fit import ScreenFittingDialog
 
 COMMON_CATEGORIES = [
     "feldspar", "silica", "clay", "flux", "frit", "colorant",
@@ -64,7 +65,7 @@ COMMON_CATEGORIES = [
 ]
 
 
-class AddMaterialDialog(QDialog):
+class AddMaterialDialog(ScreenFittingDialog):
     def __init__(
         self,
         cache: MaterialsCache,

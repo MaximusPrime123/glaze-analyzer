@@ -30,9 +30,10 @@ from PySide6.QtWidgets import (
 
 from core.backup import list_backups, restore_backup
 from core.backup_verify import BackupVerification, restore_preview, verify_backup
+from ui.screen_fit import ScreenFittingDialog
 
 
-class BackupVerifyDialog(QDialog):
+class BackupVerifyDialog(ScreenFittingDialog):
     """Check backups and rehearse a restore without touching the live data."""
 
     # Emitted with the safety copy's path after a real restore.

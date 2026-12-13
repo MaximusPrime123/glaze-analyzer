@@ -1,0 +1,158 @@
+"""
+Small-screen fit: a window must never open larger than the screen shows.
+
+A laptop at 150% display scaling has less room than the tall forms ask for.
+The window then opens with its buttons under the screen edge, and the task
+cannot be finished. The app answers that with ui/screen_fit.py: cap the size,
+and put the form in a scroll area when it is still too tall.
+
+The scale is set before Qt starts, as a test-only stand-in for the Windows
+display setting, so the size math runs exactly as it does on a small screen.
+"""
+
+from __future__ import annotations
+
+import importlib
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["QT_SCALE_FACTOR"] = "1.5"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QScrollArea
+
+from core.database import init_db
+from core.models import Recipe, add_recipe
+from ui.screen_fit import ScreenFittingDialog, screen_room
+
+failures: list[str] = []
+passed: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = "") -> bool:
+    if condition:
+        passed.append(name)
+        print(f"[PASS] {name}")
+        return True
+    failures.append(name)
+    print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
+    return False
+
+
+def main() -> int:
+    workdir = Path(tempfile.mkdtemp(prefix="glaze_screen_fit_"))
+    db_path = workdir / "glaze_analyzer.db"
+    conn = init_db(db_path)
+    recipe_id = add_recipe(conn, Recipe(id=None, name="Fit recipe", target_cone="cone 6"))
+
+    app = QApplication.instance() or QApplication([])
+    room_width, room_height = screen_room()
+    check(
+        "the test screen is small, as a 150% laptop is",
+        room_height < 600,
+        f"room {room_width}x{room_height}",
+    )
+
+    from ui.firing_test_dialog import FiringTestDialog
+
+    dialog = FiringTestDialog(conn, recipe_id)
+    try:
+        dialog.show()
+        app.processEvents()
+        check(
+            "a tall dialog opens inside the screen",
+            dialog.width() <= room_width and dialog.height() <= room_height,
+            f"{dialog.width()}x{dialog.height()} in {room_width}x{room_height}",
+        )
+        scrolls = dialog.findChildren(QScrollArea)
+        check("a tall dialog scrolls its form", len(scrolls) == 1, str(len(scrolls)))
+        box = dialog.findChild(QDialogButtonBox)
+        check(
+            "the buttons are inside the scroll area, not cut off",
+            box is not None
+            and bool(scrolls)
+            and scrolls[0].widget() is not None
+            and scrolls[0].widget().isAncestorOf(box),
+            "button box outside the form",
+        )
+        bar = scrolls[0].verticalScrollBar()
+        check(
+            "the form is longer than the window, so it scrolls",
+            bar.maximum() > bar.minimum(),
+            f"range {bar.minimum()}..{bar.maximum()}",
+        )
+        dialog.hide()
+        dialog.show()
+        app.processEvents()
+        check(
+            "showing the window twice does not wrap it twice",
+            len(dialog.findChildren(QScrollArea)) == 1,
+            str(len(dialog.findChildren(QScrollArea))),
+        )
+    finally:
+        dialog.close()
+
+    from ui.cone_converter_dialog import ConeConverterDialog
+
+    small = ConeConverterDialog()
+    try:
+        small.show()
+        app.processEvents()
+        check(
+            "a short dialog keeps its own size",
+            small.width() <= 420 and small.height() <= 220,
+            f"{small.width()}x{small.height()}",
+        )
+        check(
+            "a short dialog needs no scroll area",
+            not small.findChildren(QScrollArea),
+            "was wrapped",
+        )
+    finally:
+        small.close()
+
+    print("== every tall window uses the same fit ==")
+    tall = {
+        "ui.add_material_dialog": "AddMaterialDialog",
+        "ui.backup_verify_dialog": "BackupVerifyDialog",
+        "ui.chemistry_filter_dialog": "ChemistryFilterDialog",
+        "ui.defect_guide_dialog": "DefectGuideDialog",
+        "ui.firing_load_dialog": "FiringLoadDialog",
+        "ui.firing_test_dialog": "FiringTestDialog",
+        "ui.import_recipe_dialog": "ImportRecipeDialog",
+        "ui.limits_dialog": "LimitsDialog",
+        "ui.material_import_dialog": "MaterialImportDialog",
+        "ui.pdf_preview": "PdfPreviewDialog",
+        "ui.phone_import_dialog": "PhoneImportDialog",
+        "ui.projects_dialog": "ProjectsDialog",
+        "ui.schedule_library_dialog": "ScheduleLibraryDialog",
+        "ui.substitute_material_dialog": "SubstituteMaterialDialog",
+        "ui.tag_manager_dialog": "TagManagerDialog",
+        "ui.target_solver_dialog": "TargetSolverDialog",
+        "ui.test_records_dialog": "TestRecordsDialog",
+        "ui.triaxial_dialog": "TriaxialDialog",
+    }
+    for module_name, class_name in tall.items():
+        module = importlib.import_module(module_name)
+        cls = getattr(module, class_name)
+        check(
+            f"{class_name} fits the screen",
+            issubclass(cls, ScreenFittingDialog),
+            cls.__mro__[1].__name__,
+        )
+
+    conn.close()
+    total = len(passed) + len(failures)
+    print(f"\n{len(passed)} passed, {len(failures)} failed of {total}")
+    if failures:
+        print("FAILURES:")
+        for name in failures:
+            print(f"  - {name}")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

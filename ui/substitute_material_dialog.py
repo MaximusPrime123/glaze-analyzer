@@ -33,6 +33,7 @@ from core.chemistry.substitution import propose_material_substitutions, recipe_m
 from core.models import Material
 from ui.recipe_editor_logic import RowState
 from ui.table_cells import compact_table, tooltip_cells
+from ui.screen_fit import ScreenFittingDialog
 
 PLACEHOLDER = "\u2014"
 
@@ -53,7 +54,7 @@ def _region_text(value: str) -> str:
     return PLACEHOLDER if value in ("", "undefined") else value.replace("_", " ")
 
 
-class SubstituteMaterialDialog(QDialog):
+class SubstituteMaterialDialog(ScreenFittingDialog):
     """Compare 1:1 material substitutions for one row of the current recipe."""
 
     def __init__(

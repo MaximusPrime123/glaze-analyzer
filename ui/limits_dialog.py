@@ -56,6 +56,7 @@ from core.chemistry.limits import (
 from core.chemistry.umf import UMFResult, compute_umf
 from core.models import get_recipe, list_materials
 from ui.table_cells import compact_table, tooltip_cells
+from ui.screen_fit import ScreenFittingDialog
 
 STATUS_COLORS = {
     "low": "#b35900",
@@ -65,7 +66,7 @@ STATUS_COLORS = {
 }
 
 
-class LimitsDialog(QDialog):
+class LimitsDialog(ScreenFittingDialog):
     """Manage limit sets and score a recipe (or a supplied UMF) against one."""
 
     def __init__(

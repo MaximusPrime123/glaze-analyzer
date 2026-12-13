@@ -29,9 +29,10 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from ui.screen_fit import ScreenFittingDialog
 
 
-class PdfPreviewDialog(QDialog):
+class PdfPreviewDialog(ScreenFittingDialog):
     """One scrollable PDF, fitted to the window, with its outline if it has one."""
 
     def __init__(self, pdf_bytes: bytes, title: str = "Print preview", parent=None):

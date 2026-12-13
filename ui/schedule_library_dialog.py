@@ -44,11 +44,12 @@ from core.schedules import (
     update_schedule,
 )
 from ui.schedule_editor import ScheduleEditor
+from ui.screen_fit import ScreenFittingDialog
 
 KIND_PRESETS = ["", "Bisque", "Glaze", "Custom"]
 
 
-class ScheduleLibraryDialog(QDialog):
+class ScheduleLibraryDialog(ScreenFittingDialog):
     """Create, edit, duplicate and delete saved kiln schedules."""
 
     schedulesChanged = Signal()

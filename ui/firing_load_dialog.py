@@ -31,11 +31,12 @@ from ui.error_reporting import report_write_failure
 from ui.schedule_editor import ScheduleEditor
 from ui.schedule_library_dialog import SavedSchedulePicker
 from ui.schedule_logic import validate_schedule
+from ui.screen_fit import ScreenFittingDialog
 
 ATMOSPHERE_PRESETS = ["Oxidation", "Reduction", "Neutral", "Wood", "Salt/Soda"]
 
 
-class FiringLoadDialog(QDialog):
+class FiringLoadDialog(ScreenFittingDialog):
     def __init__(
         self,
         conn,

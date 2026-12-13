@@ -75,6 +75,7 @@ from core.triaxial_batch import (
     total_dry_weight_g,
     total_water_g,
 )
+from ui.screen_fit import ScreenFittingDialog
 
 MAX_ROWS = 8  # 36 tests -- well past the 4-6 rows (10-21 tests) a studio batch typically uses
 DEFAULT_ROWS = 4
@@ -83,7 +84,7 @@ DEFAULT_TARGET_SG = 1.45
 DEFAULT_SPARE_PERCENT = 5.0
 
 
-class TriaxialDialog(QDialog):
+class TriaxialDialog(ScreenFittingDialog):
     blendsSaved = Signal()
 
     def __init__(self, conn, cache: MaterialsCache, parent: Optional[QWidget] = None):

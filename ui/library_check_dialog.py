@@ -17,7 +17,6 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -36,11 +35,15 @@ from core.library_health import (
     DUPLICATE_MATERIALS,
     LOW_STOCK,
     MATERIALS_AUDIT,
+    STARTER_ALIASES,
+    STALE_BACKUP,
     UNUSED_PHOTOS,
     LibraryCheck,
     check_library,
     summarise,
 )
+from ui.guide import open_user_guide
+from ui.screen_fit import screen_room
 from ui.table_cells import tooltip_cells
 
 COL_CHECK = 0
@@ -50,24 +53,24 @@ COL_FIX = 3
 
 DEFAULT_WIDTH = 1000
 DEFAULT_HEIGHT = 520
-MARGIN = 24
 
 ITEM_WIDTH = 220
 ITEM_NARROWEST = 120
 REASON_NARROWEST = 200
 
-# The checks that have a window or command to open. A backup is made from the
-# File menu, and the starter names share one command for the whole library.
-OPEN_TARGETS = frozenset({MATERIALS_AUDIT, DUPLICATE_MATERIALS, UNUSED_PHOTOS, LOW_STOCK})
-
-
-def screen_room() -> tuple[int, int]:
-    """The usable screen size, less a margin, or the size the window asks for."""
-    screen = QGuiApplication.primaryScreen()
-    if screen is None:
-        return DEFAULT_WIDTH, DEFAULT_HEIGHT
-    room = screen.availableGeometry()
-    return max(room.width() - MARGIN, 240), max(room.height() - MARGIN, 240)
+# Every check has a place to go: a screen, a dialog, or the command that
+# makes the backup or adds the starter names. The backup asks before it
+# writes, and the alias command shows its plan before it writes.
+OPEN_TARGETS = frozenset(
+    {
+        MATERIALS_AUDIT,
+        DUPLICATE_MATERIALS,
+        STALE_BACKUP,
+        UNUSED_PHOTOS,
+        LOW_STOCK,
+        STARTER_ALIASES,
+    }
+)
 
 
 class LibraryCheckDialog(QDialog):
@@ -138,11 +141,17 @@ class LibraryCheckDialog(QDialog):
         self.recheck_button.setAccessibleName("Run the six checks again")
         self.recheck_button.setDefault(True)
 
+        self.guide_button = QPushButton("&Guide", self)
+        self.guide_button.setToolTip("Open the user guide")
+        self.guide_button.setAccessibleName("Open the user guide")
+        self.guide_button.clicked.connect(lambda: open_user_guide(self))
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         buttons.rejected.connect(self.reject)
 
         actions = QHBoxLayout()
         actions.addWidget(self.recheck_button)
+        actions.addWidget(self.guide_button)
         actions.addStretch(1)
         actions.addWidget(buttons)
 

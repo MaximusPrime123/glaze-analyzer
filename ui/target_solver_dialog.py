@@ -45,6 +45,7 @@ from core.models import (
     list_materials,
 )
 from ui.table_cells import compact_table, tooltip_cells
+from ui.screen_fit import ScreenFittingDialog
 
 # The oxides a potter normally sets in a target formula. "Add oxide" lets a
 # user enter any other symbol the engine knows.
@@ -70,7 +71,7 @@ def _format_value(value: float) -> str:
     return f"{value:.4f}".rstrip("0").rstrip(".") or "0"
 
 
-class TargetSolverDialog(QDialog):
+class TargetSolverDialog(ScreenFittingDialog):
     """Solve for a recipe that best matches entered UMF oxide targets."""
 
     recipe_saved = Signal(int)  # new recipe id

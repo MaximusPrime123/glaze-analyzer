@@ -52,6 +52,7 @@ from core.material_import import (
 )
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
+from ui.screen_fit import ScreenFittingDialog
 
 MODE_ADD = "add"
 MODE_UPDATE = "update"
@@ -59,7 +60,7 @@ MODE_UPDATE = "update"
 PREVIEW_ROWS = 6
 
 
-class MaterialImportDialog(QDialog):
+class MaterialImportDialog(ScreenFittingDialog):
     """Import materials from a spreadsheet. `result_summary` holds the outcome."""
 
     def __init__(self, cache: MaterialsCache, parent: Optional[QWidget] = None):

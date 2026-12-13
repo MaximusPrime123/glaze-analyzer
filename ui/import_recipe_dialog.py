@@ -45,11 +45,12 @@ from ui.material_search_field import MaterialSearchField
 from ui.materials_cache import MaterialsCache
 from ui.search_logic import best_match, find_exact_match
 from ui.unit_conversion import convert
+from ui.screen_fit import ScreenFittingDialog
 
 _SKIP = None  # section combo's "don't import this row" value
 
 
-class ImportRecipeDialog(QDialog):
+class ImportRecipeDialog(ScreenFittingDialog):
     def __init__(self, cache: MaterialsCache, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self._cache = cache

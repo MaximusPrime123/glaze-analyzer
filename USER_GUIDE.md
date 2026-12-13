@@ -1081,9 +1081,12 @@ that needs a fix in one list:
 Each row says which check found it, what it is, what is wrong, and where to fix
 it. **Double-click** a row to go straight there, with the item already chosen:
 the **Materials Audit** tab, **Inventory**, the merge window on that pair of
-materials, or **Photo cleanup**. A backup row and a starter-alias row have no
-window to open; use the menu item they name. The line at the top counts the
-problems and names the checks that found them.
+materials, **Photo cleanup**, or the backup and starter-alias commands. The
+backup command asks first, and the alias command shows its plan first. The line
+at the top counts the problems and names the checks that found them.
+
+The **Guide** button opens this guide. After a fix, the status bar at the bottom
+of the main window keeps the new count.
 
 A check with no problems is not listed, so a short list is a good sign. The
 count at the top always names all six, so "nothing here" means every check ran,

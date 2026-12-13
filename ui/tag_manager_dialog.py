@@ -49,6 +49,7 @@ from core.models import (
 )
 from ui.bulk_operation import discard_undo_point, run_bulk_operation
 from ui.table_cells import compact_table, tooltip_cells
+from ui.screen_fit import ScreenFittingDialog
 
 COL_TAG = 0
 COL_COUNT = 1
@@ -56,7 +57,7 @@ COL_COUNT = 1
 EMPTY_TAGS_TEXT = "No tags yet — check some recipes below and add one."
 
 
-class TagManagerDialog(QDialog):
+class TagManagerDialog(ScreenFittingDialog):
     """Manage the free-text tags on recipes.
 
     Emits `tagsChanged` after any successful write so the main window can

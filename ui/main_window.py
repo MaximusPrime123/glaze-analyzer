@@ -13,8 +13,8 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QDialog,
     QInputDialog,
@@ -72,7 +72,10 @@ from core.library_health import (
     DUPLICATE_MATERIALS,
     LOW_STOCK,
     MATERIALS_AUDIT,
+    STARTER_ALIASES,
+    STALE_BACKUP,
     UNUSED_PHOTOS,
+    check_library,
 )
 from core.models import (
     delete_recipe,
@@ -89,8 +92,9 @@ from core.models import (
 )
 from core.projects import list_projects, recipe_ids_for_project
 from core.recipe_files import missing_photos, resolve_photo_path
-from core.user_guide import find_guide
 from ui.error_reporting import report_write_failure
+from ui.guide import open_user_guide
+from ui.screen_fit import screen_room
 from ui.materials_cache import MaterialsCache
 from ui.recipe_editor import RecipeEditor
 from ui.chemistry_panel import ChemistryPanel
@@ -205,7 +209,9 @@ class MainWindow(QMainWindow):
         # throwaway INI file instead of the user's real settings store.
         self.settings = settings if settings is not None else AppSettings()
         self.setWindowTitle("Ceramic Glaze Analyzer")
-        self.resize(1200, 760)
+        # A laptop at 150% display scaling has less room than 1200x760.
+        room_width, room_height = screen_room()
+        self.resize(min(1200, room_width), min(760, room_height))
 
         self.db_path = Path(db_path) if db_path is not None else DEFAULT_DB_PATH
         self.conn = get_connection(self.db_path)
@@ -224,6 +230,11 @@ class MainWindow(QMainWindow):
         self.notes_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.notes_label.setVisible(False)
         self.statusBar().addPermanentWidget(self.notes_label)
+        # The library check answer, once a check has run. A permanent corner
+        # label keeps it from being erased by the next operation's message.
+        self.check_label = QLabel(self)
+        self.check_label.setVisible(False)
+        self.statusBar().addPermanentWidget(self.check_label)
 
         # -- recipe list sidebar -----------------------------------------------
         self.recipe_list = QListWidget(self)
@@ -1946,6 +1957,19 @@ class MainWindow(QMainWindow):
         dialog.exec()
         if dialog.requested is not None:
             self._open_library_fix(*dialog.requested)
+        self._update_library_state()
+
+    def _update_library_state(self) -> None:
+        """Show the number of problems the six checks find, in the status bar."""
+        problems = sum(
+            len(check.rows) for check in check_library(self.conn, self.db_path)
+        )
+        noun = "problem" if problems == 1 else "problems"
+        self.check_label.setText(
+            "Library check: all clear" if problems == 0 else f"{problems} library {noun}"
+        )
+        self.check_label.setToolTip("Tools -> Check my library opens the list.")
+        self.check_label.setVisible(True)
 
     def _open_library_fix(self, key: str, item: str) -> None:
         """Go to the place that can fix one row of the check list.
@@ -1953,6 +1977,20 @@ class MainWindow(QMainWindow):
         The check list itself never writes; this only opens the screen,
         dialog or command that owns the fix, with the item chosen.
         """
+        if key == STALE_BACKUP:
+            answer = QMessageBox.question(
+                self,
+                "Back up database",
+                "Back up the database now?\n\n"
+                "The copy goes in the backups folder beside the library.",
+            )
+            if answer == QMessageBox.StandardButton.Yes:
+                self._on_backup_now()
+            return
+        if key == STARTER_ALIASES:
+            # Shows the plan and writes nothing unless the user confirms.
+            self._on_add_seed_aliases()
+            return
         if key == UNUSED_PHOTOS:
             self._photo_cleanup(item)
             return
@@ -1991,18 +2029,7 @@ class MainWindow(QMainWindow):
 
     def _on_open_user_guide(self) -> None:
         """Open the guide with whatever program the system uses for that file."""
-        path = find_guide()
-        if path is None:
-            QMessageBox.information(
-                self,
-                "User Guide",
-                "The guide is not in this copy of the program.\n\n"
-                "Look for USER_GUIDE.pdf beside the program, or USER_GUIDE.md "
-                "in the source folder.",
-            )
-            return
-        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
-            QMessageBox.warning(self, "User Guide", f"Could not open the guide:\n\n{path}")
+        open_user_guide(self)
 
     def _on_about(self) -> None:
         """Name this copy and say where it keeps its data."""

@@ -53,6 +53,7 @@ from core.library_health import (
     DUPLICATE_MATERIALS,
     LOW_STOCK,
     MATERIALS_AUDIT,
+    STARTER_ALIASES,
     STALE_BACKUP,
     UNUSED_PHOTOS,
 )
@@ -203,14 +204,34 @@ def main() -> int:
             str(cleanup.call_args),
         )
 
-        with patch.object(window, "_merge_materials") as merge, patch.object(
-            window, "_on_open_inventory"
-        ) as open_inventory:
+        with patch.object(window, "_on_backup_now") as backup_now, patch(
+            "ui.main_window.QMessageBox.question",
+            return_value=RealQMessageBox.StandardButton.No,
+        ):
             window._open_library_fix(STALE_BACKUP, "Database backup")
         check(
-            "the backup row opens nothing",
-            not merge.called and not open_inventory.called,
-            "something opened",
+            "the backup row asks before it writes",
+            not backup_now.called,
+            "backed up without asking",
+        )
+
+        with patch.object(window, "_on_backup_now") as backup_now, patch(
+            "ui.main_window.QMessageBox.question",
+            return_value=RealQMessageBox.StandardButton.Yes,
+        ):
+            window._open_library_fix(STALE_BACKUP, "Database backup")
+        check("the backup row backs up when the user agrees", backup_now.called, "not backed up")
+
+        with patch.object(window, "_on_add_seed_aliases") as aliases:
+            window._open_library_fix(STARTER_ALIASES, "Silica")
+        check("the alias row opens the starter-alias command", aliases.called, "not opened")
+
+        window._update_library_state()
+        check(
+            "the status bar carries the library count",
+            not window.check_label.isHidden()
+            and "library" in window.check_label.text().lower(),
+            window.check_label.text(),
         )
 
         print("== bucket numbers reach the bench sheet ==")

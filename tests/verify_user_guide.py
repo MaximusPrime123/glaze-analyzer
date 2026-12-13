@@ -34,6 +34,7 @@ import ui.main_window as main_window_module
 from core.database import init_db
 from core.seed import seed_materials
 from core.user_guide import MARKDOWN, PDF, find_guide
+import ui.guide as guide_module
 from ui.main_window import MainWindow
 from ui.settings import AppSettings
 
@@ -77,15 +78,15 @@ class Messages:
 
 @contextmanager
 def swapped(**attributes):
-    """Use these values in ui.main_window for the block, then put them back."""
-    saved = {name: getattr(main_window_module, name) for name in attributes}
+    """Use these values in ui.guide for the block, then put them back."""
+    saved = {name: getattr(guide_module, name) for name in attributes}
     for name, value in attributes.items():
-        setattr(main_window_module, name, value)
+        setattr(guide_module, name, value)
     try:
         yield
     finally:
         for name, value in saved.items():
-            setattr(main_window_module, name, value)
+            setattr(guide_module, name, value)
 
 
 def help_action(window: MainWindow):

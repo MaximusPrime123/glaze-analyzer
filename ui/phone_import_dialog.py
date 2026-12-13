@@ -32,6 +32,7 @@ from core import models, phone_import
 from ui.add_material_dialog import AddMaterialDialog
 from ui.materials_cache import MaterialsCache
 from ui.recipe_editor_logic import PERCENT_BALANCED_TOLERANCE
+from ui.screen_fit import ScreenFittingDialog
 
 # The last item of each match list: make the material here, then use it for
 # this phone name. None of the library's ids can equal this string.
@@ -43,7 +44,7 @@ FORGET = "__forget__"
 LINK_ROW = "recipe:"
 
 
-class PhoneImportDialog(QDialog):
+class PhoneImportDialog(ScreenFittingDialog):
     """Choose a phone file, look at the plan, then bring it in."""
 
     imported = Signal(str)

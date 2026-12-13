@@ -59,6 +59,7 @@ from ui.error_reporting import report_write_failure
 from ui.pdf_export import write_pdf
 from ui.pdf_preview import show_preview
 from ui.table_cells import compact_table, tooltip_cells
+from ui.screen_fit import ScreenFittingDialog
 
 RESULT_CHOICES = (
     ("Pass", "pass"),
@@ -76,7 +77,7 @@ def _firing_label(test) -> str:
     return " · ".join(pieces)
 
 
-class TestRecordFormDialog(QDialog):
+class TestRecordFormDialog(ScreenFittingDialog):
     """Add or edit one physical test record."""
 
     def __init__(
@@ -233,7 +234,7 @@ class TestRecordFormDialog(QDialog):
         self.accept()
 
 
-class TestRecordsDialog(QDialog):
+class TestRecordsDialog(ScreenFittingDialog):
     """Every physical test recorded for one saved recipe."""
 
     def __init__(

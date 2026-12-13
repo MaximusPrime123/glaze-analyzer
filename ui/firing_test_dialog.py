@@ -86,6 +86,7 @@ from ui.firing_load_dialog import FiringLoadDialog
 from ui.schedule_editor import ScheduleEditor
 from ui.schedule_library_dialog import SavedSchedulePicker
 from ui.schedule_logic import validate_schedule
+from ui.screen_fit import ScreenFittingDialog
 
 ATMOSPHERE_PRESETS = ["Oxidation", "Reduction", "Neutral", "Wood", "Salt/Soda"]
 SURFACE_RESULT_PRESETS = ["Glossy", "Satin", "Matte"]
@@ -94,7 +95,7 @@ COMMON_DEFECTS = ["Crazing", "Crawling", "Pinholing", "Running"]
 PHOTO_FILE_FILTER = "Images (*.png *.jpg *.jpeg *.gif *.bmp *.webp);;All files (*)"
 
 
-class FiringTestDialog(QDialog):
+class FiringTestDialog(ScreenFittingDialog):
     def __init__(
         self,
         conn,

@@ -39,6 +39,7 @@ from core.chemistry.cone_temps import CONE_ORDER
 from core.models import list_materials
 from core.recipe_filter import FilterReport, RecipeFilter, filter_recipes
 from ui.table_cells import compact_table, tooltip_cells
+from ui.screen_fit import ScreenFittingDialog
 
 ANY_CONE = "Any"
 ANY_COE = 0.0  # the spins' special-value text; a real COE is never 0
@@ -114,7 +115,7 @@ class _MaterialPicker(QGroupBox):
         )
 
 
-class ChemistryFilterDialog(QDialog):
+class ChemistryFilterDialog(ScreenFittingDialog):
     """Filter the library by cone/COE/zone/materials and open a result."""
 
     open_recipe_requested = Signal(int)  # recipe_id

@@ -33,9 +33,10 @@ from core.defect_guide import (
     DefectGuide,
     guide_for,
 )
+from ui.screen_fit import ScreenFittingDialog
 
 
-class DefectGuideDialog(QDialog):
+class DefectGuideDialog(ScreenFittingDialog):
     """Browse the playbook; ask to open a related control."""
 
     scheduleRequested = Signal()

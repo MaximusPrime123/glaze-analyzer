@@ -332,7 +332,14 @@ try:
         )
 
         print("== a row asks for the place that fixes it ==")
-        for key in (MATERIALS_AUDIT, DUPLICATE_MATERIALS, UNUSED_PHOTOS, LOW_STOCK):
+        for key in (
+            MATERIALS_AUDIT,
+            DUPLICATE_MATERIALS,
+            STALE_BACKUP,
+            UNUSED_PHOTOS,
+            LOW_STOCK,
+            STARTER_ALIASES,
+        ):
             row = dialog._row_checks.index(key)
             dialog.requested = None
             dialog._on_row_double_clicked(row, 0)
@@ -355,10 +362,16 @@ try:
         backup_row = dialog._row_checks.index(STALE_BACKUP)
         dialog._on_row_double_clicked(backup_row, 0)
         check(
-            "a row with no window to open asks for nothing",
-            dialog.requested is None,
+            "the backup row asks for the backup command",
+            dialog.requested == (STALE_BACKUP, "Database backup"),
             str(dialog.requested),
         )
+
+        from unittest.mock import patch
+
+        with patch("ui.library_check_dialog.open_user_guide") as opened:
+            dialog.guide_button.click()
+        check("the check window has a Guide button", opened.called, "the guide did not open")
     finally:
         dialog.close()
         window_conn.close()

@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from core import projects
 from core.models import list_recipes, split_tags
 from ui.table_cells import compact_table, tooltip_cells
+from ui.screen_fit import ScreenFittingDialog
 
 COL_NAME = 0
 COL_COUNT = 1
@@ -44,7 +45,7 @@ COL_COUNT = 1
 NO_PROJECTS_TEXT = "No projects yet — type a name on the right and click Save."
 
 
-class ProjectsDialog(QDialog):
+class ProjectsDialog(ScreenFittingDialog):
     """Create, rename, delete and fill projects.
 
     Emits `projectsChanged` after any successful write so the main window can
