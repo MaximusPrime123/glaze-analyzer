@@ -2362,7 +2362,8 @@ def run_write_rows_checks() -> None:
         text
         == "Would write 2 rows at a batch of 500 g:\n"
         "Silica 25 %\n"
-        "Cobalt Oxide 1 % (addition)",
+        "Cobalt Oxide 1 % (addition)\n"
+        "The base rows add up to 25 %. The additions add 1 % more.",
         text,
     )
 
@@ -2371,7 +2372,8 @@ def run_write_rows_checks() -> None:
     check(
         "one row is called a row, and a file with no batch gets 1000 g",
         phone_import.write_rows_text(conn, one_row)
-        == "Would write 1 row at a batch of 1000 g:\nSilica 25 %",
+        == "Would write 1 row at a batch of 1000 g:\nSilica 25 %\n"
+        "The base rows add up to 25 %.",
         phone_import.write_rows_text(conn, one_row),
     )
 
@@ -2461,7 +2463,8 @@ def run_write_rows_checks() -> None:
         conflict_text
         == "Would write 2 rows at a batch of 500 g:\n"
         "Silica 20 %\n"
-        "Cobalt Oxide 1 % (addition)",
+        "Cobalt Oxide 1 % (addition)\n"
+        "The base rows add up to 20 %. The additions add 1 % more.",
         conflict_text,
     )
 
@@ -2691,6 +2694,164 @@ def run_duplicate_rows_checks() -> None:
             conn, [clash_row]
         ),
         phone_import.duplicate_rows_text(conn, [clash_row]),
+    )
+
+
+def run_total_checks() -> None:
+    print("== a percent recipe that does not add up to 100 ==")
+    conn = seeded_conn("phone_totals")
+    folder = Path(tempfile.mkdtemp(prefix="phone_totals_"))
+
+    def write(
+        name: str,
+        rows: list[tuple[str, float, bool]],
+        unit: str | None = "percent",
+        phone_id: str = "phone-total",
+        recipe_name: str = "Total Glaze",
+        saved: int = 1766100000000,
+    ) -> Path:
+        recipe = {
+            "id": phone_id,
+            "name": recipe_name,
+            "cone": "cone 6",
+            "savedAt": saved,
+            "items": [
+                {"name": material, "amount": amount, "isAddition": addition}
+                for material, amount, addition in rows
+            ],
+        }
+        if unit is not None:
+            recipe["unit"] = unit
+        path = folder / name
+        path.write_text(
+            text_of(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-17",
+                    "materials": "database",
+                    "recipes": [recipe],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    short = write(
+        "phone-recipes-total1.json",
+        [("Silica", 97.0, False), ("Cobalt Oxide", 2.0, True)],
+    )
+    short_row = phone_import.plan_import(conn, phone_import.read_export(short))[0]
+    check(
+        "the base total leaves the additions out",
+        phone_import.base_total_percent(conn, short_row) == 97.0,
+        str(phone_import.base_total_percent(conn, short_row)),
+    )
+    text = phone_import.total_warning(conn, [short_row], 0.5)
+    check(
+        "a short total warns",
+        text.startswith(
+            "The base rows of a percent recipe do not add up to 100 %."
+        ),
+        text,
+    )
+    check("and names the recipe and the total", '"Total Glaze": 97 %.' in text, text)
+    check(
+        "the preview shows the total and the additions",
+        "The base rows add up to 97 %. The additions add 2 % more."
+        in phone_import.write_rows_text(conn, short_row),
+        phone_import.write_rows_text(conn, short_row),
+    )
+
+    balanced = write(
+        "phone-recipes-total2.json",
+        [("Silica", 98.0, False), ("EPK Kaolin", 2.0, False), ("Cobalt Oxide", 5.0, True)],
+        phone_id="phone-balanced",
+        recipe_name="Balanced Glaze",
+    )
+    balanced_row = phone_import.plan_import(conn, phone_import.read_export(balanced))[0]
+    check(
+        "a base total of 100 does not warn",
+        phone_import.total_warning(conn, [balanced_row], 0.5) == "",
+        phone_import.total_warning(conn, [balanced_row], 0.5),
+    )
+    check(
+        "and its preview shows 100 with the additions",
+        "The base rows add up to 100 %. The additions add 5 % more."
+        in phone_import.write_rows_text(conn, balanced_row),
+        phone_import.write_rows_text(conn, balanced_row),
+    )
+
+    near = write(
+        "phone-recipes-total3.json",
+        [("Silica", 99.4, False)],
+        phone_id="phone-near",
+        recipe_name="Near Glaze",
+    )
+    near_row = phone_import.plan_import(conn, phone_import.read_export(near))[0]
+    check(
+        "the editor's tolerance is used",
+        phone_import.total_warning(conn, [near_row], 0.5) != ""
+        and phone_import.total_warning(conn, [near_row], 1.0) == "",
+        phone_import.total_warning(conn, [near_row], 0.5),
+    )
+
+    grams = write(
+        "phone-recipes-total4.json",
+        [("Silica", 250.0, False), ("Cobalt Oxide", 5.0, True)],
+        unit="grams",
+        phone_id="phone-grams",
+        recipe_name="Gram Glaze",
+    )
+    grams_row = phone_import.plan_import(conn, phone_import.read_export(grams))[0]
+    check(
+        "a grams recipe has no 100 to add up to",
+        phone_import.base_total_percent(conn, grams_row) is None
+        and phone_import.total_warning(conn, [grams_row], 0.5) == "",
+        str(phone_import.base_total_percent(conn, grams_row)),
+    )
+    check(
+        "and its preview names no total",
+        "add up to" not in phone_import.write_rows_text(conn, grams_row),
+        phone_import.write_rows_text(conn, grams_row),
+    )
+
+    short_row.include = False
+    check(
+        "a recipe left out does not warn",
+        phone_import.base_total_percent(conn, short_row) is None
+        and phone_import.total_warning(conn, [short_row], 0.5) == "",
+        phone_import.total_warning(conn, [short_row], 0.5),
+    )
+
+    # A copy changed here writes nothing until its own tick, so it must not
+    # warn before that either.
+    phone_import.apply_import(conn, phone_import.read_export(balanced))
+    here = [r for r in models.list_recipes(conn) if r.name == "Balanced Glaze"][0]
+    models.save_recipe(
+        conn,
+        models.get_recipe(conn, here.id),
+        [(models.get_material_by_name(conn, "Silica").id, 90.0, "percent", False)],
+    )
+    clash = write(
+        "phone-recipes-total5.json",
+        [("Silica", 97.0, False)],
+        phone_id="phone-balanced",
+        recipe_name="Balanced Glaze",
+        saved=1766100001000,
+    )
+    clash_row = phone_import.plan_import(conn, phone_import.read_export(clash))[0]
+    check(
+        "a conflict before its tick does not warn",
+        clash_row.action == phone_import.CONFLICT
+        and phone_import.total_warning(conn, [clash_row], 0.5) == "",
+        phone_import.total_warning(conn, [clash_row], 0.5),
+    )
+    clash_row.replace = True
+    check(
+        "and after its tick it warns",
+        '"Balanced Glaze": 97 %.' in phone_import.total_warning(conn, [clash_row], 0.5),
+        phone_import.total_warning(conn, [clash_row], 0.5),
     )
 
 
@@ -3169,6 +3330,7 @@ def main() -> int:
     run_rows_changed_checks()
     run_write_rows_checks()
     run_duplicate_rows_checks()
+    run_total_checks()
     run_multi_file_checks()
     run_name_cone_checks()
     run_delete_source_checks()

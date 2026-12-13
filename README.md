@@ -2008,6 +2008,17 @@ every row and the phone name it came from (`Silica 25 % (from "Silica")`), and
 it. The warning sits above the table, follows every tick and untick, and does
 not block the press.
 
+A percent recipe's base rows should add up to 100. The editor checks this with
+`is_percent_total_balanced` and `PERCENT_BALANCED_TOLERANCE`; the import now
+asks the same question through `base_total_percent` and `total_warning`, with
+the editor's own tolerance passed in, so the window and the editor agree on
+what counts as balanced. A recipe that would be written with base rows off
+100 gets a warning above the table naming each recipe and its total
+(`"Loose Glaze": 97 %`). Addition rows are left out, as in the editor: a
+colorant adds on top. `write_rows_text` ends a percent preview with the total,
+as in `The base rows add up to 97 %. The additions add 2 % more.`, so the
+number is visible without opening the warning.
+
 The whole import is one undo point: *Edit → Undo bulk change…* lists "Phone
 import" and puts the library back in one step, and an import that wrote nothing
 discards its point instead of offering an undo that would do nothing.
@@ -2151,9 +2162,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (439 checks) and
-`verify_phone_import_dialog` (345 checks).
-All 4156 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (451 checks) and
+`verify_phone_import_dialog` (355 checks).
+All 4178 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

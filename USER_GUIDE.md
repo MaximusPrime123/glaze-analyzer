@@ -838,8 +838,9 @@ Things to know:
   the batch weight the recipe would write, for example `Silica 25 %` and
   `Cobalt Oxide 1 % (addition)` at a batch of `500 g`, so you can check the
   amounts before the press. A grams recipe names its weights instead of a
-  batch. A recipe that writes nothing shows no rows: it is already here, left
-  out by you, or kept as it is.
+  batch. A percent recipe's preview also says what its base rows add up to,
+  and how much the additions add on top. A recipe that writes nothing shows no
+  rows: it is already here, left out by you, or kept as it is.
 
 - The file says which material list it used. If it was the phone's built-in
   list, the window shows a warning above the table before you press **Bring
@@ -886,6 +887,12 @@ Things to know:
   can therefore change at the press for that file. **Edit → Undo bulk
   change…** takes the whole set back in one step. A file that cannot be
   imported says why and does not stop the ones after it.
+- The editor expects a percent recipe's base rows to add up to 100, and this
+  window checks the same thing. When they do not (with a little room either
+  side), a warning above the table names each recipe and its total, like
+  `"Loose Glaze": 97 %.`, before you press **Bring these in**. Addition rows
+  are not counted: a colorant adds on top of the base. The press stays on: the
+  warning tells you, it does not stop you.
 - The file names each recipe's unit, **grams** or **percent**, so a fixed-gram
   recipe comes back a gram recipe. An older file that does not say keeps the
   unit your copy already has.

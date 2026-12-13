@@ -2472,6 +2472,139 @@ try:
     finally:
         multi_conn.close()
 
+    print("== a percent recipe that does not add up to 100 ==")
+    total_conn = get_connection(folder / "totals.db")
+    try:
+        seed_materials(total_conn)
+
+        def total_file(
+            name: str,
+            rows: list[tuple[str, float, bool]],
+            unit: str = "percent",
+            phone_id: str = "phone-total",
+            recipe_name: str = "Loose Glaze",
+        ) -> Path:
+            path = folder / name
+            path.write_text(
+                json.dumps(
+                    {
+                        "format": "glaze-phone-recipes",
+                        "version": 1,
+                        "made": "2026-12-17",
+                        "materials": "database",
+                        "recipes": [
+                            {
+                                "id": phone_id,
+                                "name": recipe_name,
+                                "cone": "cone 6",
+                                "savedAt": 1766100000000,
+                                "unit": unit,
+                                "items": [
+                                    {
+                                        "name": material,
+                                        "amount": amount,
+                                        "isAddition": addition,
+                                    }
+                                    for material, amount, addition in rows
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            return path
+
+        loose = total_file(
+            "phone-recipes-loose.json",
+            [("Silica", 97.0, False), ("Cobalt Oxide", 2.0, True)],
+        )
+        loose_view = PhoneImportDialog(total_conn)
+        check("a short percent recipe is read", loose_view.load_file(loose) is True)
+        loose_text = loose_view.total_label.text()
+        check(
+            "a short total warns above the table",
+            not loose_view.total_label.isHidden(),
+            loose_text,
+        )
+        check(
+            "and names the recipe and its total",
+            '"Loose Glaze": 97 %.' in loose_text,
+            loose_text,
+        )
+        loose_view.table.selectRow(0)
+        app.processEvents()
+        check(
+            "the rows preview shows the total",
+            "The base rows add up to 97 %. The additions add 2 % more."
+            in loose_view.rows_label.text(),
+            loose_view.rows_label.text(),
+        )
+        loose_view.table.item(0, 4).setCheckState(Qt.CheckState.Unchecked)
+        app.processEvents()
+        check(
+            "a recipe left out clears the warning",
+            loose_view.total_label.isHidden(),
+            loose_view.total_label.text(),
+        )
+        loose_view.table.item(0, 4).setCheckState(Qt.CheckState.Checked)
+        app.processEvents()
+        check(
+            "and ticking it again brings it back",
+            not loose_view.total_label.isHidden(),
+            loose_view.total_label.text(),
+        )
+
+        fine = total_file(
+            "phone-recipes-fine.json",
+            [
+                ("Silica", 98.0, False),
+                ("EPK Kaolin", 2.0, False),
+                ("Cobalt Oxide", 5.0, True),
+            ],
+            phone_id="phone-fine",
+            recipe_name="Fine Glaze",
+        )
+        fine_view = PhoneImportDialog(total_conn)
+        fine_view.load_file(fine)
+        check(
+            "a base total of 100 does not warn",
+            fine_view.total_label.isHidden(),
+            fine_view.total_label.text(),
+        )
+        fine_view.table.selectRow(0)
+        app.processEvents()
+        check(
+            "and its preview still names the total",
+            "The base rows add up to 100 %. The additions add 5 % more."
+            in fine_view.rows_label.text(),
+            fine_view.rows_label.text(),
+        )
+
+        gram_file = total_file(
+            "phone-recipes-grams.json",
+            [("Silica", 250.0, False), ("Cobalt Oxide", 5.0, True)],
+            unit="grams",
+            phone_id="phone-grams",
+            recipe_name="Gram Glaze",
+        )
+        gram_view = PhoneImportDialog(total_conn)
+        gram_view.load_file(gram_file)
+        gram_view.table.selectRow(0)
+        app.processEvents()
+        check(
+            "a grams recipe warns about no total",
+            gram_view.total_label.isHidden(),
+            gram_view.total_label.text(),
+        )
+        check(
+            "and names no total in its preview",
+            "add up to" not in gram_view.rows_label.text(),
+            gram_view.rows_label.text(),
+        )
+    finally:
+        total_conn.close()
+
 finally:
     conn.close()
     shutil.rmtree(folder, ignore_errors=True)

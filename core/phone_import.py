@@ -1084,6 +1084,53 @@ def _write_unit(row: PlannedRow, here: Optional[models.Recipe]) -> str:
     return "percent"
 
 
+def base_total_percent(
+    conn: sqlite3.Connection, row: PlannedRow
+) -> Optional[float]:
+    """The base rows' total for a percent recipe this press would write.
+
+    None when the press writes nothing for the recipe, or when it is a grams
+    recipe: its amounts are weights, so there is no 100 for them to add up to.
+    Addition rows are left out, as they are in the editor: a colorant is added
+    on top of the base, not taken out of it.
+    """
+    action = row.effective_action
+    if action not in (ADD, COPY, UPDATE):
+        return None
+    here = models.get_recipe(conn, row.recipe_id) if action == UPDATE else None
+    if _write_unit(row, here) == "grams":
+        return None
+    return sum(
+        float(amount)
+        for _material_id, amount, is_addition in row.items
+        if not is_addition and float(amount) > 0
+    )
+
+
+def total_warning(
+    conn: sqlite3.Connection, rows: list[PlannedRow], tolerance: float
+) -> str:
+    """Name each percent recipe whose base rows do not add up to 100.
+
+    The tolerance is the editor's own, so the import and the editor agree on
+    what counts as balanced. Empty when every recipe that would be written
+    reads as a normal 100 % formulation, or when none of them is percent.
+    """
+    lines: list[str] = []
+    for row in rows:
+        total = base_total_percent(conn, row)
+        if total is None or abs(total - 100.0) <= tolerance:
+            continue
+        name = row.new_name or row.recipe.name
+        lines.append(f'"{name}": {total:g} %.')
+    if not lines:
+        return ""
+    return (
+        "The base rows of a percent recipe do not add up to 100 %. Check the "
+        "amounts before you press Bring these in:\n" + "\n".join(lines)
+    )
+
+
 def duplicate_rows_text(
     conn: sqlite3.Connection, rows: list[PlannedRow]
 ) -> str:
@@ -1173,7 +1220,23 @@ def write_rows_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
             f"Would write {count} {noun} at a batch of "
             f"{float(weight):g} {batch_unit}:"
         )
-    return lead + "\n" + "\n".join(lines)
+    text = lead + "\n" + "\n".join(lines)
+    if unit == "percent":
+        # The same number the editor checks: the base rows should read 100.
+        base = sum(
+            float(amount)
+            for _material_id, amount, is_addition in row.items
+            if not is_addition and float(amount) > 0
+        )
+        additions = sum(
+            float(amount)
+            for _material_id, amount, is_addition in row.items
+            if is_addition and float(amount) > 0
+        )
+        text += f"\nThe base rows add up to {base:g} %."
+        if additions:
+            text += f" The additions add {additions:g} % more."
+    return text
 
 
 def _kept(from_file: Optional[str], here: str) -> str:

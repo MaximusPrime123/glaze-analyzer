@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
 from core import models, phone_import
 from ui.add_material_dialog import AddMaterialDialog
 from ui.materials_cache import MaterialsCache
+from ui.recipe_editor_logic import PERCENT_BALANCED_TOLERANCE
 
 # The last item of each match list: make the material here, then use it for
 # this phone name. None of the library's ids can equal this string.
@@ -113,6 +114,15 @@ class PhoneImportDialog(QDialog):
         self.duplicate_label.setStyleSheet("color: #8a5a00;")
         self.duplicate_label.setVisible(False)
         layout.addWidget(self.duplicate_label)
+
+        # The editor checks that a percent recipe's base rows add up to 100.
+        # The same check runs here, so a file that fails it does not come in
+        # without a word; the row preview names the total.
+        self.total_label = QLabel("", self)
+        self.total_label.setWordWrap(True)
+        self.total_label.setStyleSheet("color: #8a5a00;")
+        self.total_label.setVisible(False)
+        layout.addWidget(self.total_label)
 
         # One press for the whole file, so a long list of recipes does not need
         # one click per row. They act on Bring in? only: the Replace? tick asks
@@ -440,6 +450,19 @@ class PhoneImportDialog(QDialog):
         """Say what the file's names would do, before the press."""
         self._show_list_warning()
         self._show_duplicate_warning()
+        self._show_total_warning()
+
+    def _show_total_warning(self) -> None:
+        """Warn when a percent recipe's base rows do not add up to 100."""
+        if not self._exports:
+            self.total_label.setText("")
+            self.total_label.setVisible(False)
+            return
+        text = phone_import.total_warning(
+            self._conn, self._rows, PERCENT_BALANCED_TOLERANCE
+        )
+        self.total_label.setText(text)
+        self.total_label.setVisible(bool(text))
 
     def _show_duplicate_warning(self) -> None:
         """Name each recipe whose rows would write one material twice."""
