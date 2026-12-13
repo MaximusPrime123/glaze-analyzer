@@ -2244,7 +2244,7 @@ The main window also fits a short screen. The tabs and the editor ask
 for more height than a 768-pixel screen gives, so their content now goes
 in a scroll area and the window stops at the screen edge. The status bar
 stays visible instead of hiding under the task bar.
-All 4380 automated checks pass across 85 suites.
+All 4384 automated checks pass across 85 suites.
 
 ## Not built yet / known limitations
 

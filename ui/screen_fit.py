@@ -60,14 +60,24 @@ def fit_window_to_screen(window: QMainWindow) -> None:
     that height and its status bar sits under the task bar. Inside a scroll
     area the window can shrink, the content keeps its own height, and a bar
     reaches the rest, so the status bar stays on the screen.
+
+    The title bar and the borders are not part of the size Qt reports, and
+    they hang below the window's top edge. So they are measured and taken
+    off the room as well: with only the content capped, the frame's bottom
+    still landed under the task bar and cut the status bar.
     """
     room_width, room_height = screen_room()
     if not getattr(window, "_content_scrollable", False):
         window._content_scrollable = True
         if window.minimumSizeHint().height() > room_height:
             _scroll_central_widget(window)
-    width = min(window.width(), room_width)
-    height = min(window.height(), room_height)
+    frame = window.frameGeometry()
+    extra_width = max(0, frame.width() - window.width())
+    extra_height = max(0, frame.height() - window.height())
+    width = min(window.width(), room_width - extra_width)
+    height = min(window.height(), room_height - extra_height)
+    width = max(width, window.minimumWidth())
+    height = max(height, window.minimumHeight())
     if (width, height) != (window.width(), window.height()):
         window.resize(width, height)
 

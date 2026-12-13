@@ -661,15 +661,14 @@ class MainWindow(QMainWindow):
         the screen gives (fit_window_to_screen explains the rest).
         """
         fit_window_to_screen(self)
-        width = self.width()
-        height = self.height()
         screen = QGuiApplication.primaryScreen()
         if screen is None:
             return
         area = screen.availableGeometry()
-        x = min(max(self.x(), area.left()), area.right() - width)
-        y = min(max(self.y(), area.top()), area.bottom() - height)
-        if (x, y) != (self.x(), self.y()):
+        frame = self.frameGeometry()
+        x = min(max(frame.left(), area.left()), area.right() - frame.width() + 1)
+        y = min(max(frame.top(), area.top()), area.bottom() - frame.height() + 1)
+        if (x, y) != (frame.left(), frame.top()):
             self.move(x, y)
 
     # -- database health / backups ------------------------------------------------

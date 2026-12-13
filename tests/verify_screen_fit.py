@@ -22,11 +22,17 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["QT_SCALE_FACTOR"] = "1.5"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtWidgets import QApplication, QDialogButtonBox, QScrollArea, QTabWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialogButtonBox,
+    QMainWindow,
+    QScrollArea,
+    QTabWidget,
+)
 
 from core.database import init_db
 from core.models import Recipe, add_recipe
-from ui.screen_fit import ScreenFittingDialog, screen_room
+from ui.screen_fit import ScreenFittingDialog, fit_window_to_screen, screen_room
 
 failures: list[str] = []
 passed: list[str] = []
@@ -132,6 +138,12 @@ def main() -> int:
             window.width() <= room_width and window.height() <= room_height,
             f"{window.width()}x{window.height()} in {room_width}x{room_height}",
         )
+        check(
+            "the frame, title bar included, stays inside the screen",
+            window.frameGeometry().height() <= room_height
+            and window.frameGeometry().width() <= room_width,
+            f"frame {window.frameGeometry().width()}x{window.frameGeometry().height()}",
+        )
         fit_area = window.centralWidget()
         check(
             "a short screen makes the main window content scroll",
@@ -178,6 +190,41 @@ def main() -> int:
         )
     finally:
         window.close()
+
+    print("== the title bar is measured, not just the content ==")
+
+    class FramedWindow(QMainWindow):
+        """A stand-in whose frame adds a title bar and borders, as Windows does.
+
+        The offscreen test platform draws no frame, so `frameGeometry` would
+        match the content and the mistake could not show. This adds the size
+        of a real Windows title bar (31 px) and border (8 px each side).
+        """
+
+        def frameGeometry(self):
+            return super().frameGeometry().adjusted(-8, -31, 8, 8)
+
+    framed = FramedWindow()
+    try:
+        framed.resize(1000, room_height)
+        fit_window_to_screen(framed)
+        check(
+            "the window body stops short of the room by the frame's height",
+            framed.height() <= room_height - 39,
+            f"{framed.height()} in {room_height}",
+        )
+        check(
+            "the frame, title bar included, fits the room",
+            framed.frameGeometry().height() <= room_height,
+            f"frame {framed.frameGeometry().height()} in {room_height}",
+        )
+        check(
+            "the body yields no width to a frame that adds none on the sides",
+            framed.width() <= room_width - 16,
+            f"{framed.width()} in {room_width}",
+        )
+    finally:
+        framed.close()
 
     print("== every tall window uses the same fit ==")
     tall = {
