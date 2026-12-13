@@ -883,7 +883,8 @@ Things to know:
   in** writes nothing: a message names the recipe that needs settling, and the
   file stays where it is. The window also selects that recipe, so the two
   fixes show at once. At any time, click a recipe's name in the warning to
-  choose its row. Settle it, then press again.
+  choose its row. Settle it, then press again. To settle every repeat in one
+  press, use **Add all the amounts into one row** under the table.
 - Several files at once: choose them all in the picker, then press **Bring
   these in** once. The table shows every file's recipes in turn, and each
   recipe's name has its file under it, so two files with a recipe of the same
@@ -903,7 +904,8 @@ Things to know:
   and keeps each row's share, and **Leave them as they are** writes the
   amounts the file sent. Click a recipe's name in the warning to choose its
   row. The rows under the table, the total and the warning all follow at once.
-  The press stays on: a total left as it is does not stop you.
+  **Make every total add up to 100** does the same for every short recipe in
+  one press. The press stays on: a total left as it is does not stop you.
 - The file names each recipe's unit, **grams** or **percent**, so a fixed-gram
   recipe comes back a gram recipe. An older file that does not say keeps the
   unit your copy already has.

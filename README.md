@@ -2056,6 +2056,13 @@ settled recipe out of `total_warning`'s rows. The window shows `Make them add
 up to 100` and `Leave them as they are` under the table, beside the repeat
 fixes; a recipe can need both.
 
+`settle_all_repeats` and `settle_all_totals` make the same two fixes for every
+recipe at once, so a file with many repeats or many short totals does not take
+a click per row. They write the same `_merges` and `_totals` entries the single
+buttons write, so the press cannot tell which way the user settled a recipe.
+Each bulk button is off while no recipe needs it, and one `_show_settled` puts
+every row's line, the previews and the warnings in step afterwards.
+
 The whole import is one undo point: *Edit → Undo bulk change…* lists "Phone
 import" and puts the library back in one step, and an import that wrote nothing
 discards its point instead of offering an undo that would do nothing.
@@ -2200,8 +2207,8 @@ only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (480 checks) and
-`verify_phone_import_dialog` (391 checks).
-All 4243 automated checks pass across 83 suites.
+`verify_phone_import_dialog` (400 checks).
+All 4252 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

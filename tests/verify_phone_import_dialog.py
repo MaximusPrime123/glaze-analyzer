@@ -2908,6 +2908,109 @@ try:
     finally:
         total_conn.close()
 
+    print("== settling every recipe at once ==")
+    all_conn = get_connection(folder / "settle_all.db")
+    try:
+        seed_materials(all_conn)
+        all_path = folder / "phone-recipes-all.json"
+        all_path.write_text(
+            json.dumps(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-18",
+                    "materials": "database",
+                    "recipes": [
+                        {
+                            "id": phone_id,
+                            "name": recipe_name,
+                            "cone": "cone 6",
+                            "savedAt": 1765800000000,
+                            "unit": "percent",
+                            "batchWeight": 500,
+                            "items": [
+                                {"name": m, "amount": a, "isAddition": add}
+                                for m, a, add in rows
+                            ],
+                        }
+                        for phone_id, recipe_name, rows in [
+                            ("all-1", "Twice One", [("Silica", 25.0, False), ("Silica", 5.0, False)]),
+                            ("all-2", "Twice Two", [("EPK Kaolin", 20.0, False), ("EPK Kaolin", 10.0, False)]),
+                            ("all-3", "Short One", [("Silica", 60.0, False), ("EPK Kaolin", 37.0, False)]),
+                            ("all-4", "Fine One", [("Silica", 100.0, False)]),
+                        ]
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        all_view = PhoneImportDialog(all_conn)
+        all_view.load_file(all_path)
+        check(
+            "both bulk fixes are offered",
+            all_view.merge_all_button.isEnabled()
+            and all_view.hundred_all_button.isEnabled(),
+        )
+        all_view.merge_all_button.click()
+        app.processEvents()
+        check(
+            "one press settles every repeat",
+            all_view.duplicate_label.isHidden(),
+            all_view.duplicate_label.text(),
+        )
+        all_view.table.selectRow(0)
+        app.processEvents()
+        first = all_view.rows_label.text()
+        check(
+            "the first recipe shows one row of 30 %",
+            "Silica 30 %" in first and "Silica 5 %" not in first,
+            first,
+        )
+        all_view.table.selectRow(1)
+        app.processEvents()
+        check(
+            "and the second shows one row too",
+            "EPK Kaolin 30 %" in all_view.rows_label.text(),
+            all_view.rows_label.text(),
+        )
+        all_view.hundred_all_button.click()
+        app.processEvents()
+        check(
+            "one press settles every short total",
+            all_view.total_label.isHidden(),
+            all_view.total_label.text(),
+        )
+        all_view.table.selectRow(2)
+        app.processEvents()
+        check(
+            "the short recipe now adds up to 100",
+            "The base rows add up to 100 %." in all_view.rows_label.text(),
+            all_view.rows_label.text(),
+        )
+        check(
+            "and both bulk fixes are off when nothing needs them",
+            not all_view.merge_all_button.isEnabled()
+            and not all_view.hundred_all_button.isEnabled(),
+        )
+        all_view.do_import()
+        written = {
+            r.name: [(i.material_name, i.amount) for i in models.get_recipe(all_conn, r.id).items]
+            for r in models.list_recipes(all_conn)
+        }
+        check(
+            "the press writes the settled amounts",
+            written.get("Twice One") == [("Silica", 100.0)]
+            and written.get("Twice Two") == [("EPK Kaolin", 100.0)],
+            str(written),
+        )
+        check(
+            "and the scaled total",
+            written.get("Short One") == [("Silica", 61.9), ("EPK Kaolin", 38.1)],
+            str(written.get("Short One")),
+        )
+    finally:
+        all_conn.close()
+
 finally:
     conn.close()
     shutil.rmtree(folder, ignore_errors=True)
