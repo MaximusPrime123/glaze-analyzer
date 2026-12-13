@@ -22,7 +22,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.database import init_db
-from core.seed import add_missing_seed_materials, seed_materials
+from core.seed import (
+    add_missing_seed_aliases,
+    add_missing_seed_materials,
+    missing_seed_aliases,
+    seed_materials,
+)
 from core import models
 from core import recipe_files
 from core import test_records
@@ -104,6 +109,56 @@ def main() -> None:
         added_near, _ = add_missing_seed_materials(near_conn, near_db)
         check("a starter you have under an alias is not added again", added_near == 0)
         near_conn.close()
+
+        # --- Starter aliases for rows the library already has -------------
+        # A library made before a starter gained a name keeps the old alias
+        # list, so "Silica 400 mesh" misses the row. Only aliases may change.
+        alias_db = Path(tmp) / "aliases.db"
+        alias_conn = init_db(alias_db)
+        seed_materials(alias_conn)
+        alias_conn.execute(
+            "UPDATE materials SET aliases = ?, oxide_analysis = ? WHERE name = ?",
+            ('["Quartz"]', '{"SiO2": 99.5}', "Silica"),
+        )
+        alias_conn.commit()
+        plan = missing_seed_aliases(alias_conn)
+        check("the alias plan picks the starter row", [m.name for m, _ in plan] == ["Silica"])
+        check(
+            "and it lists each name the row lacks",
+            plan and set(plan[0][1]) == {
+                "Flint",
+                "Silica 200 mesh",
+                "Silica 325 mesh",
+                "Silica 400 mesh",
+            },
+        )
+        rows_changed, names_added, alias_backup = add_missing_seed_aliases(alias_conn, alias_db)
+        silica_row = models.get_material_by_name(alias_conn, "Silica")
+        check("adding the names changes one row", rows_changed == 1)
+        check("and adds the four names", names_added == 4)
+        check("the alias the row had is kept", "Quartz" in silica_row.aliases)
+        check("and the row answers to the mesh names", "Silica 400 mesh" in silica_row.aliases)
+        check("the analysis is left as it was", silica_row.oxide_analysis == {"SiO2": 99.5})
+        check("a backup copy is behind it", Path(alias_backup).is_file())
+        check("a second run has nothing to add", missing_seed_aliases(alias_conn) == [])
+
+        # Two rows answering to one starter would make a name mean both, so
+        # the plan leaves them for Merge duplicate materials.
+        models.add_material(
+            alias_conn,
+            models.Material(
+                id=None, name="Silica 400 mesh", category="other", oxide_analysis={}
+            ),
+        )
+        alias_conn.commit()
+        check(
+            "two rows answering to one starter are left for a merge",
+            all(
+                m.name not in {"Silica", "Silica 400 mesh"}
+                for m, _ in missing_seed_aliases(alias_conn)
+            ),
+        )
+        alias_conn.close()
 
         # --- Lookup ------------------------------------------------------
         custer = models.get_material_by_name(conn, "Custer Feldspar")

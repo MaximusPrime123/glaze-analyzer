@@ -50,7 +50,12 @@ from core.database import DEFAULT_DB_PATH, get_connection
 from core.glazy import glazy_text
 from core.hazards import flag_materials
 from core import phone_import
-from core.seed import add_missing_seed_materials, missing_seed_materials
+from core.seed import (
+    add_missing_seed_aliases,
+    add_missing_seed_materials,
+    missing_seed_aliases,
+    missing_seed_materials,
+)
 from core.layering import layered_details
 from core.export import (
     recipe_book_cover_html,
@@ -529,6 +534,12 @@ class MainWindow(QMainWindow):
             "nothing already in the library is changed"
         )
         top_up_action.triggered.connect(self._on_add_seed_materials)
+        alias_action = tools_menu.addAction("Add starter aliases to existing materials…")
+        alias_action.setToolTip(
+            "Give the starter materials in this library the extra names the app "
+            "ships with; only the alias lists change"
+        )
+        alias_action.triggered.connect(self._on_add_seed_aliases)
         merge_action = tools_menu.addAction("Merge duplicate materials…")
         merge_action.triggered.connect(self._on_merge_materials)
         tag_action = tools_menu.addAction("Tag manager…")
@@ -1610,6 +1621,51 @@ class MainWindow(QMainWindow):
             self,
             "Starter materials",
             f"Added {added}.\n\nThe library now has every starter material.\n\n"
+            f"A backup copy is in:\n{backup}",
+        )
+
+    def _on_add_seed_aliases(self) -> None:
+        """Give the materials already in the library the starter names they lack.
+
+        A library made before a starter gained a name keeps the old alias
+        list, so a name such as "Silica 400 mesh" misses the row. This adds
+        only names, and a backup copy comes first; an analysis is read and
+        written back unchanged.
+        """
+        plan = missing_seed_aliases(self.conn)
+        if not plan:
+            QMessageBox.information(
+                self,
+                "Starter aliases",
+                "Every material already answers to its starter names.",
+            )
+            return
+
+        count = sum(len(extra) for _material, extra in plan)
+        noun = "name" if count == 1 else "names"
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Add starter aliases")
+        box.setText(f"Your materials can answer to {count} more starter {noun}.")
+        box.setInformativeText(
+            "Only the alias lists change, so an analysis you edited stays as it "
+            "is. A backup copy of the library is made first."
+        )
+        box.setDetailedText(
+            "\n".join(f"{m.name}: {', '.join(extra)}" for m, extra in plan)
+        )
+        add_button = box.addButton(f"Add {count}", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is not add_button:
+            return
+
+        rows, added, backup = add_missing_seed_aliases(self.conn, self.db_path)
+        self._on_materials_changed()
+        QMessageBox.information(
+            self,
+            "Starter aliases",
+            f"Added {added} names to {rows} materials.\n\n"
             f"A backup copy is in:\n{backup}",
         )
 

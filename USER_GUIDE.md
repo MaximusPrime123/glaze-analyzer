@@ -703,6 +703,13 @@ the materials it started with, so this is how it gains the newer ones. The
 program makes a backup copy first. It never changes a material already in the
 library, including one whose analysis you edited.
 
+**Tools → Add starter aliases to existing materials…** gives the materials you
+already have the extra names the program ships with, such as **Silica 200
+mesh** and **Silica 400 mesh** for Silica. A row you type with one of those
+names then finds the material. Only the alias lists change, so an analysis you
+edited stays as it is. The window shows what it will add, and makes a backup
+copy first.
+
 **Tools → Merge duplicate materials…** combines two records for the same real
 material: the recipes that use one are pointed at the other. This is a bulk
 change, so it can be undone with **Edit → Undo bulk change…**.

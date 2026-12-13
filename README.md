@@ -2232,7 +2232,15 @@ nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (480 checks) and
 `verify_phone_import_dialog` (400 checks).
-All 4261 automated checks pass across 83 suites.
+
+The starter aliases also reach a library that already has the rows.
+**Tools → Add starter aliases to existing materials…** (or
+`python tools/add_seed_materials.py --aliases --apply`) writes only the alias
+lists, so "Silica 400 mesh" finds Silica in an older library whose analyses are
+left exactly as they are. A starter that two rows answer to is skipped, for
+**Merge duplicate materials…** to settle, and a backup copy comes first. The
+same core function serves the menu and the script.
+All 4272 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 
