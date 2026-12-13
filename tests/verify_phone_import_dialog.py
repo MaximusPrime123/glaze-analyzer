@@ -2345,19 +2345,17 @@ try:
             names == ["First Multi", "Second Multi"],
             str(names),
         )
+        # By name, not by list order: list_recipes sorts on date_created, which
+        # datetime('now') gives to the second, so the two writes may land in
+        # different seconds -- and the order then flips under load.
+        by_name = {
+            r.name: [item.material_name for item in models.get_recipe(multi_conn, r.id).items]
+            for r in models.list_recipes(multi_conn)
+        }
         check(
             "with each recipe's own material",
-            [
-                [item.material_name for item in models.get_recipe(multi_conn, r.id).items]
-                for r in models.list_recipes(multi_conn)
-            ]
-            == [["Silica"], ["Cobalt Oxide"]],
-            str(
-                [
-                    [item.material_name for item in models.get_recipe(multi_conn, r.id).items]
-                    for r in models.list_recipes(multi_conn)
-                ]
-            ),
+            by_name == {"First Multi": ["Silica"], "Second Multi": ["Cobalt Oxide"]},
+            str(by_name),
         )
         check("both files are removed", not a_path.exists() and not b_path.exists())
         check(
