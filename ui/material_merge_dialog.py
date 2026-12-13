@@ -36,7 +36,12 @@ from ui.materials_cache import MaterialsCache
 
 
 class MaterialMergeDialog(QDialog):
-    def __init__(self, cache: MaterialsCache, parent: Optional[QWidget] = None):
+    def __init__(
+        self,
+        cache: MaterialsCache,
+        parent: Optional[QWidget] = None,
+        preselect: Optional[tuple[str, str]] = None,
+    ):
         super().__init__(parent)
         self._cache = cache
         self.merged = False
@@ -80,6 +85,13 @@ class MaterialMergeDialog(QDialog):
         layout.addWidget(QLabel("What this will do", self))
         layout.addWidget(self.preview, 1)
         layout.addWidget(self.buttons)
+
+        if preselect is not None and len(preselect) == 2:
+            # Opened from a row of the library check, so start on that pair.
+            for combo, name in zip((self.target_combo, self.source_combo), preselect):
+                index = combo.findText(name)
+                if index >= 0:
+                    combo.setCurrentIndex(index)
 
         self._refresh_preview()
 

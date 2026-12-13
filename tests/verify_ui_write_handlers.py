@@ -1548,6 +1548,24 @@ def run() -> bool:
         )
         check("a different pair enables the merge button", merge_dialog.merge_btn.isEnabled())
 
+        preselect_dialog = material_merge_dialog.MaterialMergeDialog(
+            MaterialsCache(conn), preselect=("Preview keep", "Preview fold")
+        )
+        check(
+            "a merge opened from a check row starts on that pair",
+            preselect_dialog.target_combo.currentText() == "Preview keep"
+            and preselect_dialog.source_combo.currentText() == "Preview fold",
+            f"{preselect_dialog.target_combo.currentText()} / "
+            f"{preselect_dialog.source_combo.currentText()}",
+        )
+        check(
+            "the preselected pair is previewed at once",
+            "Recipes re-pointed to Preview keep: 1"
+            in preselect_dialog.preview.toPlainText(),
+            preselect_dialog.preview.toPlainText(),
+        )
+        preselect_dialog.close()
+
         # Swapping which side is kept must swap the counts, not just the text:
         # the "keep" side is the one the recipe rows move onto.
         merge_dialog.target_combo.setCurrentIndex(merge_dialog.target_combo.findData(fold_id))

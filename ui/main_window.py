@@ -68,9 +68,16 @@ from core.export import (
     shopping_list_html,
     shopping_list_text,
 )
+from core.library_health import (
+    DUPLICATE_MATERIALS,
+    LOW_STOCK,
+    MATERIALS_AUDIT,
+    UNUSED_PHOTOS,
+)
 from core.models import (
     delete_recipe,
     duplicate_recipe,
+    get_material_by_name,
     get_recipe,
     list_clay_bodies,
     list_firing_tests,
@@ -1752,12 +1759,16 @@ class MainWindow(QMainWindow):
         self._on_materials_changed()
 
     def _on_merge_materials(self) -> None:
+        self._merge_materials()
+
+    def _merge_materials(self, preselect: tuple[str, str] | None = None) -> None:
+        """Open the merge window, on a pair of rows if one was chosen for it."""
         if not self._confirm_editor_not_lost():
             return
         point_id, dialog = run_bulk_operation(
             self.conn,
             "Merge materials",
-            lambda: self._run_merge_materials_dialog(),
+            lambda: self._run_merge_materials_dialog(preselect),
         )
         if not dialog.merged:
             discard_undo_point(self.conn, point_id)
@@ -1767,8 +1778,8 @@ class MainWindow(QMainWindow):
         self._on_materials_changed()  # refreshes the cache and the library views
         self.statusBar().showMessage("Materials merged.", 6000)
 
-    def _run_merge_materials_dialog(self):
-        dialog = MaterialMergeDialog(self.cache, self)
+    def _run_merge_materials_dialog(self, preselect: tuple[str, str] | None = None):
+        dialog = MaterialMergeDialog(self.cache, self, preselect)
         dialog.exec()
         return dialog
 
@@ -1931,7 +1942,35 @@ class MainWindow(QMainWindow):
 
     def _on_check_library(self) -> None:
         """Show the six health checks in one list. Nothing is changed."""
-        LibraryCheckDialog(self.conn, self.db_path, self).exec()
+        dialog = LibraryCheckDialog(self.conn, self.db_path, self)
+        dialog.exec()
+        if dialog.requested is not None:
+            self._open_library_fix(*dialog.requested)
+
+    def _open_library_fix(self, key: str, item: str) -> None:
+        """Go to the place that can fix one row of the check list.
+
+        The check list itself never writes; this only opens the screen,
+        dialog or command that owns the fix, with the item chosen.
+        """
+        if key == UNUSED_PHOTOS:
+            self._on_photo_cleanup()
+            return
+        if key == DUPLICATE_MATERIALS:
+            names = tuple(part.strip() for part in item.split(" / "))
+            self._merge_materials(names if len(names) == 2 else None)
+            return
+        material = get_material_by_name(self.conn, item)
+        if material is None:
+            return
+        if key == MATERIALS_AUDIT:
+            self.side_tabs.setCurrentWidget(self.materials_audit_screen)
+            self.materials_audit_screen.refresh()
+            self.materials_audit_screen.select_material(material.id)
+        elif key == LOW_STOCK:
+            self._on_open_inventory()
+            if self.inventory_screen is not None:
+                self.inventory_screen.select_material(material.id)
 
     def _on_photo_cleanup(self) -> None:
         PhotoCleanupDialog(self.conn, self).exec()

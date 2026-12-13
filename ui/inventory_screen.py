@@ -166,6 +166,16 @@ class InventoryScreen(QDialog):
         tooltip_cells(self.table)
         self._loading = False
 
+    def select_material(self, material_id: int) -> bool:
+        """Scroll to one material and select its row."""
+        for row in range(self.table.rowCount()):
+            item = self.table.item(row, self.COL_MATERIAL)
+            if item is not None and item.data(Qt.ItemDataRole.UserRole) == material_id:
+                self.table.selectRow(row)
+                self.table.scrollToItem(item)
+                return True
+        return False
+
     def _on_cache_changed(self) -> None:
         # A material added elsewhere (e.g. via the recipe editor's "add
         # new material" flow) doesn't change inventory rows, but the

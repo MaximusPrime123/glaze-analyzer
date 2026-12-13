@@ -32,7 +32,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.library_health import LibraryCheck, check_library, summarise
+from core.library_health import (
+    DUPLICATE_MATERIALS,
+    LOW_STOCK,
+    MATERIALS_AUDIT,
+    UNUSED_PHOTOS,
+    LibraryCheck,
+    check_library,
+    summarise,
+)
 from ui.table_cells import tooltip_cells
 
 COL_CHECK = 0
@@ -47,6 +55,10 @@ MARGIN = 24
 ITEM_WIDTH = 220
 ITEM_NARROWEST = 120
 REASON_NARROWEST = 200
+
+# The checks that have a window or command to open. A backup is made from the
+# File menu, and the starter names share one command for the whole library.
+OPEN_TARGETS = frozenset({MATERIALS_AUDIT, DUPLICATE_MATERIALS, UNUSED_PHOTOS, LOW_STOCK})
 
 
 def screen_room() -> tuple[int, int]:
@@ -79,10 +91,14 @@ class LibraryCheckDialog(QDialog):
         self._db_path = Path(db_path)
         self._now = now
         self.checks: list[LibraryCheck] = []
+        self._row_checks: list[str] = []
+        # Set to (check key, item) when a row is opened, for the caller to act on.
+        self.requested: tuple[str, str] | None = None
 
         intro = QLabel(
             "Six checks, read-only. Each row names the window or menu item that "
-            "fixes it. Nothing here changes your library.",
+            "fixes it. Double-click a row to go there. Nothing here changes your "
+            "library.",
             self,
         )
         intro.setWordWrap(True)
@@ -113,8 +129,9 @@ class LibraryCheckDialog(QDialog):
         self.table.setAccessibleName("Library check results")
         self.table.setAccessibleDescription(
             "One row per problem: the check that found it, the item, what is "
-            "wrong, and where to fix it."
+            "wrong, and where to fix it. Double-click a row to go there."
         )
+        self.table.cellDoubleClicked.connect(self._on_row_double_clicked)
 
         self.recheck_button = QPushButton("&Re-check", self)
         self.recheck_button.clicked.connect(self.refresh)
@@ -139,6 +156,17 @@ class LibraryCheckDialog(QDialog):
         self.table.setFocus()
 
         self.refresh()
+
+    def _on_row_double_clicked(self, row: int, _column: int) -> None:
+        """Close the window and ask for the place that fixes this row."""
+        if row >= len(self._row_checks):
+            return
+        key = self._row_checks[row]
+        cell = self.table.item(row, COL_ITEM)
+        if key not in OPEN_TARGETS or cell is None:
+            return
+        self.requested = (key, cell.text())
+        self.accept()
 
     def showEvent(self, event) -> None:
         """Fit the table once the window is laid out."""
@@ -212,6 +240,7 @@ class LibraryCheckDialog(QDialog):
         self.summary_label.setText(summarise(self.checks))
 
         rows = [(check, row) for check in self.checks for row in check.rows]
+        self._row_checks = [check.key for check, _row in rows]
         self.table.setRowCount(max(len(rows), 1))
         if not rows:
             self.table.setItem(0, COL_CHECK, QTableWidgetItem("Nothing to fix."))

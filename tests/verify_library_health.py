@@ -330,6 +330,35 @@ try:
             dialog.table.rowCount() == problems,
             f"{dialog.table.rowCount()} rows, {problems} problems",
         )
+
+        print("== a row asks for the place that fixes it ==")
+        for key in (MATERIALS_AUDIT, DUPLICATE_MATERIALS, UNUSED_PHOTOS, LOW_STOCK):
+            row = dialog._row_checks.index(key)
+            dialog.requested = None
+            dialog._on_row_double_clicked(row, 0)
+            check(
+                f"a {CHECK_TITLES[key]} row asks for its fix",
+                dialog.requested is not None and dialog.requested[0] == key,
+                str(dialog.requested),
+            )
+
+        audit_row = dialog._row_checks.index(MATERIALS_AUDIT)
+        dialog.requested = None
+        dialog._on_row_double_clicked(audit_row, 0)
+        check(
+            "the audit row carries the material name",
+            dialog.requested == (MATERIALS_AUDIT, "Planted weak clay"),
+            str(dialog.requested),
+        )
+
+        dialog.requested = None
+        backup_row = dialog._row_checks.index(STALE_BACKUP)
+        dialog._on_row_double_clicked(backup_row, 0)
+        check(
+            "a row with no window to open asks for nothing",
+            dialog.requested is None,
+            str(dialog.requested),
+        )
     finally:
         dialog.close()
         window_conn.close()
@@ -349,6 +378,12 @@ try:
             "the clear window still says all six ran",
             "All 6 checks are clear" in clear_dialog.summary_label.text(),
             clear_dialog.summary_label.text(),
+        )
+        clear_dialog._on_row_double_clicked(0, 0)
+        check(
+            "the empty row asks for nothing",
+            clear_dialog.requested is None,
+            str(clear_dialog.requested),
         )
     finally:
         clear_dialog.close()

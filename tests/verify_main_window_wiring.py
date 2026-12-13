@@ -49,6 +49,13 @@ import ui.recipe_editor as recipe_editor
 from core import phone_import
 from core.buckets import Bucket, add_bucket, bucket_choice_label, list_buckets_for_recipe
 from core.database import init_db
+from core.library_health import (
+    DUPLICATE_MATERIALS,
+    LOW_STOCK,
+    MATERIALS_AUDIT,
+    STALE_BACKUP,
+    UNUSED_PHOTOS,
+)
 from ui_dialog_support import table_state
 from core.material_merge import merge_materials
 from core.models import (
@@ -147,6 +154,60 @@ def main() -> int:
             "Glaze Buckets",
         ):
             check(f"tab present: {label}", label in labels, str(labels))
+
+        print("== a library check row opens the place that fixes it ==")
+        kaolin = get_material_by_name(window.conn, "EPK Kaolin")
+        with patch.object(
+            window.materials_audit_screen, "select_material", return_value=True
+        ) as select:
+            window._open_library_fix(MATERIALS_AUDIT, "EPK Kaolin")
+        check(
+            "the audit row opens the Materials Audit tab",
+            window.side_tabs.currentWidget() is window.materials_audit_screen,
+            "wrong tab",
+        )
+        check(
+            "the audit row selects that material",
+            select.called and select.call_args.args[0] == kaolin.id,
+            str(select.call_args),
+        )
+
+        screen = MagicMock(name="inventory screen")
+        window.inventory_screen = screen
+        try:
+            with patch.object(window, "_on_open_inventory") as open_inventory:
+                window._open_library_fix(LOW_STOCK, "EPK Kaolin")
+            check("the low-stock row opens Inventory", open_inventory.called, "not opened")
+            check(
+                "the low-stock row selects that material",
+                screen.select_material.called
+                and screen.select_material.call_args.args[0] == kaolin.id,
+                str(screen.select_material.call_args),
+            )
+        finally:
+            window.inventory_screen = None
+
+        with patch.object(window, "_merge_materials") as merge:
+            window._open_library_fix(DUPLICATE_MATERIALS, "Frit 3134 / Frit-3134")
+        check(
+            "the duplicate row opens the merge window on that pair",
+            merge.called and merge.call_args.args[0] == ("Frit 3134", "Frit-3134"),
+            str(merge.call_args),
+        )
+
+        with patch.object(window, "_on_photo_cleanup") as cleanup:
+            window._open_library_fix(UNUSED_PHOTOS, "recipe_files/1/orphan.jpg")
+        check("the photo row opens Photo cleanup", cleanup.called, "not opened")
+
+        with patch.object(window, "_merge_materials") as merge, patch.object(
+            window, "_on_open_inventory"
+        ) as open_inventory:
+            window._open_library_fix(STALE_BACKUP, "Database backup")
+        check(
+            "the backup row opens nothing",
+            not merge.called and not open_inventory.called,
+            "something opened",
+        )
 
         print("== bucket numbers reach the bench sheet ==")
         # The one seam between the new tab and the printed sheet: the sheet

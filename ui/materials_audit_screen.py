@@ -167,6 +167,17 @@ class MaterialsAuditScreen(QWidget):
         severity_item = self.table.item(row, COL_SEVERITY)
         return severity_item.data(Qt.ItemDataRole.UserRole) if severity_item else None
 
+    def select_material(self, material_id: int) -> bool:
+        """Clear the filter, then select the row for one material."""
+        self.filter_edit.clear()
+        for row in range(self.table.rowCount()):
+            item = self.table.item(row, COL_SEVERITY)
+            if item is not None and item.data(Qt.ItemDataRole.UserRole) == material_id:
+                self.table.selectRow(row)
+                self.table.scrollToItem(item)
+                return True
+        return False
+
     def _on_selection_changed(self) -> None:
         self.edit_btn.setEnabled(self.selected_material_id() is not None)
 
