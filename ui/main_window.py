@@ -94,7 +94,7 @@ from core.projects import list_projects, recipe_ids_for_project
 from core.recipe_files import missing_photos, resolve_photo_path
 from ui.error_reporting import report_write_failure
 from ui.guide import open_user_guide
-from ui.screen_fit import screen_room
+from ui.screen_fit import fit_window_to_screen, screen_room
 from ui.materials_cache import MaterialsCache
 from ui.recipe_editor import RecipeEditor
 from ui.chemistry_panel import ChemistryPanel
@@ -656,13 +656,13 @@ class MainWindow(QMainWindow):
 
         The window may have been saved on a larger screen, or at a different
         display scale. Left alone, its bottom edge lands under the task bar
-        and the status bar cannot be read.
+        and the status bar cannot be read. On a short screen the content also
+        goes in a scroll area, because the tabs alone need more height than
+        the screen gives (fit_window_to_screen explains the rest).
         """
-        room_width, room_height = screen_room()
-        width = min(self.width(), room_width)
-        height = min(self.height(), room_height)
-        if (width, height) != (self.width(), self.height()):
-            self.resize(width, height)
+        fit_window_to_screen(self)
+        width = self.width()
+        height = self.height()
         screen = QGuiApplication.primaryScreen()
         if screen is None:
             return

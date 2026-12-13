@@ -12,7 +12,7 @@ every control stays reachable.
 from __future__ import annotations
 
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QDialog, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QFrame, QMainWindow, QScrollArea, QVBoxLayout, QWidget
 
 MARGIN = 24
 LEAST_WIDTH = 240
@@ -50,6 +50,38 @@ def fit_to_screen(dialog: QDialog) -> None:
     height = min(dialog.height(), room_height)
     if (width, height) != (dialog.width(), dialog.height()):
         dialog.resize(width, height)
+
+
+def fit_window_to_screen(window: QMainWindow) -> None:
+    """Cap a main window at the screen, and scroll its content when too tall.
+
+    The tabs and the editor each keep a workable height, and together they
+    ask for more than a 768-pixel screen gives. Left alone, the window keeps
+    that height and its status bar sits under the task bar. Inside a scroll
+    area the window can shrink, the content keeps its own height, and a bar
+    reaches the rest, so the status bar stays on the screen.
+    """
+    room_width, room_height = screen_room()
+    if not getattr(window, "_content_scrollable", False):
+        window._content_scrollable = True
+        if window.minimumSizeHint().height() > room_height:
+            _scroll_central_widget(window)
+    width = min(window.width(), room_width)
+    height = min(window.height(), room_height)
+    if (width, height) != (window.width(), window.height()):
+        window.resize(width, height)
+
+
+def _scroll_central_widget(window: QMainWindow) -> None:
+    """Put the main window's content in a scroll area, so the window can shrink."""
+    central = window.centralWidget()
+    if central is None:
+        return
+    scroll = QScrollArea(window)
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setWidget(central)
+    window.setCentralWidget(scroll)
 
 
 def _wrap_in_scroll(dialog: QDialog) -> None:

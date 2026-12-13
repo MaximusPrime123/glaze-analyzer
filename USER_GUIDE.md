@@ -205,6 +205,11 @@ The **status bar** at the bottom shows short messages: saved, exported, how
 many materials are low, how old your newest backup is. Read it. It is where the
 program tells you what just happened.
 
+On a short screen, such as a laptop at 768 pixels, the window stops at the
+screen edge instead of running under the task bar. The tabs and the editor then
+get a scroll bar down the side. Scroll to reach the part you cannot see. The
+status bar stays at the bottom of the window.
+
 **Menus.** The bar across the top has four menus: **File** for backups, exports
 and imports, **Edit** for undo, search and preferences, **Tools** for the extra
 tools, and **Help**.

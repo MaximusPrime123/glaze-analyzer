@@ -22,7 +22,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ["QT_SCALE_FACTOR"] = "1.5"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtWidgets import QApplication, QDialogButtonBox, QScrollArea
+from PySide6.QtWidgets import QApplication, QDialogButtonBox, QScrollArea, QTabWidget
 
 from core.database import init_db
 from core.models import Recipe, add_recipe
@@ -113,6 +113,71 @@ def main() -> int:
         )
     finally:
         small.close()
+
+    print("== the main window fits a short screen ==")
+    from PySide6.QtCore import QSettings
+
+    from ui.main_window import MainWindow
+    from ui.settings import AppSettings
+
+    main_settings = AppSettings(
+        QSettings(str(workdir / "main-settings.ini"), QSettings.Format.IniFormat)
+    )
+    window = MainWindow(db_path, settings=main_settings)
+    try:
+        window.show()
+        app.processEvents()
+        check(
+            "the main window opens inside the screen",
+            window.width() <= room_width and window.height() <= room_height,
+            f"{window.width()}x{window.height()} in {room_width}x{room_height}",
+        )
+        fit_area = window.centralWidget()
+        check(
+            "a short screen makes the main window content scroll",
+            isinstance(fit_area, QScrollArea),
+            type(fit_area).__name__,
+        )
+        check(
+            "the tabs and editor are still inside the window",
+            isinstance(fit_area, QScrollArea)
+            and fit_area.widget() is not None
+            and fit_area.widget().findChild(QTabWidget) is not None,
+            "tabs not in the scroll area",
+        )
+        check(
+            "the content is taller than the window, so it scrolls",
+            isinstance(fit_area, QScrollArea)
+            and fit_area.verticalScrollBar().maximum()
+            > fit_area.verticalScrollBar().minimum(),
+            "no scroll range",
+        )
+        bottom = window.statusBar().geometry().bottom()
+        check(
+            "the status bar stays inside the window, above the task bar",
+            window.statusBar().isVisible() and 0 <= bottom < window.height(),
+            f"bar bottom {bottom}, window height {window.height()}",
+        )
+        window.resize(400, 380)
+        app.processEvents()
+        bottom = window.statusBar().geometry().bottom()
+        check(
+            "a smaller window keeps the status bar at its bottom edge",
+            0 <= bottom < window.height(),
+            f"bar bottom {bottom}, window height {window.height()}",
+        )
+        window.hide()
+        window.show()
+        app.processEvents()
+        check(
+            "showing the main window twice does not wrap it twice",
+            isinstance(window.centralWidget(), QScrollArea)
+            and window.centralWidget().widget() is not None
+            and window.centralWidget().widget().findChild(QTabWidget) is not None,
+            "content moved again",
+        )
+    finally:
+        window.close()
 
     print("== every tall window uses the same fit ==")
     tall = {
