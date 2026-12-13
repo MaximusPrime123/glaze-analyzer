@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QPushButton,
     QTableWidget,
@@ -50,15 +51,15 @@ class LibraryCheckDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Check my library")
-        self.resize(900, 480)
+        self.resize(1000, 520)
         self._conn = conn
         self._db_path = Path(db_path)
         self._now = now
         self.checks: list[LibraryCheck] = []
 
         intro = QLabel(
-            "Six read-only checks in one list. Each row names the window or menu "
-            "item that fixes it. Nothing here changes your library.",
+            "Six checks, read-only. Each row names the window or menu item that "
+            "fixes it. Nothing here changes your library.",
             self,
         )
         intro.setWordWrap(True)
@@ -72,13 +73,16 @@ class LibraryCheckDialog(QDialog):
 
         self.table = QTableWidget(0, 4, self)
         self.table.setHorizontalHeaderLabels(["Check", "Item", "What is wrong", "Where to fix it"])
-        # The check and the item take their own width; the explanation and the
-        # fix share the rest, so a long photo path cannot push the fix off.
-        compact_table(
-            self.table,
-            fit_columns=(COL_CHECK, COL_ITEM),
-            stretch_columns=(COL_DETAIL, COL_FIX),
-        )
+        # "What is wrong" is the sentence worth reading, so it takes the space
+        # that is left. The item is held to a fixed width: one long photo path
+        # would otherwise take half the table. Text wraps rather than ending in
+        # an ellipsis, because a row is no use if its reason is hidden.
+        compact_table(self.table, fit_columns=(COL_CHECK,), stretch_columns=(COL_DETAIL,))
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(COL_ITEM, QHeaderView.ResizeMode.Interactive)
+        header.setSectionResizeMode(COL_FIX, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.setColumnWidth(COL_ITEM, 220)
+        self.table.setWordWrap(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setAccessibleName("Library check results")
@@ -110,6 +114,13 @@ class LibraryCheckDialog(QDialog):
         self.table.setFocus()
 
         self.refresh()
+
+    def resizeEvent(self, event) -> None:
+        """Refit the wrapped rows when the window changes width."""
+        super().resizeEvent(event)
+        table = getattr(self, "table", None)
+        if table is not None:
+            table.resizeRowsToContents()
 
     def refresh(self) -> None:
         """Run all six checks and rebuild the table."""
