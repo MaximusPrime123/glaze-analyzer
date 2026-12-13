@@ -958,9 +958,11 @@ Things to know:
   import kept: say **Yes** and that file goes from `data\phone_imports`
   too, so it cannot be brought in again. An import that wrote nothing does
   not appear in that list. The newest import can also be undone from this
-  window: press **Undo the newest import**, under the list, and the library
-  goes back to how it was before that import. The copy the import kept stays,
-  so you can still bring the file in again. Press the button again and the
+  window:   press **Undo the newest import**, under the list, and the library goes back to
+  how it was before that import. When several files came in together, one
+  press takes them all back, and the message names every file it undid. The
+  copy the import kept stays, so you can
+  still bring the file in again. Press the button again and the
   import before that one is taken back too: it works down the list, newest
   first. It is off when no line is left that it can take back, and the space
   beside it says why: no import has come in yet, every line was undone

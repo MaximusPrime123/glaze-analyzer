@@ -2363,6 +2363,45 @@ try:
             messages.shown[-1].startswith("WARNING:"),
             messages.shown[-1],
         )
+
+        # Two files in one window share one undo point, so the window's own
+        # Undo must name both of them when it takes them back.
+        from core.undo_journal import record_undo_point
+
+        pair_a = multi_file("phone-recipes-pair-a.json", "pair-a", "Pair A", "Silica")
+        pair_b = multi_file(
+            "phone-recipes-pair-b.json", "pair-b", "Pair B", "Cobalt Oxide"
+        )
+        pair_view = PhoneImportDialog(multi_conn)
+        check("the pair of files is read", pair_view.load_files([pair_a, pair_b]) is True)
+        before_pair = phone_import.newest_run_id(multi_conn)
+        point = record_undo_point(multi_conn, "Phone import")
+        pair_view.do_import()
+        dialog_module.phone_import.link_runs_since(multi_conn, point, before_pair)
+        undo_view = PhoneImportDialog(multi_conn)
+        undo_view.undo_import()
+        undo_text = messages.shown[-1]
+        check(
+            "the undo message names the first file",
+            "phone-recipes-pair-a.json" in undo_text,
+            undo_text,
+        )
+        check(
+            "and the second file",
+            "phone-recipes-pair-b.json" in undo_text,
+            undo_text,
+        )
+        check(
+            "and says both were undone",
+            "were undone" in undo_text and "before those imports" in undo_text,
+            undo_text,
+        )
+        pair_names = sorted(recipe.name for recipe in models.list_recipes(multi_conn))
+        check(
+            "and both recipes are gone",
+            "Pair A" not in pair_names and "Pair B" not in pair_names,
+            str(pair_names),
+        )
     finally:
         multi_conn.close()
 

@@ -2034,7 +2034,8 @@ line, its own copy and its own removal, and the message names each file. A
 file that fails says so and does not stop the ones after it. The main window
 notes `newest_run_id` before the window opens and stamps every new line with
 `link_runs_since`, so `restore_point` takes the whole set back in one step and
-`mark_runs_undone` marks every line together.
+`mark_runs_undone` marks every line together. The window's own Undo names
+every file that shares the point (`_name_list`), not only the newest one.
 
 The file says which material list made it. When that is the phone's built-in
 list rather than this program's database, the window says so above the table,
@@ -2147,9 +2148,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (437 checks) and
-`verify_phone_import_dialog` (335 checks).
-All 4144 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (439 checks) and
+`verify_phone_import_dialog` (340 checks).
+All 4151 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

@@ -1551,6 +1551,13 @@ def undo_reason(conn: sqlite3.Connection) -> str:
     )
 
 
+def _name_list(names: list[str]) -> str:
+    """'a', 'a and b', or 'a, b and c': the files in one sentence."""
+    if len(names) <= 1:
+        return names[0] if names else ""
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
 def undo_newest_import(conn: sqlite3.Connection) -> UndoResult:
     """Put the library back as it was before the newest line that can be undone.
 
@@ -1584,13 +1591,32 @@ def undo_newest_import(conn: sqlite3.Connection) -> UndoResult:
             f"undo is no longer kept (only the last {KEEP_POINTS} changes are).",
         )
     name = target["file_name"]
+    point = target["undo_point"]
     try:
-        restore_point(conn, target["undo_point"])
+        restore_point(conn, point)
     except (ValueError, sqlite3.Error) as exc:
         return UndoResult(False, f"{name} could not be undone: {exc}")
+    # Several files taken in together share one point, so one press takes them
+    # all back. The message names every file the press took, not only the
+    # newest one, or it would claim less than it did.
+    taken = [
+        str(row["file_name"] or "a file")
+        for row in conn.execute(
+            "SELECT file_name FROM phone_import_runs "
+            "WHERE undo_point = ? ORDER BY id",
+            (point,),
+        ).fetchall()
+    ] or [name]
+    if len(taken) == 1:
+        return UndoResult(
+            True,
+            f"{taken[0]} was undone. Your library is back as it was before "
+            "that import.",
+        )
     return UndoResult(
         True,
-        f"{name} was undone. Your library is back as it was before that import.",
+        f"{_name_list(taken)} were undone. Your library is back as it was "
+        "before those imports.",
     )
 
 

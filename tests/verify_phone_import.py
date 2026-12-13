@@ -2767,6 +2767,18 @@ def run_multi_file_checks() -> None:
 
     result = phone_import.undo_newest_import(conn)
     check("one press undoes the shared point", result.done, result.message)
+    check(
+        "the message names both files",
+        "phone-recipes-multi1.json" in result.message
+        and "phone-recipes-multi2.json" in result.message,
+        result.message,
+    )
+    check(
+        "and says both were undone",
+        "were undone" in result.message
+        and "before those imports" in result.message,
+        result.message,
+    )
     names = sorted(recipe.name for recipe in models.list_recipes(conn))
     check(
         "and both files' recipes are gone",
