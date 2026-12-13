@@ -131,7 +131,7 @@ def tests_for_firing(conn: sqlite3.Connection, firing_id: int) -> list[FiringTes
         """
         SELECT * FROM firing_tests
         WHERE firing_id = ?
-        ORDER BY date_fired DESC, created_at DESC
+        ORDER BY date_fired DESC, created_at DESC, id DESC
         """,
         (firing_id,),
     ).fetchall()
