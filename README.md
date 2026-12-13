@@ -121,6 +121,24 @@ they're inherently source-dependent. Treat this seed set as a solid
 starting point, not a certificate of analysis — especially for anything
 food-safety-relevant.
 
+### Adding new seed materials to an old database
+
+The app does not add new seed rows to a database that already exists, so a
+library made before a seed change keeps the materials it started with.
+`tools/add_seed_materials.py` does that one step, and nothing else:
+
+```bash
+python tools/add_seed_materials.py            # show what is missing, write nothing
+python tools/add_seed_materials.py --apply    # add them, after a backup copy
+```
+
+The preview opens the file read-only, so looking at a library cannot change it,
+and nothing is written until you pass `--apply`. It inserts only seed materials
+whose name and aliases are all absent, so a seed material you renamed (with the
+old name kept as an alias) is not added twice. It never updates a row that is
+already there, so an analysis you edited stays as you typed it. `--db PATH`
+points it at another database file.
+
 ## Running it
 
 ```bash
@@ -2208,7 +2226,7 @@ nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (480 checks) and
 `verify_phone_import_dialog` (400 checks).
-All 4252 automated checks pass across 83 suites.
+All 4257 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

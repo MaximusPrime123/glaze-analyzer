@@ -1,17 +1,45 @@
 """
 Populate the materials table from core.seed_data.SEED_MATERIALS.
 
-Idempotent: re-running will skip materials that already exist (matched
-by name) rather than creating duplicates, so it's safe to call on every
-app startup.
+Idempotent: re-running only inserts seed materials the library does not have
+yet, so it's safe to call on every app startup.
+
+A seed material counts as present when its name, or any name it is known by,
+is already in the library. That is what keeps a renamed material from coming
+back: rename "Kyanite" to "Kyanite 48 (mine)" and keep "Kyanite" as an alias,
+and the seed entry is not added a second time. Nothing already in the table is
+ever updated -- an analysis the user edited stays as they typed it.
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
-from core.models import Material, add_material, get_material_by_name
+from core.models import Material, add_material
 from core.seed_data import SEED_MATERIALS
+
+
+def _known_names(conn: sqlite3.Connection) -> set[str]:
+    """Every name and alias already in the library, trimmed and lowercased."""
+    known: set[str] = set()
+    for name, aliases in conn.execute("SELECT name, aliases FROM materials"):
+        known.add(str(name).strip().lower())
+        try:
+            for alias in json.loads(aliases or "[]"):
+                known.add(str(alias).strip().lower())
+        except (TypeError, ValueError):
+            continue
+    return known
+
+
+def missing_seed_materials(conn: sqlite3.Connection) -> list[dict]:
+    """The seed entries the library does not have yet, in seed order."""
+    known = _known_names(conn)
+    return [
+        entry for entry in SEED_MATERIALS
+        if entry["name"].strip().lower() not in known
+    ]
 
 
 def seed_materials(conn: sqlite3.Connection) -> tuple[int, int]:
@@ -19,13 +47,9 @@ def seed_materials(conn: sqlite3.Connection) -> tuple[int, int]:
 
     Returns (num_inserted, num_skipped_existing).
     """
+    missing = missing_seed_materials(conn)
     inserted = 0
-    skipped = 0
-    for entry in SEED_MATERIALS:
-        existing = get_material_by_name(conn, entry["name"])
-        if existing is not None:
-            skipped += 1
-            continue
+    for entry in missing:
         m = Material(
             id=None,
             name=entry["name"],
@@ -41,4 +65,4 @@ def seed_materials(conn: sqlite3.Connection) -> tuple[int, int]:
         )
         add_material(conn, m)
         inserted += 1
-    return inserted, skipped
+    return inserted, len(SEED_MATERIALS) - inserted

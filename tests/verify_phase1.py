@@ -55,6 +55,41 @@ def main() -> None:
         check("re-seeding inserts nothing new", inserted2 == 0)
         check("re-seeding skips all existing", skipped2 == count)
 
+        # --- Topping up a library that already exists --------------------
+        # A renamed seed material keeps its old name as an alias, so the seed
+        # must not add a second copy under the old name.
+        conn.execute(
+            "UPDATE materials SET name = ?, aliases = ? WHERE name = ?",
+            ("Kyanite 48 (mine)", '["Kyanite"]', "Kyanite"),
+        )
+        conn.commit()
+        topped_up, _ = seed_materials(conn)
+        check("a seed material you renamed is not added again", topped_up == 0)
+        check(
+            "and the old name stays gone",
+            models.get_material_by_name(conn, "Kyanite") is None,
+        )
+
+        conn.execute("DELETE FROM materials WHERE name = ?", ("CMC (Gum Solution)",))
+        conn.commit()
+        topped_up, _ = seed_materials(conn)
+        gum = models.get_material_by_name(conn, "CMC (Gum Solution)")
+        check(
+            "a seed material the library lacks is added",
+            topped_up == 1 and gum is not None,
+        )
+        check("and it comes back with its aliases", gum is not None and "CMC" in gum.aliases)
+
+        molochite = models.get_material_by_name(conn, "Molochite")
+        molochite.oxide_analysis = {"Al2O3": 40.0}
+        models.update_material(conn, molochite)
+        conn.commit()
+        seed_materials(conn)
+        check(
+            "an analysis you edited is left alone",
+            models.get_material_by_name(conn, "Molochite").oxide_analysis == {"Al2O3": 40.0},
+        )
+
         # --- Lookup ------------------------------------------------------
         custer = models.get_material_by_name(conn, "Custer Feldspar")
         check("lookup by exact name works", custer is not None)
