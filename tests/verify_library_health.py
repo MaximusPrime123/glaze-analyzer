@@ -24,7 +24,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtWidgets import QApplication, QStyleOptionViewItem
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
 
 from core.backup import create_backup
 from core.database import get_connection, init_db
@@ -58,15 +59,18 @@ def check(name: str, condition: bool, detail: str = "") -> bool:
 
 
 def row_needs(table, row: int) -> int:
-    """The height the table needs to show every cell of this row, wrapped."""
-    option = QStyleOptionViewItem()
-    option.font = table.font()
-    option.features |= QStyleOptionViewItem.ViewItemFeature.WrapText
-    tallest = 0
+    """The height this row's text needs at the column widths it has now."""
+    metrics = table.fontMetrics()
+    tallest = metrics.height()
     for column in range(table.columnCount()):
-        index = table.model().index(row, column)
-        option.rect = table.visualRect(index)
-        tallest = max(tallest, table.itemDelegate().sizeHint(option, index).height())
+        item = table.item(row, column)
+        if item is None or not item.text():
+            continue
+        width = max(table.columnWidth(column) - 12, 1)
+        wrapped = metrics.boundingRect(
+            0, 0, width, 10_000, Qt.TextFlag.TextWordWrap, item.text()
+        )
+        tallest = max(tallest, wrapped.height())
     return tallest
 
 
@@ -241,10 +245,20 @@ try:
     dialog = LibraryCheckDialog(window_conn, db_path, now=datetime(2026, 12, 13, 12, 0))
     dialog.show()
     app.processEvents()
+    room = app.primaryScreen().availableGeometry()
     check(
-        "the window stops at a width it can show",
-        dialog.minimumWidth() >= 900,
-        str(dialog.minimumWidth()),
+        "the window opens no bigger than the screen",
+        dialog.width() <= room.width() and dialog.height() <= room.height(),
+        f"window {dialog.width()}x{dialog.height()}, screen {room.width()}x{room.height()}",
+    )
+    dialog.resize(dialog.minimumWidth(), 480)
+    for _ in range(3):
+        app.processEvents()
+    check(
+        "its smallest width still leaves the reason column 200 px",
+        dialog.table.columnWidth(COL_DETAIL) >= 200,
+        f"smallest width {dialog.minimumWidth()}, reason column "
+        f"{dialog.table.columnWidth(COL_DETAIL)}",
     )
     try:
         problems = sum(entry.count for entry in dialog.checks)
@@ -288,7 +302,8 @@ try:
         # in a picture of the real window, so measure them here.
         for width in (1000, 900):
             dialog.resize(width, 520)
-            app.processEvents()
+            for _ in range(3):
+                app.processEvents()
             heights = [dialog.table.rowHeight(row) for row in range(dialog.table.rowCount())]
             needs = [row_needs(dialog.table, row) for row in range(dialog.table.rowCount())]
             check(
