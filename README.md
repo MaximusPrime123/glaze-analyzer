@@ -2030,8 +2030,11 @@ The picker takes more than one file. `load_files` reads each file and
 in the order the user chose, and `_row_files` says which file each row came
 from; the recipe cell names its file when more than one is loaded. One press
 applies each file with its own rows: its own transaction, its own history
-line, its own copy and its own removal, and the message names each file. A
-file that fails says so and does not stop the ones after it. The main window
+line, its own copy and its own removal, and the message names each file. Each
+file is planned again just before it is written, so a recipe that two files
+hold is updated by the second one instead of added twice: planned at load
+time, it would have added a copy. The user's ticks follow their rows by
+position. A file that fails says so and does not stop the ones after it. The main window
 notes `newest_run_id` before the window opens and stamps every new line with
 `link_runs_since`, so `restore_point` takes the whole set back in one step and
 `mark_runs_undone` marks every line together. The window's own Undo names
@@ -2149,8 +2152,8 @@ only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (439 checks) and
-`verify_phone_import_dialog` (340 checks).
-All 4151 automated checks pass across 83 suites.
+`verify_phone_import_dialog` (345 checks).
+All 4156 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

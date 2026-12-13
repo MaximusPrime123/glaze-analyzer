@@ -2402,6 +2402,73 @@ try:
             "Pair A" not in pair_names and "Pair B" not in pair_names,
             str(pair_names),
         )
+
+        # Two files can hold the same recipe. The second must be planned after
+        # the first is written, or it adds a copy of what the first added.
+        share_a = multi_file(
+            "phone-recipes-shared-a.json", "shared-1", "Shared Glaze", "Silica"
+        )
+        share_b = folder / "phone-recipes-shared-b.json"
+        share_b.write_text(
+            json.dumps(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-16",
+                    "materials": "database",
+                    "recipes": [
+                        {
+                            "id": "shared-1",
+                            "name": "Shared Glaze",
+                            "cone": "cone 6",
+                            "savedAt": 1766000001000,
+                            "unit": "percent",
+                            "items": [{"name": "Silica", "amount": 28}],
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        share_view = PhoneImportDialog(multi_conn)
+        check(
+            "two files with one recipe are read",
+            share_view.load_files([share_a, share_b]) is True,
+        )
+        check(
+            "both plan the shared recipe as new before the press",
+            cell(share_view, 0, 1) == "Add as a new recipe"
+            and cell(share_view, 1, 1) == "Add as a new recipe",
+            cell(share_view, 0, 1) + " / " + cell(share_view, 1, 1),
+        )
+        share_view.do_import()
+        copies = [
+            recipe
+            for recipe in models.list_recipes(multi_conn)
+            if recipe.name == "Shared Glaze"
+        ]
+        check(
+            "the second file does not add a copy",
+            len(copies) == 1,
+            str([recipe.name for recipe in models.list_recipes(multi_conn)]),
+        )
+        share_items = (
+            [
+                round(item.amount)
+                for item in models.get_recipe(multi_conn, copies[0].id).items
+            ]
+            if copies
+            else []
+        )
+        check(
+            "it updates the recipe the first file wrote",
+            share_items == [28],
+            str(share_items),
+        )
+        check(
+            "both shared files are removed",
+            not share_a.exists() and not share_b.exists(),
+        )
     finally:
         multi_conn.close()
 

@@ -981,8 +981,23 @@ class PhoneImportDialog(QDialog):
         messages: list[str] = []
         changed = False
         several = len(self._exports) > 1
+        # The user's ticks follow their rows by position. A later file is
+        # planned again after the files before it are written, so what a row
+        # would do can change, but the file's own order cannot.
+        wants: dict[int, list[tuple[bool, bool]]] = {}
+        for file_index, row in zip(self._row_files, self._rows):
+            wants.setdefault(file_index, []).append((row.include, row.replace))
         for index, export in enumerate(self._exports):
-            rows = self._rows_of(index)
+            # Two files can hold the same recipe. The first one writes it, so
+            # the second must be planned against the library as it stands now:
+            # planned at load time, it would add a copy of a recipe that is
+            # already written.
+            rows = phone_import.plan_import(self._conn, export, self._matches)
+            for position, row in enumerate(rows):
+                if position < len(wants.get(index, [])):
+                    include, replace = wants[index][position]
+                    row.include = include
+                    row.replace = replace
             name = export.path.name if export.path is not None else "the file"
             try:
                 summary = phone_import.apply_import(self._conn, export, rows)

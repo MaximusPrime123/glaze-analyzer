@@ -880,9 +880,12 @@ Things to know:
   these in** once. The table shows every file's recipes in turn, and each
   recipe's name has its file under it, so two files with a recipe of the same
   name can be told apart. The files are written in the order you chose them,
-  each with its own history line. **Edit → Undo bulk change…** takes the whole
-  set back in one step. A file that cannot be imported says why and does not
-  stop the ones after it.
+  each with its own history line. Each file is planned again just before it is
+  written, against the library as the files before it left it, so a recipe
+  that two files hold is updated, not added twice; the line under the table
+  can therefore change at the press for that file. **Edit → Undo bulk
+  change…** takes the whole set back in one step. A file that cannot be
+  imported says why and does not stop the ones after it.
 - The file names each recipe's unit, **grams** or **percent**, so a fixed-gram
   recipe comes back a gram recipe. An older file that does not say keeps the
   unit your copy already has.
