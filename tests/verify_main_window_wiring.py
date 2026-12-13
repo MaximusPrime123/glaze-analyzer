@@ -802,6 +802,7 @@ def main() -> int:
         check("File offers backup verification", "Verify backups…" in file_texts, str(file_texts))
         for label in (
             "New kiln load…",
+            "Check my library…",
             "Filter recipes by chemistry…",
             "Prediction vs outcome…",
             "Defect guide…",
@@ -969,6 +970,7 @@ def main() -> int:
             "Filter recipes by chemistry…": "_on_chemistry_filter",
             "Prediction vs outcome…": "_on_fit_history",
             "Defect guide…": "_on_defect_guide",
+            "Check my library…": "_on_check_library",
             "Photo cleanup…": "_on_photo_cleanup",
             "Library archive…": "_on_library_archive",
             "Glaze limits…": "_on_open_glaze_limits",

@@ -132,6 +132,7 @@ from ui.defect_guide_dialog import DefectGuideDialog
 from ui.firing_load_dialog import FiringLoadDialog
 from ui.fit_record_panel import FitRecordPanel
 from ui.photo_cleanup_dialog import PhotoCleanupDialog
+from ui.library_check_dialog import LibraryCheckDialog
 from ui.preferences_dialog import PreferencesDialog
 from ui.settings import AppSettings, restore_window, save_window
 from ui.undo_journal_dialog import UndoJournalDialog
@@ -496,6 +497,13 @@ class MainWindow(QMainWindow):
 
         # -- Tools menu -----------------------------------------------------------
         tools_menu = self.menuBar().addMenu("&Tools")
+        library_check_action = tools_menu.addAction("Check my library…")
+        library_check_action.setToolTip(
+            "One list of what needs a fix: the materials audit, duplicate materials, "
+            "an old backup, unused photo files, low stock and missing starter names"
+        )
+        library_check_action.triggered.connect(self._on_check_library)
+        tools_menu.addSeparator()
         search_action = tools_menu.addAction("Search everything…")
         search_action.setShortcut("Ctrl+K")
         search_action.triggered.connect(self._on_global_search)
@@ -1920,6 +1928,10 @@ class MainWindow(QMainWindow):
         self._refresh_notes()
         if label:
             self.statusBar().showMessage(f"Rolled back: {label}", 8000)
+
+    def _on_check_library(self) -> None:
+        """Show the six health checks in one list. Nothing is changed."""
+        LibraryCheckDialog(self.conn, self.db_path, self).exec()
 
     def _on_photo_cleanup(self) -> None:
         PhotoCleanupDialog(self.conn, self).exec()

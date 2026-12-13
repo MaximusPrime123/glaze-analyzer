@@ -2240,7 +2240,7 @@ lists, so "Silica 400 mesh" finds Silica in an older library whose analyses are
 left exactly as they are. A starter that two rows answer to is skipped, for
 **Merge duplicate materials…** to settle, and a backup copy comes first. The
 same core function serves the menu and the script.
-All 4279 automated checks pass across 83 suites.
+All 4313 automated checks pass across 84 suites.
 
 ## Not built yet / known limitations
 

@@ -94,23 +94,25 @@ your own computer. It does not use the internet.
 
 **Part 9 — Protecting your work**
 
-33\. Backups
+33\. Check my library
 
-34\. Verify and restore
+34\. Backups
 
-35\. Moving to a new computer
+35\. Verify and restore
+
+36\. Moving to a new computer
 
 **Part 10 — Reference**
 
-36\. Preferences
+37\. Preferences
 
-37\. Keyboard shortcuts
+38\. Keyboard shortcuts
 
-38\. Troubleshooting
+39\. Troubleshooting
 
-39\. Words used in this guide
+40\. Words used in this guide
 
-40\. What the numbers can and cannot tell you
+41\. What the numbers can and cannot tell you
 
 ---
 # Part 1 — Getting started
@@ -725,6 +727,9 @@ Every row can be opened in the edit form. Fix the analysis and the recipes that
 use it recalculate at once. This is the tab that makes the chemistry
 trustworthy, so check it when the numbers look strange.
 
+**Tools → Check my library…** puts this audit beside five other checks. See
+section 33.
+
 ## 28. Clay bodies
 
 The **Clay Bodies** tab stores your clay bodies: name, COE, firing range, notes.
@@ -1057,7 +1062,37 @@ the whole folder (Part 9).
 
 # Part 9 — Protecting your work
 
-## 33. Backups
+## 33. Check my library
+
+**Tools → Check my library…** asks six questions at once and puts everything
+that needs a fix in one list:
+
+- **Materials audit** — an analysis that is missing, does not add up, or was
+  never confirmed, for a material a saved recipe uses. Section 27.
+- **Duplicate materials** — two or more rows that look like the same real
+  material. Section 26.
+- **Database backup** — no backup yet, or the newest one is old. Section 34.
+- **Unused photo files** — files in the photo folder that no firing test or
+  hero photo points at. **Tools → Photo cleanup…** removes them.
+- **Low stock** — a material at or below its reorder point. Section 9.
+- **Starter aliases** — a starter material missing a name the program ships
+  with, such as **Silica 400 mesh**. Section 26.
+
+Each row says which check found it, what it is, what is wrong, and where to fix
+it. The line at the top counts the problems and names the checks that found
+them.
+
+A check with no problems is not listed, so a short list is a good sign. The
+count at the top always names all six, so "nothing here" means every check ran,
+not that a check was skipped.
+
+The window only reads. It adds no material, deletes no file and makes no
+backup. Fix a row in the place it names, then press **Re-check**.
+
+Run it after a day of changes, before you export an archive, and before you
+move to a new computer.
+
+## 34. Backups
 
 Your data is one SQLite file: `data\glaze_analyzer.db`.
 
@@ -1071,7 +1106,7 @@ Your data is one SQLite file: `data\glaze_analyzer.db`.
 The status bar tells you when the newest backup is missing or older than the
 number of days set in Preferences. Do not ignore that line.
 
-## 34. Verify and restore
+## 35. Verify and restore
 
 **File → Verify backups…** checks a backup file: its integrity, its hashes and
 its photo references. It can also restore the file into a scratch folder so you
@@ -1085,7 +1120,7 @@ so a wrong choice is recoverable.
 If the database fails its integrity check at startup, the program says so and
 points you at Restore. Do that before saving more work.
 
-## 35. Moving to a new computer
+## 36. Moving to a new computer
 
 1. On the old computer: **Ctrl+B** to make a fresh backup, then **File → Copy
    latest backup to…** and point it at the USB stick.
@@ -1104,7 +1139,7 @@ old machine, import on the new one.
 
 # Part 10 — Reference
 
-## 36. Preferences
+## 37. Preferences
 
 **Edit → Preferences…**
 
@@ -1116,7 +1151,7 @@ old machine, import on the new one.
   recipe that is not saved yet.
 - **Reopen the recipe that was open last time**: on or off.
 
-## 37. Keyboard shortcuts
+## 38. Keyboard shortcuts
 
 | Keys | Action |
 | --- | --- |
@@ -1130,7 +1165,7 @@ old machine, import on the new one.
 Inside a text field, the usual Windows keys apply: Ctrl+Z undo, Ctrl+Y redo,
 Ctrl+A select all, Ctrl+C and Ctrl+V.
 
-## 38. Troubleshooting
+## 39. Troubleshooting
 
 **A material is not in the list.**
 Type its name in the material box; the dropdown offers **Add new material…**.
@@ -1181,7 +1216,7 @@ Your phone still holds the old copy of the page. Tap **Reload** on that
 note. The phone then opens the new copy. If the note comes back, the phone
 has no signal: open the page again when you are online.
 
-## 39. Words used in this guide
+## 40. Words used in this guide
 
 **Batch weight** — the total grams of base materials you are going to mix.
 Colorants sit on top of it.
@@ -1213,7 +1248,7 @@ zones.
 **Verified material** — an analysis that someone checked against a supplier
 sheet or a reliable source.
 
-## 40. What the numbers can and cannot tell you
+## 41. What the numbers can and cannot tell you
 
 The program is honest about its limits, and you should be too when you use it.
 
