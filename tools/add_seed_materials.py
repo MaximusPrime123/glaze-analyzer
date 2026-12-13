@@ -41,7 +41,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
 from core.database import DEFAULT_DB_PATH, get_connection  # noqa: E402
-from core.models import material_count  # noqa: E402
+from core.models import Material, material_count  # noqa: E402
 from core.seed import (  # noqa: E402
     add_missing_seed_aliases,
     add_missing_seed_materials,
@@ -58,10 +58,7 @@ def read_only(path: Path) -> sqlite3.Connection:
     return conn
 
 
-def report_materials(path: Path, missing: list[dict], materials_now: int, apply: bool) -> int:
-    print(f"Library: {path}")
-    print(f"Seed materials: {len(SEED_MATERIALS)}")
-    print(f"Materials now: {materials_now}")
+def report_materials(path: Path, missing: list[dict], apply: bool) -> int:
     if not missing:
         print("Nothing to add: the library already has every seed material.")
         return 0
@@ -83,11 +80,7 @@ def report_materials(path: Path, missing: list[dict], materials_now: int, apply:
         conn.close()
 
 
-def report_aliases(
-    path: Path, plan: list[tuple[object, list[str]]], materials_now: int, apply: bool
-) -> int:
-    print(f"Library: {path}")
-    print(f"Materials now: {materials_now}")
+def report_aliases(path: Path, plan: list[tuple[Material, list[str]]], apply: bool) -> int:
     if not plan:
         print("Nothing to add: every material already answers to its starter names.")
         return 0
@@ -154,9 +147,14 @@ def main() -> int:
     finally:
         preview.close()
 
+    print(f"Library: {path}")
+    if not args.aliases:
+        print(f"Seed materials: {len(SEED_MATERIALS)}")
+    print(f"Materials now: {materials_now}")
+
     if args.aliases:
-        return report_aliases(path, plan, materials_now, args.apply)
-    return report_materials(path, missing, materials_now, args.apply)
+        return report_aliases(path, plan, args.apply)
+    return report_materials(path, missing, args.apply)
 
 
 if __name__ == "__main__":

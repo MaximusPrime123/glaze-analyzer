@@ -106,6 +106,11 @@ def _alias_key(name: object) -> str:
     return str(name or "").strip().lower()
 
 
+def _row_names(material: Material) -> set[str]:
+    """Every name a library row answers to, trimmed and lowercased."""
+    return {_alias_key(material.name)} | {_alias_key(alias) for alias in material.aliases}
+
+
 def missing_seed_aliases(conn: sqlite3.Connection) -> list[tuple[Material, list[str]]]:
     """Materials already in the library that lack some starter alias names.
 
@@ -113,36 +118,25 @@ def missing_seed_aliases(conn: sqlite3.Connection) -> list[tuple[Material, list[
     gained a name keeps its old alias list, so a name such as "Silica 400
     mesh" misses the row; this is the plan that gives the name back.
 
-    Two cases are left alone, because either one would make a name mean two
-    rows: a starter that two library rows answer to (merge those first), and
-    an alias that another row already answers to. A name the row already has,
+    A starter that two library rows answer to is left alone: a name would
+    then mean both, so merge those rows first. A name the row already has,
     under any capitalisation, is not repeated.
     """
     materials = list_materials(conn)
     plan: list[tuple[Material, list[str]]] = []
     for entry in SEED_MATERIALS:
         names = _names_of(entry)
-        rows = [
-            m
-            for m in materials
-            if _alias_key(m.name) in names
-            or any(_alias_key(alias) in names for alias in m.aliases)
-        ]
+        rows = [m for m in materials if names & _row_names(m)]
         if len(rows) != 1:
             continue
         row = rows[0]
-        mine = {_alias_key(row.name)} | {_alias_key(alias) for alias in row.aliases}
-        elsewhere = {
-            _alias_key(name)
-            for m in materials
-            if m.id != row.id
-            for name in [m.name, *m.aliases]
-        }
+        taken = _row_names(row)
         extra: list[str] = []
         for alias in entry.get("aliases", []):
             key = _alias_key(alias)
-            if not key or key in mine or key in elsewhere or alias in extra:
+            if not key or key in taken:
                 continue
+            taken.add(key)
             extra.append(alias)
         if extra:
             plan.append((row, extra))
