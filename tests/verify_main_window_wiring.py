@@ -242,6 +242,11 @@ def main() -> int:
             and "library" in window.check_label.text().lower(),
             window.check_label.text(),
         )
+        check(
+            "the title carries the library count too",
+            "library" in window.windowTitle().lower(),
+            window.windowTitle(),
+        )
 
         print("== bucket numbers reach the bench sheet ==")
         # The one seam between the new tab and the printed sheet: the sheet

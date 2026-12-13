@@ -1999,6 +1999,13 @@ class MainWindow(QMainWindow):
         )
         self.check_label.setToolTip("Tools -> Check my library opens the list.")
         self.check_label.setVisible(True)
+        # The status bar can sit under the task bar on a short screen, so the
+        # title carries the count too.
+        self.setWindowTitle(
+            "Ceramic Glaze Analyzer"
+            if problems == 0
+            else f"Ceramic Glaze Analyzer -- {problems} library {noun}"
+        )
 
     def _open_library_fix(self, key: str, item: str) -> None:
         """Go to the place that can fix one row of the check list.
