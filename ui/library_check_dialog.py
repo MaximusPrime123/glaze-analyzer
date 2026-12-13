@@ -53,6 +53,9 @@ class LibraryCheckDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Check my library")
         self.resize(1000, 520)
+        # The check, item and fix columns hold their width. Below this the
+        # reason column is squeezed to nothing and the rows grow very tall.
+        self.setMinimumWidth(900)
         self._conn = conn
         self._db_path = Path(db_path)
         self._now = now

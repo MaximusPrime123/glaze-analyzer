@@ -41,7 +41,7 @@ from core.library_health import (
 )
 from core.models import Material, Recipe, add_material, get_material_by_name, save_recipe
 from core.seed import seed_materials
-from ui.library_check_dialog import LibraryCheckDialog
+from ui.library_check_dialog import COL_DETAIL, LibraryCheckDialog
 
 failures: list[str] = []
 passed: list[str] = []
@@ -241,6 +241,11 @@ try:
     dialog = LibraryCheckDialog(window_conn, db_path, now=datetime(2026, 12, 13, 12, 0))
     dialog.show()
     app.processEvents()
+    check(
+        "the window stops at a width it can show",
+        dialog.minimumWidth() >= 900,
+        str(dialog.minimumWidth()),
+    )
     try:
         problems = sum(entry.count for entry in dialog.checks)
         check("the window ran all six checks", len(dialog.checks) == 6, str(len(dialog.checks)))
@@ -281,7 +286,7 @@ try:
         # A row taller than its text pushed the last row out of view, and a
         # row shorter than its text cut the reason off. Both only showed up
         # in a picture of the real window, so measure them here.
-        for width in (1000, 700):
+        for width in (1000, 900):
             dialog.resize(width, 520)
             app.processEvents()
             heights = [dialog.table.rowHeight(row) for row in range(dialog.table.rowCount())]
@@ -295,6 +300,13 @@ try:
                 f"at {width} px no row is much taller than its text",
                 all(height <= need + 12 for height, need in zip(heights, needs)),
                 f"heights {heights} vs needed {needs}",
+            )
+            # Narrower than this the reason column was squeezed to 32 px and
+            # every row grew to fill it.
+            check(
+                f"at {width} px the reason column keeps its room",
+                dialog.table.columnWidth(COL_DETAIL) >= 200,
+                f"width {dialog.table.columnWidth(COL_DETAIL)}",
             )
 
         dialog.refresh()
