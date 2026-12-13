@@ -24,10 +24,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QStyleOptionViewItem
 
 from core.backup import create_backup
-from core.database import init_db
+from core.database import get_connection, init_db
 from core.library_health import (
     CHECK_TITLES,
     DUPLICATE_MATERIALS,
@@ -55,6 +55,19 @@ def check(name: str, condition: bool, detail: str = "") -> bool:
     failures.append(name)
     print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
     return False
+
+
+def row_needs(table, row: int) -> int:
+    """The height the table needs to show every cell of this row, wrapped."""
+    option = QStyleOptionViewItem()
+    option.font = table.font()
+    option.features |= QStyleOptionViewItem.ViewItemFeature.WrapText
+    tallest = 0
+    for column in range(table.columnCount()):
+        index = table.model().index(row, column)
+        option.rect = table.visualRect(index)
+        tallest = max(tallest, table.itemDelegate().sizeHint(option, index).height())
+    return tallest
 
 
 def detail_for(checks, key: str) -> str:
@@ -222,13 +235,12 @@ try:
     clean.close()
 
     print("== the window shows the same list ==")
-    QApplication.instance() or QApplication([])
-    window_db = workdir / "window.db"
-    window_conn = init_db(window_db)
-    seed_materials(window_conn)
-    window_conn.execute("UPDATE materials SET aliases = '[]' WHERE name = 'Silica'")
-    window_conn.commit()
-    dialog = LibraryCheckDialog(window_conn, window_db, now=datetime(2026, 12, 13, 12, 0))
+    app = QApplication.instance() or QApplication([])
+    # The same library as above, so the rows hold long text that must wrap.
+    window_conn = get_connection(db_path)
+    dialog = LibraryCheckDialog(window_conn, db_path, now=datetime(2026, 12, 13, 12, 0))
+    dialog.show()
+    app.processEvents()
     try:
         problems = sum(entry.count for entry in dialog.checks)
         check("the window ran all six checks", len(dialog.checks) == 6, str(len(dialog.checks)))
@@ -266,6 +278,25 @@ try:
             dialog.recheck_button.text().replace("&", "") == "Re-check",
             dialog.recheck_button.text(),
         )
+        # A row taller than its text pushed the last row out of view, and a
+        # row shorter than its text cut the reason off. Both only showed up
+        # in a picture of the real window, so measure them here.
+        for width in (1000, 700):
+            dialog.resize(width, 520)
+            app.processEvents()
+            heights = [dialog.table.rowHeight(row) for row in range(dialog.table.rowCount())]
+            needs = [row_needs(dialog.table, row) for row in range(dialog.table.rowCount())]
+            check(
+                f"at {width} px every row is tall enough for its text",
+                all(height >= need for height, need in zip(heights, needs)),
+                f"heights {heights} vs needed {needs}",
+            )
+            check(
+                f"at {width} px no row is much taller than its text",
+                all(height <= need + 12 for height, need in zip(heights, needs)),
+                f"heights {heights} vs needed {needs}",
+            )
+
         dialog.refresh()
         check(
             "re-checking keeps the same count",
