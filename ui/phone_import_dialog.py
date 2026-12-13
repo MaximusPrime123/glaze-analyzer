@@ -7,6 +7,7 @@ before anything is written.
 
 from __future__ import annotations
 
+from html import escape
 from pathlib import Path
 from typing import Optional
 
@@ -38,6 +39,8 @@ ADD_MATERIAL = "__add_material__"
 # The last item of a list for a name answered in an earlier file: drop that
 # answer, so the next file asks for it again.
 FORGET = "__forget__"
+# The start of a link in a warning line: the row it names follows it.
+LINK_ROW = "recipe:"
 
 
 class PhoneImportDialog(QDialog):
@@ -122,6 +125,13 @@ class PhoneImportDialog(QDialog):
         self.duplicate_label.setWordWrap(True)
         self.duplicate_label.setStyleSheet("color: #8a5a00;")
         self.duplicate_label.setVisible(False)
+        # Each recipe's name is a link to its row, so the fixes sit under the
+        # warning without the user hunting through the table for the name.
+        self.duplicate_label.setTextFormat(Qt.TextFormat.RichText)
+        self.duplicate_label.setToolTip(
+            "Click a recipe's name to choose its row and see its fixes."
+        )
+        self.duplicate_label.linkActivated.connect(self.select_row_at)
         layout.addWidget(self.duplicate_label)
 
         # The editor checks that a percent recipe's base rows add up to 100.
@@ -131,6 +141,11 @@ class PhoneImportDialog(QDialog):
         self.total_label.setWordWrap(True)
         self.total_label.setStyleSheet("color: #8a5a00;")
         self.total_label.setVisible(False)
+        self.total_label.setTextFormat(Qt.TextFormat.RichText)
+        self.total_label.setToolTip(
+            "Click a recipe's name to choose its row and see its fixes."
+        )
+        self.total_label.linkActivated.connect(self.select_row_at)
         layout.addWidget(self.total_label)
 
         # Two kinds of fix the user can make before the press: a material that
@@ -571,7 +586,7 @@ class PhoneImportDialog(QDialog):
         text = phone_import.total_warning(
             self._conn, rows, PERCENT_BALANCED_TOLERANCE
         )
-        self.total_label.setText(text)
+        self.total_label.setText(self._linked(text) if text else "")
         self.total_label.setVisible(bool(text))
 
     def _show_duplicate_warning(self) -> None:
@@ -582,7 +597,7 @@ class PhoneImportDialog(QDialog):
             self.duplicate_label.setVisible(False)
             return
         text = phone_import.duplicate_rows_text(self._conn, self._rows)
-        self.duplicate_label.setText(text)
+        self.duplicate_label.setText(self._linked(text) if text else "")
         self.duplicate_label.setVisible(bool(text))
 
     def _show_list_warning(self) -> None:
@@ -1011,14 +1026,52 @@ class PhoneImportDialog(QDialog):
     def _select_first_repeat(self) -> None:
         """Choose the first recipe that still needs settling, and show it."""
         for index, row in enumerate(self._rows):
-            if phone_import.duplicate_material(row) is None:
-                continue
-            self.table.selectRow(index)
-            item = self.table.item(index, 1)
-            if item is not None:
-                self.table.scrollToItem(item)
-            self._show_selected_changes()
+            if phone_import.duplicate_material(row) is not None:
+                self._select_row(index)
+                return
+
+    def _select_row(self, index: int) -> bool:
+        """Choose one row and show what it can settle. False when out of range."""
+        if index < 0 or index >= len(self._rows):
+            return False
+        self.table.selectRow(index)
+        item = self.table.item(index, 1)
+        if item is not None:
+            self.table.scrollToItem(item)
+        self._show_selected_changes()
+        return True
+
+    def select_row_at(self, link: str) -> None:
+        """Choose the row a warning's recipe name links to."""
+        if not link.startswith(LINK_ROW):
             return
+        try:
+            index = int(link[len(LINK_ROW) :])
+        except ValueError:
+            return
+        self._select_row(index)
+
+    def _linked(self, text: str) -> str:
+        """Turn each recipe name in a warning into a link to that row.
+
+        The words stay as the core built them; only the name gains a link, so
+        the sentence still reads the same and the name is the one thing that is
+        clickable. The row number is good until the table is filled again, and
+        every change that refills the table writes the warning again.
+        """
+        if not text:
+            return ""
+        html = escape(text).replace("\n", "<br>")
+        for index, row in enumerate(self._rows):
+            name = escape(row.new_name or row.recipe.name)
+            quoted = f"&quot;{name}&quot;"
+            if quoted in html:
+                html = html.replace(
+                    quoted,
+                    f'<a href="{LINK_ROW}{index}" style="color:#8a5a00;">'
+                    f"{quoted}</a>",
+                )
+        return html
 
     def settle_duplicate(self, mode: str) -> None:
         """Settle the selected recipe's first repeated material.

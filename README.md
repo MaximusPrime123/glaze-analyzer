@@ -2019,6 +2019,12 @@ plan `do_import` makes just before it writes, so the recipe the press writes
 is the recipe the table showed. The chosen row's fixes sit under the warning,
 naming the material; they show only while the selected row has a repeat.
 
+Both warnings are rich text, and `_linked` wraps each recipe's name in a link
+back to its row, so `select_row_at` can choose it with one click. The words
+stay those the core built; only the name is clickable. The row number is good
+until the table is filled again, and every change that refills the table
+writes the warning again, so the link and the row cannot drift apart.
+
 `settle_refusal` stops the press while a ticked recipe still writes a material
 twice, and names every recipe that needs settling. Without it the press went
 ahead and `_replace_recipe_items` kept one of the two rows and dropped the
@@ -2194,8 +2200,8 @@ only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
 New suites: `verify_phone_import` (480 checks) and
-`verify_phone_import_dialog` (385 checks).
-All 4237 automated checks pass across 83 suites.
+`verify_phone_import_dialog` (391 checks).
+All 4243 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

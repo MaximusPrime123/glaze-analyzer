@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
+from html import unescape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,6 +50,11 @@ def check(name: str, condition: bool, detail: str = "") -> bool:
     failures.append(name)
     print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
     return False
+
+
+def words(label) -> str:
+    """The words a warning label shows, with its links and escaping removed."""
+    return unescape(re.sub(r"<[^>]+>", "", label.text()))
 
 
 class Messages:
@@ -2099,7 +2106,7 @@ try:
         check("the unknown name has a list", len(combos) == 1, str(len(combos)))
         if combos:
             combos[0].setCurrentIndex(combos[0].findData(dup_silica.id))
-        dup_text = dup_view.duplicate_label.text()
+        dup_text = words(dup_view.duplicate_label)
         check(
             "a pick that repeats a material warns",
             not dup_view.duplicate_label.isHidden(),
@@ -2113,6 +2120,28 @@ try:
             dup_text,
         )
         check("and the press is still allowed", dup_view.import_button.isEnabled())
+        check(
+            "the warning's name links to its row",
+            'href="recipe:0"' in dup_view.duplicate_label.text(),
+            dup_view.duplicate_label.text(),
+        )
+        dup_view.table.clearSelection()
+        app.processEvents()
+        check("no row chosen offers no fix", dup_view.settle_box.isHidden())
+        dup_view.select_row_at("recipe:0")
+        app.processEvents()
+        check(
+            "the link chooses the row and shows the fixes",
+            dup_view.table.currentRow() == 0 and not dup_view.repeat_box.isHidden(),
+            str(dup_view.table.currentRow()),
+        )
+        dup_view.select_row_at("nowhere")
+        app.processEvents()
+        check(
+            "a link that names no row leaves the fix on show",
+            not dup_view.repeat_box.isHidden(),
+            dup_view.settle_label.text(),
+        )
         dup_view.table.item(0, 4).setCheckState(Qt.CheckState.Unchecked)
         app.processEvents()
         check(
@@ -2135,7 +2164,7 @@ try:
         )
         same_view = PhoneImportDialog(dup_conn)
         same_view.load_file(same)
-        same_text = same_view.duplicate_label.text()
+        same_text = words(same_view.duplicate_label)
         check(
             "the same name sent twice warns at once",
             not same_view.duplicate_label.isHidden(),
@@ -2713,7 +2742,7 @@ try:
         )
         loose_view = PhoneImportDialog(total_conn)
         check("a short percent recipe is read", loose_view.load_file(loose) is True)
-        loose_text = loose_view.total_label.text()
+        loose_text = words(loose_view.total_label)
         check(
             "a short total warns above the table",
             not loose_view.total_label.isHidden(),
@@ -2745,6 +2774,20 @@ try:
             "and ticking it again brings it back",
             not loose_view.total_label.isHidden(),
             loose_view.total_label.text(),
+        )
+        check(
+            "the total warning's name links to its row",
+            'href="recipe:0"' in loose_view.total_label.text(),
+            loose_view.total_label.text(),
+        )
+        loose_view.table.clearSelection()
+        app.processEvents()
+        loose_view.select_row_at("recipe:0")
+        app.processEvents()
+        check(
+            "the link shows the two total fixes",
+            loose_view.table.currentRow() == 0 and not loose_view.total_box.isHidden(),
+            loose_view.settle_total_label.text(),
         )
         check(
             "the short total offers its own fixes",
