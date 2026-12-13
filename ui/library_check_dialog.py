@@ -16,6 +16,7 @@ import sqlite3
 from datetime import datetime
 from pathlib import Path
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -83,6 +84,7 @@ class LibraryCheckDialog(QDialog):
         header.setSectionResizeMode(COL_FIX, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setColumnWidth(COL_ITEM, 220)
         self.table.setWordWrap(True)
+        self.table.horizontalHeader().sectionResized.connect(self._fit_rows)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setAccessibleName("Library check results")
@@ -115,12 +117,14 @@ class LibraryCheckDialog(QDialog):
 
         self.refresh()
 
-    def resizeEvent(self, event) -> None:
-        """Refit the wrapped rows when the window changes width."""
-        super().resizeEvent(event)
-        table = getattr(self, "table", None)
-        if table is not None:
-            table.resizeRowsToContents()
+    def _fit_rows(self, *_args) -> None:
+        """Fit the row heights to the wrapped text, after the widths settle.
+
+        Called straight from a resize, Qt reads the column widths of the
+        moment and gets the height wrong. One turn of the event loop later
+        the widths are final.
+        """
+        QTimer.singleShot(0, self, self.table.resizeRowsToContents)
 
     def refresh(self) -> None:
         """Run all six checks and rebuild the table."""
@@ -136,5 +140,5 @@ class LibraryCheckDialog(QDialog):
             self.table.setItem(position, COL_ITEM, QTableWidgetItem(row.item))
             self.table.setItem(position, COL_DETAIL, QTableWidgetItem(row.detail))
             self.table.setItem(position, COL_FIX, QTableWidgetItem(check.fix))
-        self.table.resizeRowsToContents()
+        self._fit_rows()
         tooltip_cells(self.table)
