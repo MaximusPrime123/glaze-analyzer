@@ -47,8 +47,13 @@ class PhoneImportDialog(QDialog):
     def __init__(self, conn, parent=None):
         super().__init__(parent)
         self._conn = conn
-        self._export: Optional[phone_import.PhoneExport] = None
+        # The files this window is planning. One is the normal case; several
+        # come in with one press and, from the main window, one undo point.
+        self._exports: list[phone_import.PhoneExport] = []
         self._rows: list[phone_import.PlannedRow] = []
+        # For each row in `_rows`, the file it came from: an index into
+        # `_exports`. The table shows the files in the order the user chose.
+        self._row_files: list[int] = []
         # The user's own answer for a phone name this library does not have:
         # the name, lower case, mapped to a material here. The answers given
         # before come back with every file, so a name is answered once; a
@@ -82,7 +87,7 @@ class PhoneImportDialog(QDialog):
         layout.addWidget(intro)
 
         pick = QHBoxLayout()
-        self.choose_btn = QPushButton("Choose the phone file…", self)
+        self.choose_btn = QPushButton("Choose the phone files…", self)
         self.choose_btn.clicked.connect(self.choose_file)
         pick.addWidget(self.choose_btn)
         self.path_label = QLabel("No file chosen.", self)
@@ -250,14 +255,14 @@ class PhoneImportDialog(QDialog):
     # -- reading ------------------------------------------------------
 
     def choose_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(
+        paths, _ = QFileDialog.getOpenFileNames(
             self,
-            "Choose the phone's recipe file",
+            "Choose the phone's recipe files",
             "",
             "Phone recipe file (*.json);;All files (*)",
         )
-        if path:
-            self.load_file(Path(path))
+        if paths:
+            self.load_files([Path(path) for path in paths])
 
     def load_newest(self, folder: Optional[Path] = None) -> bool:
         """Load the newest phone file in Downloads, without being asked.
@@ -278,20 +283,64 @@ class PhoneImportDialog(QDialog):
 
     def load_file(self, path: Path) -> bool:
         """Read one file and fill the table. Returns False when the file is refused."""
-        try:
-            export = phone_import.read_export(path)
-        except ValueError as exc:
-            QMessageBox.warning(self, "Import phone recipes", str(exc))
+        return self.load_files([path])
+
+    def load_files(self, paths: list[Path]) -> bool:
+        """Read one or more files and fill the table once for all of them.
+
+        A refused file refuses the whole choice: the table is not left holding
+        half of what the user asked for, and nothing is written either way.
+        """
+        exports: list[phone_import.PhoneExport] = []
+        for path in paths:
+            try:
+                exports.append(phone_import.read_export(path))
+            except ValueError as exc:
+                QMessageBox.warning(self, "Import phone recipes", str(exc))
+                return False
+        if not exports:
             return False
+        self._exports = exports
         self._saved_answers = phone_import.saved_matches(self._conn)
         self._matches = dict(self._saved_answers)
-        rows = phone_import.plan_import(self._conn, export, self._matches)
-        self._export, self._rows = export, rows
+        self._plan_files()
         self.delete_button.setEnabled(True)
-        self.path_label.setText(f"{path.name} — made {export.made or 'on an unknown day'}")
-        self._fill(rows)
+        self._show_paths()
+        self._fill(self._rows)
         self._show_warnings()
         return True
+
+    def _plan_files(self) -> None:
+        """Plan every loaded file against the library, in the chosen order."""
+        self._rows, self._row_files = [], []
+        for index, export in enumerate(self._exports):
+            for row in phone_import.plan_import(self._conn, export, self._matches):
+                self._rows.append(row)
+                self._row_files.append(index)
+
+    def _rows_of(self, index: int) -> list[phone_import.PlannedRow]:
+        """The rows one loaded file planned, in table order."""
+        return [
+            row
+            for row, file_index in zip(self._rows, self._row_files)
+            if file_index == index
+        ]
+
+    def _show_paths(self) -> None:
+        """Name the file, or the files, in the line above the table."""
+        if not self._exports:
+            self.path_label.setText("No file chosen.")
+            return
+        if len(self._exports) == 1:
+            export = self._exports[0]
+            name = export.path.name if export.path is not None else "a file"
+            self.path_label.setText(
+                f"{name} — made {export.made or 'on an unknown day'}"
+            )
+            return
+        made = [export.made for export in self._exports if export.made]
+        day = f"made {min(made)} to {max(made)}" if made else "made on unknown days"
+        self.path_label.setText(f"{len(self._exports)} files — {day}")
 
     def refresh_library(self) -> None:
         """Read the library and the saved answers again, then plan again.
@@ -302,7 +351,7 @@ class PhoneImportDialog(QDialog):
         miss one that has come. Read both again, then plan the file again; each
         row keeps its own ticks.
         """
-        if self._export is None:
+        if not self._exports:
             return
         self._saved_answers = phone_import.saved_matches(self._conn)
         # Every answer made in this window was saved as it was made, and a
@@ -323,40 +372,69 @@ class PhoneImportDialog(QDialog):
             self.refresh_library()
 
     def delete_phone_file(self) -> None:
-        """Delete the chosen phone file, after asking. The library is untouched."""
-        if self._export is None or self._export.path is None:
+        """Delete the chosen phone files, after asking. The library is untouched.
+
+        Each file is asked about with its own rows, so the count of recipes
+        that would be lost belongs to it. A file the user says No to stays,
+        and the rest are planned again without the ones that went.
+        """
+        if not self._exports:
             return
-        path = self._export.path
-        answer = QMessageBox.question(
-            self,
-            "Import phone recipes",
-            phone_import.delete_question(path, self._rows),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        if answer != QMessageBox.StandardButton.Yes:
+        deleted: list[str] = []
+        keep: list[phone_import.PhoneExport] = []
+        for index, export in enumerate(self._exports):
+            path = export.path
+            if path is None:
+                keep.append(export)
+                continue
+            answer = QMessageBox.question(
+                self,
+                "Import phone recipes",
+                phone_import.delete_question(path, self._rows_of(index)),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                keep.append(export)
+                continue
+            reason = phone_import.delete_source_reason(path)
+            if reason:
+                # The reason decides the sentence: a name that is not a phone
+                # file is not the same as a file that has already gone.
+                QMessageBox.warning(self, "Import phone recipes", reason)
+                keep.append(export)
+                continue
+            deleted.append(path.name)
+        if not deleted:
             return
-        reason = phone_import.delete_source_reason(path)
-        if reason:
-            # The reason decides the sentence: a name that is not a phone file
-            # is not the same as a file that has already gone.
-            QMessageBox.warning(self, "Import phone recipes", reason)
+        self._exports = keep
+        if not self._exports:
+            self._rows, self._row_files = [], []
+            self.table.setRowCount(0)
+            # The material-list warning above the table belongs to the file
+            # that has just gone, so it must not stay on screen.
+            self._show_warnings()
+            self.path_label.setText(f"{', '.join(deleted)} \u2014 deleted.")
+            self.changes_label.setText("")
+            self.rows_label.setText("")
+            self.summary_label.setText(
+                f"{', '.join(deleted)} was deleted. Nothing in your library changed."
+            )
+            self.import_button.setEnabled(False)
+            self.delete_button.setEnabled(False)
+            self.tick_all_button.setEnabled(False)
+            self.tick_none_button.setEnabled(False)
             return
-        self._export, self._rows = None, []
-        self.table.setRowCount(0)
-        # The material-list warning above the table belongs to the file that
-        # has just gone, so it must not stay on screen.
+        # The files that stayed are planned again, so their rows stand alone.
+        self._saved_answers = phone_import.saved_matches(self._conn)
+        self._matches = dict(self._saved_answers)
+        self._plan_files()
+        self._show_paths()
+        self._fill(self._rows)
         self._show_warnings()
-        self.path_label.setText(f"{path.name} \u2014 deleted.")
-        self.changes_label.setText("")
-        self.rows_label.setText("")
         self.summary_label.setText(
-            f"{path.name} was deleted. Nothing in your library changed."
+            f"{', '.join(deleted)} was deleted. Nothing in your library changed."
         )
-        self.import_button.setEnabled(False)
-        self.delete_button.setEnabled(False)
-        self.tick_all_button.setEnabled(False)
-        self.tick_none_button.setEnabled(False)
 
     def _show_warnings(self) -> None:
         """Say what the file's names would do, before the press."""
@@ -365,7 +443,7 @@ class PhoneImportDialog(QDialog):
 
     def _show_duplicate_warning(self) -> None:
         """Name each recipe whose rows would write one material twice."""
-        if self._export is None:
+        if not self._exports:
             # No file, no warning: the words belong to the file that is gone.
             self.duplicate_label.setText("")
             self.duplicate_label.setVisible(False)
@@ -375,16 +453,21 @@ class PhoneImportDialog(QDialog):
         self.duplicate_label.setVisible(bool(text))
 
     def _show_list_warning(self) -> None:
-        """Say when the file's names may not be the names in this library."""
-        if self._export is None:
+        """Say when the files' names may not be the names in this library."""
+        if not self._exports:
             # No file, no warning: the words belong to the file that is gone.
             self.builtin_label.setText("")
             self.builtin_label.setVisible(False)
             return
-        text = phone_import.list_warning(
-            self._export,
-            [name for row in self._rows for name in row.unmatched],
-        )
+        texts: list[str] = []
+        for index, export in enumerate(self._exports):
+            unmatched = [
+                name for row in self._rows_of(index) for name in row.unmatched
+            ]
+            text = phone_import.list_warning(export, unmatched)
+            if text:
+                texts.append(text)
+        text = "\n\n".join(texts)
         self.builtin_label.setText(text)
         self.builtin_label.setVisible(bool(text))
 
@@ -446,14 +529,19 @@ class PhoneImportDialog(QDialog):
         # not keep the undo point that covered it.
         self.changed = False
         # The table's plan was made against the library as it was before this
-        # undo, so read the file again. Its copy may have been deleted by the
-        # import, and then there is nothing left to plan.
-        path = self._export.path if self._export is not None else None
-        if path is not None and path.is_file():
-            self.load_file(path)
-        elif path is not None:
-            self._export, self._rows = None, []
+        # undo, so read the files again. Their copies may have been deleted by
+        # the import, and then there is nothing left to plan.
+        paths = [
+            export.path
+            for export in self._exports
+            if export.path is not None and export.path.is_file()
+        ]
+        if paths:
+            self.load_files(paths)
+        elif self._exports:
+            self._exports, self._rows, self._row_files = [], [], []
             self.table.setRowCount(0)
+            self.path_label.setText("No file chosen.")
             self._show_warnings()
             self.changes_label.setText("")
             self.rows_label.setText("")
@@ -472,8 +560,15 @@ class PhoneImportDialog(QDialog):
         try:
             self.table.setRowCount(len(rows))
             for index, row in enumerate(rows):
+                # With several files, the recipe's own name is not enough: two
+                # files can hold a recipe of the same name.
+                recipe_cell = row.recipe.name
+                if len(self._exports) > 1 and index < len(self._row_files):
+                    export = self._exports[self._row_files[index]]
+                    if export.path is not None:
+                        recipe_cell += "\n" + export.path.name
                 cells = [
-                    (0, row.recipe.name),
+                    (0, recipe_cell),
                     (1, row.action_text),
                     (2, ", ".join(sorted(set(row.unmatched)))),
                     # The phone's own time, so "older than the copy here" can be
@@ -695,14 +790,12 @@ class PhoneImportDialog(QDialog):
         self.refresh_library()
 
     def _replan_rows(self) -> None:
-        """Plan the file again after a choice, and keep the user's ticks."""
-        if self._export is None:
+        """Plan every file again after a choice, and keep the user's ticks."""
+        if not self._exports:
             return
         wants = [row.include for row in self._rows]
         ticks = [row.replace for row in self._rows]
-        self._rows = phone_import.plan_import(
-            self._conn, self._export, self._matches
-        )
+        self._plan_files()
         for index, row in enumerate(self._rows):
             if index < len(wants) and not wants[index]:
                 row.include = False
@@ -841,28 +934,33 @@ class PhoneImportDialog(QDialog):
         )
         older = sum(1 for row in included if row.effective_action == phone_import.OLD)
         self.import_button.setEnabled(bool(ready) or settled)
+        # The same words for one file or several, so a summary made from the
+        # rows alone never says "the file" over a table of two files.
+        source = "the file" if len(self._exports) <= 1 else "the files"
         if not rows:
             self.summary_label.setText("This file holds no recipes.")
             return
         if not included:
             self.summary_label.setText(
-                f"{len(rows)} recipe(s) in the file, all left out by you. Tick "
-                "Bring in? for the ones you want, and the file stays as it is."
+                f"{len(rows)} recipe(s) in {source}, all left out by you. Tick "
+                "Bring in? for the ones you want, and the files stay as they are."
             )
             return
         if ready:
-            text = f"{len(rows)} recipe(s) in the file. {ready} will be brought in."
+            text = f"{len(rows)} recipe(s) in {source}. {ready} will be brought in."
         elif conflicts or older:
             text = (
-                f"{len(rows)} recipe(s) in the file. Nothing will be written for "
+                f"{len(rows)} recipe(s) in {source}. Nothing will be written for "
                 f"{conflicts + older} of them: your copy changed here since the "
                 "last import, or the phone's copy is older than yours. Tick the "
                 "recipes to replace with the phone's rows."
             )
         else:
+            target = "this file" if len(self._exports) <= 1 else "these files"
+            ending = "remove it" if target == "this file" else "remove them"
             text = (
-                f"{len(rows)} recipe(s) in the file. Nothing to change. Press "
-                "Bring these in to record this file and remove it."
+                f"{len(rows)} recipe(s) in {source}. Nothing to change. Press "
+                f"Bring these in to record {target} and {ending}."
             )
         if left_out:
             text += f" {left_out} left out by you."
@@ -871,39 +969,59 @@ class PhoneImportDialog(QDialog):
     # -- writing ------------------------------------------------------
 
     def do_import(self) -> None:
-        if self._export is None:
+        """Bring in every loaded file, each with its own rows, in chosen order.
+
+        The main window wraps the whole window in one undo point, so several
+        files taken in here go back together. A file that fails says so and
+        does not stop the ones after it; each file is its own transaction, so
+        a failure leaves the files before it written and reported.
+        """
+        if not self._exports:
             return
-        try:
-            summary = phone_import.apply_import(self._conn, self._export, self._rows)
-        except Exception as exc:  # noqa: BLE001 - say why, change nothing
-            QMessageBox.warning(
-                self, "Import phone recipes", f"Nothing was imported: {exc}"
-            )
-            return
-        self.changed = summary.changed
-        self._fill_history()
-        message = summary.message
-        if self._export.path is not None:
-            if phone_import.may_delete_source(self._rows):
-                # Keep a copy before the original goes: the import can be
-                # wrong, and undo is not the only way back such a file.
-                copy = phone_import.keep_copy(self._conn, self._export.path)
-                # Linked to this import, so an undo can offer to remove it.
-                phone_import.link_copy(self._conn, copy)
-                if phone_import.delete_file(self._export.path):
-                    message += (
-                        f" The file {self._export.path.name} was removed, so an "
-                        "old copy cannot come back."
-                    )
-                    if copy is not None:
+        messages: list[str] = []
+        changed = False
+        several = len(self._exports) > 1
+        for index, export in enumerate(self._exports):
+            rows = self._rows_of(index)
+            name = export.path.name if export.path is not None else "the file"
+            try:
+                summary = phone_import.apply_import(self._conn, export, rows)
+            except Exception as exc:  # noqa: BLE001 - say why, change nothing
+                QMessageBox.warning(
+                    self,
+                    "Import phone recipes",
+                    f"Nothing was imported from {name}: {exc}",
+                )
+                continue
+            changed = changed or summary.changed
+            message = summary.message
+            if several:
+                message = f"{name}: {message}"
+            if export.path is not None:
+                if phone_import.may_delete_source(rows):
+                    # Keep a copy before the original goes: the import can be
+                    # wrong, and undo is not the only way back such a file.
+                    copy = phone_import.keep_copy(self._conn, export.path)
+                    # Linked to this import, so an undo can offer to remove it.
+                    phone_import.link_copy(self._conn, copy)
+                    if phone_import.delete_file(export.path):
                         message += (
-                            f" A copy is kept in {copy.parent.name}\\{copy.name}, "
-                            "in case the import was wrong."
+                            f" The file {export.path.name} was removed, so an "
+                            "old copy cannot come back."
                         )
-            else:
-                reason = phone_import.kept_reason(self._rows)
-                if reason:
-                    message += " " + reason
+                        if copy is not None:
+                            message += (
+                                f" A copy is kept in {copy.parent.name}\\{copy.name}, "
+                                "in case the import was wrong."
+                            )
+                else:
+                    reason = phone_import.kept_reason(rows)
+                    if reason:
+                        message += " " + reason
+            messages.append(message)
+        self.changed = changed
+        self._fill_history()
+        message = "\n\n".join(messages) if messages else "Nothing was imported."
         self.imported.emit(message)
         QMessageBox.information(self, "Import phone recipes", message)
         self.accept()

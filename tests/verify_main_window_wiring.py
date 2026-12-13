@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
 
 import ui.main_window as main_window_module
 import ui.recipe_editor as recipe_editor
+from core import phone_import
 from core.buckets import Bucket, add_bucket, bucket_choice_label, list_buckets_for_recipe
 from core.database import init_db
 from ui_dialog_support import table_state
@@ -540,6 +541,71 @@ def main() -> int:
             "an import that wrote nothing leaves no undo point",
             leftovers == before_noop,
             str(leftovers),
+        )
+
+        class _TwoFileDialog(_PhoneDialog):
+            """Two files in one window: two history lines, one undo point."""
+
+            def exec(self) -> int:
+                for number in (1, 2):
+                    save_recipe(
+                        self.conn,
+                        Recipe(
+                            id=None,
+                            name=f"Multi {number}",
+                            amount_unit="percent",
+                        ),
+                        [(target_id, 10.0 * number, "percent", False)],
+                    )
+                    phone_import.record_import(
+                        self.conn,
+                        phone_import.PhoneExport(
+                            made="2026-12-16",
+                            path=Path(f"phone-recipes-{number}.json"),
+                        ),
+                        phone_import.ImportSummary(added=1),
+                    )
+                self.imported.emit("Two files: 2 added.")
+                return 1
+
+        main_window_module.PhoneImportDialog = _TwoFileDialog
+        try:
+            window._on_import_phone_recipes()
+        finally:
+            main_window_module.PhoneImportDialog = original_phone_dialog
+        runs = [
+            (row["file_name"], row["undo_point"])
+            for row in window.conn.execute(
+                "SELECT file_name, undo_point FROM phone_import_runs ORDER BY id"
+            ).fetchall()
+        ]
+        check(
+            "both files' lines share the one undo point",
+            len(runs) == 2
+            and bool(runs[0][1])
+            and runs[0][1] == runs[1][1],
+            str(runs),
+        )
+        restore_point(window.conn, list_undo_points(window.conn)[0].id)
+        names = sorted(
+            row["name"]
+            for row in window.conn.execute("SELECT name FROM recipes").fetchall()
+        )
+        check(
+            "one undo takes both files back",
+            "Multi 1" not in names and "Multi 2" not in names,
+            str(names),
+        )
+        undone = [
+            bool(row["undone_at"])
+            for row in window.conn.execute(
+                "SELECT undone_at FROM phone_import_runs ORDER BY id"
+            ).fetchall()
+        ]
+        check(
+            "and both history lines say undone",
+            len(undone) == 2 and all(undone),
+            str(undone),
         )
 
         class _CopiesDialog:

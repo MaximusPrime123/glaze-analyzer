@@ -1883,7 +1883,7 @@ own.
 
 Before a good import removes the file, a copy is written into
 `data/phone_imports` next to the database (a name that is taken gets a `(2)`
-suffix), and the message after the import names it. **Choose the phone file…**
+suffix), and the message after the import names it. **Choose the phone files…**
 brings that copy in again if the import was wrong. A copy that cannot be
 written does not fail the import, and an in-memory database has nowhere to put
 one.
@@ -2021,9 +2021,20 @@ said "Nothing was imported".
 
 Opening the window loads the newest `phone-recipes-*.json` in Downloads by
 itself: the folder, plus the two levels of subfolders under it, which covers
-the "Mobile Devices" folder an iPhone saves into. **Choose the phone file…**
+the "Mobile Devices" folder an iPhone saves into. **Choose the phone files…**
 still opens the picker for any other file, and nothing is written until
 **Bring these in** is pressed.
+
+The picker takes more than one file. `load_files` reads each file and
+`_plan_files` runs `plan_import` for it, so `_rows` holds every file's recipes
+in the order the user chose, and `_row_files` says which file each row came
+from; the recipe cell names its file when more than one is loaded. One press
+applies each file with its own rows: its own transaction, its own history
+line, its own copy and its own removal, and the message names each file. A
+file that fails says so and does not stop the ones after it. The main window
+notes `newest_run_id` before the window opens and stamps every new line with
+`link_runs_since`, so `restore_point` takes the whole set back in one step and
+`mark_runs_undone` marks every line together.
 
 The file says which material list made it. When that is the phone's built-in
 list rather than this program's database, the window says so above the table,
@@ -2136,9 +2147,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (427 checks) and
-`verify_phone_import_dialog` (320 checks).
-All 4116 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (437 checks) and
+`verify_phone_import_dialog` (335 checks).
+All 4144 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 

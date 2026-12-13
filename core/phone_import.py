@@ -1338,6 +1338,36 @@ def link_run_to_point(conn: sqlite3.Connection, point_id: int) -> None:
     conn.commit()
 
 
+def newest_run_id(conn: sqlite3.Connection) -> int:
+    """The id of the newest history line, or 0 when there is none.
+
+    The window notes this before an import, so every line the import adds can
+    be found again afterwards, however many files it kept.
+    """
+    row = conn.execute("SELECT max(id) AS id FROM phone_import_runs").fetchone()
+    return int(row["id"] or 0) if row is not None else 0
+
+
+def link_runs_since(
+    conn: sqlite3.Connection, point_id: int, after_id: int
+) -> int:
+    """Stamp every history line newer than `after_id` with one undo point.
+
+    Several files can come in as one undoable change: each writes its own
+    line, and one press of Undo restores the point they all share, so all the
+    lines say undone together. A line that already has a point keeps it.
+    Returns how many lines were stamped.
+    """
+    # A line that never had a point holds 0, not NULL, so both mean "free".
+    cur = conn.execute(
+        "UPDATE phone_import_runs SET undo_point = ? "
+        "WHERE id > ? AND (undo_point IS NULL OR undo_point = 0)",
+        (int(point_id), int(after_id)),
+    )
+    conn.commit()
+    return int(cur.rowcount or 0)
+
+
 def link_copy(conn: sqlite3.Connection, path: Optional[Path]) -> None:
     """Remember which copy the newest history line left in the folder.
 

@@ -816,7 +816,8 @@ The phone app can save a recipe and send it back to this program.
    and copy it here.
 3. Here, open **File → Import phone recipes…**. The window finds the
    newest phone file in Downloads by itself, so choosing is optional. Press
-   **Choose the phone file…** only for a different file.
+   **Choose the phone files…** only for a different file. You can pick several
+   files at once there: hold Ctrl and click each one.
 4. The window shows each recipe in the **What will happen** column, in these
    words: "Add as a new recipe", "Update the recipe this phone recipe came in
    as before", "Already in your library, the same rows — nothing to do",
@@ -875,6 +876,13 @@ Things to know:
   example `"Twice Glaze": Silica 25 % (from "Silica") and Silica 5 % (from
   "Frostite").`, so you can change one answer or leave the recipe out. The
   press stays on: the warning tells you, it does not stop you.
+- Several files at once: choose them all in the picker, then press **Bring
+  these in** once. The table shows every file's recipes in turn, and each
+  recipe's name has its file under it, so two files with a recipe of the same
+  name can be told apart. The files are written in the order you chose them,
+  each with its own history line. **Edit → Undo bulk change…** takes the whole
+  set back in one step. A file that cannot be imported says why and does not
+  stop the ones after it.
 - The file names each recipe's unit, **grams** or **percent**, so a fixed-gram
   recipe comes back a gram recipe. An older file that does not say keeps the
   unit your copy already has.
@@ -890,7 +898,7 @@ Things to know:
   change it.
 - The file is removed after a good import, so it cannot come in twice. First a
   copy goes into `data\phone_imports` beside the database, so you can press
-  **Choose the phone file…** and bring it in again if the import was wrong. If
+  **Choose the phone files…** and bring it in again if the import was wrong. If
   a recipe names a material this program does not have, or one is in conflict
   or older than your copy, the file is kept. Fix the material, then import the
   same file again, or press **Delete the file**. That button asks once, says

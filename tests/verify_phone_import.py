@@ -2694,6 +2694,101 @@ def run_duplicate_rows_checks() -> None:
     )
 
 
+def run_multi_file_checks() -> None:
+    print("== several files come in as one undo step ==")
+    conn = seeded_conn("phone_multi_file")
+    folder = Path(tempfile.mkdtemp(prefix="phone_multi_file_"))
+    from core.undo_journal import record_undo_point
+
+    def write(name: str, phone_id: str, recipe_name: str, material: str, amount: float) -> Path:
+        path = folder / name
+        path.write_text(
+            text_of(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-16",
+                    "materials": "database",
+                    "recipes": [
+                        {
+                            "id": phone_id,
+                            "name": recipe_name,
+                            "cone": "cone 6",
+                            "savedAt": 1766000000000,
+                            "unit": "percent",
+                            "items": [{"name": material, "amount": amount}],
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    check(
+        "a new database has no history line",
+        phone_import.newest_run_id(conn) == 0,
+        str(phone_import.newest_run_id(conn)),
+    )
+    first = write("phone-recipes-multi1.json", "multi-1", "First Multi", "Silica", 20)
+    second = write(
+        "phone-recipes-multi2.json", "multi-2", "Second Multi", "Cobalt Oxide", 1
+    )
+    before = phone_import.newest_run_id(conn)
+    point_id = record_undo_point(conn, "Phone import")
+    for path in (first, second):
+        export = phone_import.read_export(path)
+        phone_import.apply_import(conn, export, phone_import.plan_import(conn, export))
+    check(
+        "each file adds its own history line",
+        phone_import.newest_run_id(conn) > before,
+        f"{before} then {phone_import.newest_run_id(conn)}",
+    )
+    check(
+        "the newest id was noted before the imports",
+        before == 0,
+        str(before),
+    )
+    stamped = phone_import.link_runs_since(conn, point_id, before)
+    check("both new lines take the one point", stamped == 2, str(stamped))
+    rows = conn.execute(
+        "SELECT file_name, undo_point FROM phone_import_runs ORDER BY id"
+    ).fetchall()
+    check(
+        "and they share it",
+        len(rows) == 2 and {int(row["undo_point"]) for row in rows} == {point_id},
+        str([(row["file_name"], row["undo_point"]) for row in rows]),
+    )
+    check(
+        "a line that already has a point keeps it",
+        phone_import.link_runs_since(conn, point_id + 1, 0) == 0,
+        "a line was stamped twice",
+    )
+
+    result = phone_import.undo_newest_import(conn)
+    check("one press undoes the shared point", result.done, result.message)
+    names = sorted(recipe.name for recipe in models.list_recipes(conn))
+    check(
+        "and both files' recipes are gone",
+        "First Multi" not in names and "Second Multi" not in names,
+        str(names),
+    )
+    undone = [
+        bool(row["undone_at"])
+        for row in conn.execute("SELECT undone_at FROM phone_import_runs").fetchall()
+    ]
+    check(
+        "both history lines say undone",
+        len(undone) == 2 and all(undone),
+        str(undone),
+    )
+    check(
+        "and the button has nothing left to take back",
+        phone_import.next_undo(conn) is None,
+        str(phone_import.next_undo(conn)),
+    )
+
+
 def run_name_cone_checks() -> None:
     print("== the name and cone an update would write ==")
     conn = seeded_conn("phone_name_cone")
@@ -3062,6 +3157,7 @@ def main() -> int:
     run_rows_changed_checks()
     run_write_rows_checks()
     run_duplicate_rows_checks()
+    run_multi_file_checks()
     run_name_cone_checks()
     run_delete_source_checks()
     run_failure_checks()

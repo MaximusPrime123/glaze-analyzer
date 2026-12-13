@@ -2252,6 +2252,120 @@ try:
     finally:
         keep_conn.close()
 
+    print("== several files in one window ==")
+    multi_conn = get_connection(folder / "multi-file.db")
+    try:
+        seed_materials(multi_conn)
+
+        def multi_file(name: str, phone_id: str, recipe_name: str, material: str) -> Path:
+            path = folder / name
+            path.write_text(
+                json.dumps(
+                    {
+                        "format": "glaze-phone-recipes",
+                        "version": 1,
+                        "made": "2026-12-16",
+                        "materials": "database",
+                        "recipes": [
+                            {
+                                "id": phone_id,
+                                "name": recipe_name,
+                                "cone": "cone 6",
+                                "savedAt": 1766000000000,
+                                "unit": "percent",
+                                "items": [{"name": material, "amount": 20}],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            return path
+
+        a_path = multi_file("phone-recipes-multi-a.json", "multi-a", "First Multi", "Silica")
+        b_path = multi_file(
+            "phone-recipes-multi-b.json", "multi-b", "Second Multi", "Cobalt Oxide"
+        )
+        view = PhoneImportDialog(multi_conn)
+        check(
+            "two files are read at once",
+            view.load_files([a_path, b_path]) is True,
+        )
+        check("one row for each recipe", view.table.rowCount() == 2, str(view.table.rowCount()))
+        check(
+            "each row names its own file",
+            "phone-recipes-multi-a.json" in cell(view, 0, 0)
+            and "phone-recipes-multi-b.json" in cell(view, 1, 0),
+            cell(view, 0, 0) + " / " + cell(view, 1, 0),
+        )
+        check(
+            "the line above the table counts the files",
+            "2 files" in view.path_label.text(),
+            view.path_label.text(),
+        )
+        check(
+            "the summary speaks of the files",
+            "2 recipe(s) in the files" in view.summary_label.text(),
+            view.summary_label.text(),
+        )
+        check("and the press is on", view.import_button.isEnabled())
+        view.do_import()
+        names = sorted(recipe.name for recipe in models.list_recipes(multi_conn))
+        check(
+            "both files' recipes are written",
+            names == ["First Multi", "Second Multi"],
+            str(names),
+        )
+        check(
+            "with each recipe's own material",
+            [
+                [item.material_name for item in models.get_recipe(multi_conn, r.id).items]
+                for r in models.list_recipes(multi_conn)
+            ]
+            == [["Silica"], ["Cobalt Oxide"]],
+            str(
+                [
+                    [item.material_name for item in models.get_recipe(multi_conn, r.id).items]
+                    for r in models.list_recipes(multi_conn)
+                ]
+            ),
+        )
+        check("both files are removed", not a_path.exists() and not b_path.exists())
+        check(
+            "two history lines are kept",
+            view.history.rowCount() == 2,
+            str(view.history.rowCount()),
+        )
+        check(
+            "the message names both files",
+            "phone-recipes-multi-a.json" in messages.shown[-1]
+            and "phone-recipes-multi-b.json" in messages.shown[-1],
+            messages.shown[-1],
+        )
+
+        good = multi_file("phone-recipes-multi-c.json", "multi-c", "Third Multi", "Silica")
+        bad = folder / "not-a-phone-file.json"
+        bad.write_text("{}", encoding="utf-8")
+        fresh = PhoneImportDialog(multi_conn)
+        check("one good file is read", fresh.load_file(good) is True)
+        rows_before = fresh.table.rowCount()
+        check(
+            "a refused file refuses the whole choice",
+            fresh.load_files([good, bad]) is False,
+        )
+        check(
+            "and the table keeps what it had",
+            fresh.table.rowCount() == rows_before,
+            str(fresh.table.rowCount()),
+        )
+        check(
+            "with the reason shown",
+            messages.shown[-1].startswith("WARNING:"),
+            messages.shown[-1],
+        )
+    finally:
+        multi_conn.close()
+
 finally:
     conn.close()
     shutil.rmtree(folder, ignore_errors=True)

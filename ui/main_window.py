@@ -1591,14 +1591,18 @@ class MainWindow(QMainWindow):
         """
         if not self._confirm_editor_not_lost():
             return
+        # Several files can come in from one window, each with a history line
+        # of its own; note the newest line now so every new one gets the same
+        # point, and one undo takes them all back together.
+        before = phone_import.newest_run_id(self.conn)
         point_id, dialog = run_bulk_operation(
             self.conn, "Phone import", lambda: self._run_phone_import_dialog(path)
         )
         if not dialog.changed:
             discard_undo_point(self.conn, point_id)
             return
-        # Tie the history line to this point, so an undo can say it was undone.
-        phone_import.link_run_to_point(self.conn, point_id)
+        # Tie the history lines to this point, so an undo can say they were undone.
+        phone_import.link_runs_since(self.conn, point_id, before)
         # The import may have written the recipe the editor is holding.
         self._reload_open_recipe()
 
