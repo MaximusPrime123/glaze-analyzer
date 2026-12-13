@@ -954,6 +954,18 @@ class PhoneImportDialog(QDialog):
         )
         return answer == QMessageBox.StandardButton.Yes
 
+    def _select_first_repeat(self) -> None:
+        """Choose the first recipe that still needs settling, and show it."""
+        for index, row in enumerate(self._rows):
+            if phone_import.duplicate_material(row) is None:
+                continue
+            self.table.selectRow(index)
+            item = self.table.item(index, 1)
+            if item is not None:
+                self.table.scrollToItem(item)
+            self._show_selected_changes()
+            return
+
     def settle_duplicate(self, mode: str) -> None:
         """Settle the selected recipe's first repeated material.
 
@@ -1103,6 +1115,16 @@ class PhoneImportDialog(QDialog):
         a failure leaves the files before it written and reported.
         """
         if not self._exports:
+            return
+        # A repeat that is not settled must not go in: the written recipe
+        # keeps one of the two rows and drops the other without a word. Say
+        # which recipe needs settling, and write nothing.
+        refusal = phone_import.settle_refusal(self._conn, self._rows)
+        if refusal:
+            # Choose the recipe the sentence names first, so its two fixes are
+            # on show when the message closes; there is nothing to hunt for.
+            self._select_first_repeat()
+            QMessageBox.information(self, "Import phone recipes", refusal)
             return
         messages: list[str] = []
         changed = False

@@ -2541,6 +2541,38 @@ try:
             "both fixes are ready",
             view.merge_button.isEnabled() and view.keep_button.isEnabled(),
         )
+        before = len(messages.shown)
+        view.do_import()
+        refused_text = messages.shown[-1] if len(messages.shown) > before else ""
+        check(
+            "the press refuses while the repeat stands",
+            "Nothing was brought in" in refused_text
+            and '"Twice Glaze" would still write a material twice' in refused_text,
+            refused_text,
+        )
+        check(
+            "and says what to do",
+            "Select it in the table and settle it above" in refused_text,
+            refused_text,
+        )
+        check(
+            "nothing is written and the file stays",
+            not [r for r in models.list_recipes(settle_conn) if "Twice" in r.name]
+            and twice.exists(),
+            str([r.name for r in models.list_recipes(settle_conn)]),
+        )
+        check(
+            "the refusal chooses the recipe it names",
+            view.table.currentRow() == 0
+            and view.table.item(0, 4).checkState() == Qt.CheckState.Checked,
+            str(view.table.currentRow()),
+        )
+        check(
+            "so the two fixes show at once",
+            not view.settle_box.isHidden()
+            and view.merge_button.isEnabled(),
+            view.settle_label.text(),
+        )
         view.merge_button.click()
         app.processEvents()
         check(

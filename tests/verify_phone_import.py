@@ -2759,9 +2759,26 @@ def run_merge_checks() -> None:
         phone_import.duplicate_rows_text(conn, [row]) != "",
         phone_import.duplicate_rows_text(conn, [row]),
     )
+    refusal = phone_import.settle_refusal(conn, [row])
+    check(
+        "the press refuses while the repeat stands",
+        refusal.startswith("Nothing was brought in.")
+        and '"Twice Glaze" would still write a material twice' in refusal,
+        refusal,
+    )
+    check(
+        "and says which row to settle",
+        "Select it in the table and settle it above" in refusal,
+        refusal,
+    )
     check(
         "adding the amounts settles it",
         phone_import.merge_duplicate(row, silica.id, phone_import.MERGE_SUM) is True,
+    )
+    check(
+        "then the press is no longer refused",
+        phone_import.settle_refusal(conn, [row]) == "",
+        phone_import.settle_refusal(conn, [row]),
     )
     check(
         "the row now holds one Silica of 30 %",
@@ -2851,6 +2868,30 @@ def run_merge_checks() -> None:
     check(
         "a material written once is not settled",
         phone_import.merge_duplicate(keep, silica2.id, phone_import.MERGE_SUM) is False,
+    )
+
+    mixed_row_again = phone_import.plan_import(
+        conn2, phone_import.read_export(mixed), {"frostite": silica2.id}
+    )[0]
+    other = phone_import.plan_import(
+        conn2, phone_import.read_export(twice), {"frostite": silica2.id}
+    )[0]
+    two_names = phone_import.settle_refusal(conn2, [mixed_row_again, other])
+    check(
+        "two recipes with a repeat are both named",
+        '"Mixed Glaze"' in two_names and '"Twice Glaze"' in two_names,
+        two_names,
+    )
+    check(
+        "and both are asked to be settled",
+        "Select each one in the table" in two_names,
+        two_names,
+    )
+    mixed_row_again.include = False
+    check(
+        "a recipe left out does not refuse the press",
+        '"Mixed Glaze"' not in phone_import.settle_refusal(conn2, [mixed_row_again, other]),
+        phone_import.settle_refusal(conn2, [mixed_row_again, other]),
     )
     try:
         phone_import.merge_duplicate(keep, silica2.id, "add them up")

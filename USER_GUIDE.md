@@ -879,8 +879,10 @@ Things to know:
   row** writes one row of 30 %, and **Keep the first row** writes 25 % and
   drops the other. The line under the table, the total and the recipe the
   press writes all follow at once. You can still change one answer or leave
-  the recipe out instead. The press stays on: the warning tells you, it does
-  not stop you.
+  the recipe out instead. While a ticked recipe has a repeat, **Bring these
+  in** writes nothing: a message names the recipe that needs settling, and the
+  file stays where it is. The window also selects that recipe, so the two
+  fixes show at once. Settle it, then press again.
 - Several files at once: choose them all in the picker, then press **Bring
   these in** once. The table shows every file's recipes in turn, and each
   recipe's name has its file under it, so two files with a recipe of the same

@@ -1201,6 +1201,36 @@ def merge_duplicate(row: PlannedRow, material_id: int, mode: str) -> bool:
     return True
 
 
+def settle_refusal(conn: sqlite3.Connection, rows: list[PlannedRow]) -> str:
+    """What stops the press while a recipe still writes a material twice.
+
+    Empty when every recipe that would be written has one row per material, or
+    when none would be written. The press must not go ahead on a repeat: the
+    written recipe keeps one of the two rows and loses the rest without a
+    word, so the window says which recipe needs settling first.
+    """
+    names = [
+        row.new_name or row.recipe.name
+        for row in rows
+        if row.effective_action in (ADD, COPY, UPDATE)
+        and duplicate_materials(row)
+    ]
+    if not names:
+        return ""
+    if len(names) == 1:
+        who = f'"{names[0]}" would still write a material twice'
+        then = "Select it in the table and settle it above before you press again."
+    else:
+        who = " and ".join(f'"{name}"' for name in names) + (
+            " would still write a material twice"
+        )
+        then = (
+            "Select each one in the table and settle it above before you press "
+            "again."
+        )
+    return f"Nothing was brought in. {who}. {then}"
+
+
 def duplicate_rows_text(
     conn: sqlite3.Connection, rows: list[PlannedRow]
 ) -> str:

@@ -2019,6 +2019,14 @@ plan `do_import` makes just before it writes, so the recipe the press writes
 is the recipe the table showed. The chosen row's fixes sit under the warning,
 naming the material; they show only while the selected row has a repeat.
 
+`settle_refusal` stops the press while a ticked recipe still writes a material
+twice, and names every recipe that needs settling. Without it the press went
+ahead and `_replace_recipe_items` kept one of the two rows and dropped the
+rest without a word. The window shows that sentence and writes nothing; the
+file stays where it is, so the user can settle the recipe and press again.
+Before the message, `_select_first_repeat` chooses the first recipe that needs
+settling, so the two fixes are on show when the message closes.
+
 A percent recipe's base rows should add up to 100. The editor checks this with
 `is_percent_total_balanced` and `PERCENT_BALANCED_TOLERANCE`; the import now
 asks the same question through `base_total_percent` and `total_warning`, with
@@ -2173,9 +2181,9 @@ A run against the user's real file (one recipe, 8 rows, one of them a CMC row
 only their library has) planned "already in your library, the same rows —
 nothing to do" and wrote nothing.
 
-New suites: `verify_phone_import` (466 checks) and
-`verify_phone_import_dialog` (371 checks).
-All 4209 automated checks pass across 83 suites.
+New suites: `verify_phone_import` (472 checks) and
+`verify_phone_import_dialog` (376 checks).
+All 4220 automated checks pass across 83 suites.
 
 ## Not built yet / known limitations
 
