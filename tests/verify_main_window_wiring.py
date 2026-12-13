@@ -156,6 +156,15 @@ def main() -> int:
         ):
             check(f"tab present: {label}", label in labels, str(labels))
 
+        from ui.screen_fit import screen_room
+
+        room_width, room_height = screen_room()
+        check(
+            "the main window opens inside the screen",
+            window.width() <= room_width and window.height() <= room_height,
+            f"{window.width()}x{window.height()} in {room_width}x{room_height}",
+        )
+
         print("== a library check row opens the place that fixes it ==")
         kaolin = get_material_by_name(window.conn, "EPK Kaolin")
         with patch.object(

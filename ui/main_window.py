@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QDialog,
     QInputDialog,
@@ -642,6 +642,28 @@ class MainWindow(QMainWindow):
                 self._on_recipe_changed()  # populate chemistry panel for the blank initial state
         self._refresh_notes()
         restore_window(self, self.settings)
+        self._fit_restored_window()
+
+    def _fit_restored_window(self) -> None:
+        """Bring a saved window back inside the screen it opens on.
+
+        The window may have been saved on a larger screen, or at a different
+        display scale. Left alone, its bottom edge lands under the task bar
+        and the status bar cannot be read.
+        """
+        room_width, room_height = screen_room()
+        width = min(self.width(), room_width)
+        height = min(self.height(), room_height)
+        if (width, height) != (self.width(), self.height()):
+            self.resize(width, height)
+        screen = QGuiApplication.primaryScreen()
+        if screen is None:
+            return
+        area = screen.availableGeometry()
+        x = min(max(self.x(), area.left()), area.right() - width)
+        y = min(max(self.y(), area.top()), area.bottom() - height)
+        if (x, y) != (self.x(), self.y()):
+            self.move(x, y)
 
     # -- database health / backups ------------------------------------------------
 
