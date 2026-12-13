@@ -644,6 +644,13 @@ class MainWindow(QMainWindow):
         restore_window(self, self.settings)
         self._fit_restored_window()
 
+    def showEvent(self, event) -> None:
+        """Fit the window when it first appears, after any restored geometry."""
+        super().showEvent(event)
+        if not getattr(self, "_screen_fitted", False):
+            self._screen_fitted = True
+            self._fit_restored_window()
+
     def _fit_restored_window(self) -> None:
         """Bring a saved window back inside the screen it opens on.
 
