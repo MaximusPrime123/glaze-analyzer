@@ -322,6 +322,74 @@ try:
     )
     skip_target.close()
 
+    print("== two loads on the same day keep two loads and two tests ==")
+    same = seeded_conn("archive_same_day")
+    same_dir = data_dir(same)
+    base_material = [m for m in list_materials(same) if m.oxide_analysis][0]
+    twice_id = save_recipe(
+        same,
+        Recipe(id=None, name="Twice fired", target_cone="6"),
+        [(base_material.id, 100.0, "percent", False)],
+    )
+    same.execute(
+        "INSERT INTO firings (date_fired, cone_fired, atmosphere, kiln, notes) "
+        "VALUES ('2026-12-04', '6', 'Oxidation', 'Test kiln', 'first load')"
+    )
+    first_load = same.execute("SELECT id FROM firings ORDER BY id DESC LIMIT 1").fetchone()["id"]
+    same.execute(
+        "INSERT INTO firings (date_fired, cone_fired, atmosphere, kiln, notes) "
+        "VALUES ('2026-12-04', '6', 'Oxidation', 'Test kiln', 'second load')"
+    )
+    second_load = same.execute("SELECT id FROM firings ORDER BY id DESC LIMIT 1").fetchone()["id"]
+    for load_id, surface in ((first_load, "Glossy"), (second_load, "Matte")):
+        same.execute(
+            "INSERT INTO firing_tests (recipe_id, firing_id, date_fired, cone_fired, surface_result) "
+            "VALUES (?, ?, '2026-12-04', '6', ?)",
+            (twice_id, load_id, surface),
+        )
+    same.commit()
+    same_archive = workdir / "same_day.zip"
+    export_archive(same, same_dir / "glaze.db", same_archive)
+
+    same_target_dir = workdir / "same_target"
+    same_target_dir.mkdir()
+    same_target_db = same_target_dir / "data.db"
+    same_target = init_db(same_target_db)
+    same_imported = import_archive(same_target, same_target_db, same_archive)
+    check(
+        "both same-day loads come across",
+        same_imported.firings_added == 2,
+        str(same_imported.firings_added),
+    )
+    check("both tests come across", same_imported.tests_added == 2, str(same_imported.tests_added))
+    loads = same_target.execute("SELECT id, notes FROM firings ORDER BY id").fetchall()
+    check("the imported library keeps two loads", len(loads) == 2, str([row["notes"] for row in loads]))
+    check(
+        "the loads keep their own notes",
+        sorted(row["notes"] for row in loads) == ["first load", "second load"],
+        str([row["notes"] for row in loads]),
+    )
+    surfaces_by_load = {
+        row["notes"]: row["surface"]
+        for row in same_target.execute(
+            """
+            SELECT firings.notes AS notes, firing_tests.surface_result AS surface
+            FROM firing_tests JOIN firings ON firings.id = firing_tests.firing_id
+            """
+        ).fetchall()
+    }
+    check(
+        "each test stays with its own load",
+        surfaces_by_load == {"first load": "Glossy", "second load": "Matte"},
+        str(surfaces_by_load),
+    )
+    again = import_archive(same_target, same_target_db, same_archive)
+    check("importing it again adds no load", again.firings_added == 0, str(again.firings_added))
+    same_count = same_target.execute("SELECT COUNT(*) FROM firings").fetchone()[0]
+    check("and the library still has two loads", same_count == 2, str(same_count))
+    same_target.close()
+    same.close()
+
     print("== a non-archive zip is refused, not half-imported ==")
     junk = workdir / "junk.zip"
     with zipfile.ZipFile(junk, "w") as archive:

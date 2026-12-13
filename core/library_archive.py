@@ -304,6 +304,42 @@ def _remap_snapshot(raw: str, material_map: dict[int, int]) -> str:
     return json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
 
 
+def _firing_key(row: dict[str, Any]) -> tuple[str, str, str, str]:
+    """What two rows must share before one can answer for the other."""
+    return tuple(
+        str(row.get(name) or "") for name in ("date_fired", "cone_fired", "atmosphere", "kiln")
+    )
+
+
+def _take_firing(
+    candidates: list[dict[str, Any]], row: dict[str, Any]
+) -> Optional[dict[str, Any]]:
+    """Pick one existing load for an archive load, and consume it.
+
+    A kiln can fire twice on one day at one cone in one atmosphere, so two
+    archive loads can share a date, cone, atmosphere and kiln. The same
+    existing row must never answer for both: whichever archive load has no
+    row left keeps a load of its own (the caller inserts one), so a load's
+    second test stays on its own load instead of joining the first.
+
+    Among several, the row that also matches the notes, the schedule and the
+    creation time wins -- that is the row an earlier import of this archive
+    wrote. A row is removed from `candidates` once taken.
+    """
+    if not candidates:
+        return None
+
+    def score(index: int) -> tuple[int, int]:
+        matched = sum(
+            1
+            for name in ("notes", "schedule_json", "created_at")
+            if str(candidates[index].get(name) or "") == str(row.get(name) or "")
+        )
+        return matched, -index
+
+    return candidates.pop(max(range(len(candidates)), key=score))
+
+
 def _existing_recipe_id(conn: sqlite3.Connection, name: str) -> Optional[int]:
     # Escape LIKE's wildcards: a recipe literally named "50% cobalt" must not
     # match every recipe whose name starts with "50".
@@ -402,24 +438,26 @@ def import_archive(
                 _insert(conn, "kiln_schedules", values)
                 result.schedules_added += 1
 
+            # Loads already here, grouped by what makes two loads look alike.
+            # Each one can answer for at most one archive load (see
+            # _take_firing): a second test on a same-day load must not have its
+            # record folded into the first.
+            firing_candidates: dict[tuple[str, str, str, str], list[dict[str, Any]]] = {}
+            for existing in conn.execute(
+                """
+                SELECT id, date_fired, cone_fired, atmosphere, kiln, notes,
+                       schedule_json, created_at
+                FROM firings ORDER BY id
+                """
+            ).fetchall():
+                load = {name: existing[name] for name in existing.keys()}
+                firing_candidates.setdefault(_firing_key(load), []).append(load)
+
             firing_map: dict[int, int] = {}
             for row in tables.get("firings", []):
-                key = (
-                    row.get("date_fired", ""),
-                    row.get("cone_fired", ""),
-                    row.get("atmosphere", ""),
-                    row.get("kiln", ""),
-                )
-                existing = conn.execute(
-                    """
-                    SELECT id FROM firings
-                    WHERE date_fired = ? AND cone_fired = ? AND atmosphere = ? AND kiln = ?
-                    LIMIT 1
-                    """,
-                    key,
-                ).fetchone()
-                if existing:
-                    firing_map[int(row["id"])] = int(existing["id"])
+                matched = _take_firing(firing_candidates.get(_firing_key(row), []), row)
+                if matched is not None:
+                    firing_map[int(row["id"])] = int(matched["id"])
                     continue
                 values = {name: value for name, value in row.items() if name != "id"}
                 firing_map[int(row["id"])] = _insert(conn, "firings", values)
