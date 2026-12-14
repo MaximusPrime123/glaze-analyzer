@@ -1,7 +1,9 @@
 """
 Pure logic for the Recipe Comparison screen: computes a full chemistry
 snapshot for one recipe's (Material, amount) items and assembles the
-comparison table's rows. No Qt imports -- fully unit-testable.
+comparison table's rows. Also assembles the clay body rows (cone range,
+COE, notes), which need no chemistry: a clay body has no ingredient rows.
+No Qt imports -- fully unit-testable.
 
 Deliberately reuses core.chemistry's existing functions and ui.
 chemistry_formatting's existing format_* functions rather than
@@ -16,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from core.models import Material
+from core.models import ClayBody, Material
 from core.chemistry import (
     compute_umf,
     estimate_coe,
@@ -96,3 +98,27 @@ def build_comparison_rows(
         (label,) + tuple(col(snap, formatter, attr) for snap in snaps)
         for label, formatter, attr in metrics
     ]
+
+
+def build_clay_body_rows(*bodies: Optional[ClayBody]) -> list[tuple[str, ...]]:
+    """(metric label, one value per body) rows for one to three clay bodies.
+
+    A clay body holds no materials, so there is nothing to compute: these are
+    the figures the user typed on the Clay Bodies tab. An empty value shows
+    the placeholder, so two bodies still line up row for row."""
+
+    def show(text: str) -> str:
+        """The typed figure, or the placeholder when it is blank."""
+        return text.strip() or NO_RECIPE_PLACEHOLDER
+
+    cone, coe, notes = [], [], []
+    for body in bodies:
+        if body is None:
+            cone.append(NO_RECIPE_PLACEHOLDER)
+            coe.append(NO_RECIPE_PLACEHOLDER)
+            notes.append(NO_RECIPE_PLACEHOLDER)
+            continue
+        cone.append(show(body.cone_range))
+        coe.append(f"{body.coe:g}" if body.coe is not None else NO_RECIPE_PLACEHOLDER)
+        notes.append(show(body.notes))
+    return [("Cone range", *cone), ("COE (x10⁻⁷/°C)", *coe), ("Notes", *notes)]

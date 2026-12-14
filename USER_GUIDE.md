@@ -578,6 +578,11 @@ boron against target, plus a Stull chart and a durability triangle for each.
 A fourth tick is refused; untick one first. Use it when you have
 near-identical recipes and one behaved better.
 
+The same page compares clay bodies. A clay body holds no materials, so it
+shows the figures you typed on the Clay Bodies tab: cone range, COE and
+notes. Tick up to three bodies in the **Clay bodies** list under the glaze
+table. Each body gets one column, and a dash marks a figure you left empty.
+
 **Variants tab** shows one recipe and every recipe descended from it: line-blend
 and triaxial children, and anything you linked with **Set parent…**. Each row
 shows chemistry and the last firing, so a family of tests reads as one story.

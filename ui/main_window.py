@@ -379,6 +379,11 @@ class MainWindow(QMainWindow):
         self.buckets_screen = BucketsScreen(self.conn, self)
 
         self.recipe_comparison_screen = RecipeComparisonScreen(self.conn, self.cache, self)
+        # A clay body added, edited or deleted elsewhere shows in the Compare
+        # tab's clay body list without a restart.
+        self.clay_bodies_screen.changed.connect(
+            self.recipe_comparison_screen.refresh_clay_body_list
+        )
 
         self.kiln_log_screen = KilnLogScreen(self.conn, self)
         self.kiln_log_screen.recipeOpenRequested.connect(self.open_recipe_by_id)
@@ -759,6 +764,7 @@ class MainWindow(QMainWindow):
         self.cache.refresh()
         self.clay_bodies_screen.refresh()
         self.chem_panel.refresh_clay_bodies()
+        self.recipe_comparison_screen.refresh_clay_body_list()
         self._refresh_library_views()
         self.firing_history_panel.set_recipe(None)
         self.variants_screen.set_recipe(None)

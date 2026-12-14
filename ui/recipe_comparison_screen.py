@@ -12,6 +12,10 @@ The list starts with every box empty. Three recipes are the most that can
 be shown side by side; a fourth tick is refused and the hint says why. The
 table wraps its text instead of eliding it, and the charts sit two to a
 row so a third one is below the first, never off the side of the tab.
+
+A second tick list compares clay bodies, just under the glaze table. A clay
+body holds no materials, so it shows the figures you typed on the Clay
+Bodies tab -- cone range, COE and notes -- side by side instead.
 """
 
 from __future__ import annotations
@@ -31,11 +35,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.models import get_recipe, list_recipes, Material
+from core.models import get_clay_body, get_recipe, list_clay_bodies, list_recipes, Material
 from ui.materials_cache import MaterialsCache
 from ui.recipe_comparison_logic import (
     NO_RECIPE_PLACEHOLDER,
     RecipeChemSnapshot,
+    build_clay_body_rows,
     build_comparison_rows,
     compute_snapshot,
 )
@@ -64,7 +69,7 @@ class RecipeComparisonScreen(QScrollArea):
         self._conn = conn
         self._cache = cache
         self._names: dict[int, str] = {}
-        # True while the list is being filled: a box set there is not a tick.
+        # True while a tick list is being filled: a box set there is not a tick.
         self._filling = False
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
@@ -75,17 +80,7 @@ class RecipeComparisonScreen(QScrollArea):
         layout = QVBoxLayout(body)
         layout.addWidget(QLabel("<b>Tick two or three recipes</b>", body))
 
-        self.recipe_table = QTableWidget(0, 2, body)
-        self.recipe_table.setHorizontalHeaderLabels(["Compare", "Recipe"])
-        self.recipe_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.recipe_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
-        self.recipe_table.verticalHeader().setVisible(False)
-        # One line per recipe. The name is also the tooltip, so a very long
-        # name is elided in the list but still readable on hover.
-        self.recipe_table.setWordWrap(False)
-        header = self.recipe_table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.recipe_table = self._make_tick_list("Recipe", body)
         self.recipe_table.itemChanged.connect(self._on_recipe_ticked)
         layout.addWidget(self.recipe_table)
 
@@ -93,7 +88,9 @@ class RecipeComparisonScreen(QScrollArea):
         self.hint_label.setWordWrap(True)
         layout.addWidget(self.hint_label)
 
-        layout.addWidget(QLabel("<b>Glaze materials</b>", body))
+        self.materials_label = QLabel("<b>Glaze materials</b>", body)
+        self.materials_label.setVisible(False)
+        layout.addWidget(self.materials_label)
         self.materials_table = QTableWidget(0, 0, body)
         self.materials_table.horizontalHeader().setVisible(False)
         self.materials_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -111,6 +108,23 @@ class RecipeComparisonScreen(QScrollArea):
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.table.setVisible(False)
         layout.addWidget(self.table)
+
+        self.clay_body_label = QLabel("<b>Clay bodies</b>", body)
+        layout.addWidget(self.clay_body_label)
+        self.clay_body_list = self._make_tick_list("Clay body", body)
+        self.clay_body_list.itemChanged.connect(self._on_clay_body_ticked)
+        layout.addWidget(self.clay_body_list)
+        self.clay_body_hint = QLabel("", body)
+        self.clay_body_hint.setWordWrap(True)
+        layout.addWidget(self.clay_body_hint)
+
+        self.clay_body_table = QTableWidget(0, 0, body)
+        self.clay_body_table.horizontalHeader().setVisible(False)
+        self.clay_body_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.clay_body_table.setWordWrap(True)
+        self.clay_body_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.clay_body_table.setVisible(False)
+        layout.addWidget(self.clay_body_table)
 
         layout.addWidget(QLabel("<b>Stull chart</b>", body))
         stull_grid = QGridLayout()
@@ -130,7 +144,32 @@ class RecipeComparisonScreen(QScrollArea):
         ) = self._chart_grid(DurabilityTriangleWidget, body, triangle_grid)
         layout.addLayout(triangle_grid)
 
+        self.refresh_clay_body_list()
         self.refresh_recipe_list()
+
+    @staticmethod
+    def _stretch_columns(table: QTableWidget) -> None:
+        """Share the table's width between its columns, so no blank strip is
+        left at the right edge and every recipe gets the same room."""
+        header = table.horizontalHeader()
+        for column in range(table.columnCount()):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+
+    def _make_tick_list(self, name_header: str, parent) -> QTableWidget:
+        """A tick list: one box and one name per line, nothing editable.
+
+        The name is also the tooltip, so a very long name is elided in the
+        list but still readable on hover."""
+        table = QTableWidget(0, 2, parent)
+        table.setHorizontalHeaderLabels(["Compare", name_header])
+        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        table.verticalHeader().setVisible(False)
+        table.setWordWrap(False)
+        header = table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        return table
 
     def _chart_grid(self, chart_class, parent, grid: QGridLayout):
         """One chart per cell, two cells to a row."""
@@ -161,69 +200,151 @@ class RecipeComparisonScreen(QScrollArea):
         Called after any save or delete elsewhere (main_window.py wires this
         up), so a new recipe shows in the list without losing the choice.
         """
-        chosen = set(self._chosen_ids())
         recipes = list_recipes(self._conn)
         self._names = {recipe.id: recipe.name for recipe in recipes}
+        self._fill_tick_list(self.recipe_table, recipes, "recipe")
+        self._fit_list_height(self.recipe_table)
+        self._refresh()
+
+    def refresh_clay_body_list(self) -> None:
+        """Fill the clay body list, keeping the ticks.
+
+        Called after a clay body is added, edited or deleted on the Clay
+        Bodies tab (main_window.py wires this up).
+        """
+        bodies = list_clay_bodies(self._conn)
+        self._fill_tick_list(self.clay_body_list, bodies, "clay body")
+        # With no clay bodies saved, the whole section stays out of the way.
+        for widget in (self.clay_body_label, self.clay_body_list):
+            widget.setVisible(bool(bodies))
+        self._fit_list_height(self.clay_body_list)
+        self._refresh_clay_bodies()
+
+    def _fill_tick_list(self, table: QTableWidget, entries, kind: str) -> None:
+        """One tickable line per entry, keeping the boxes that are already on."""
+        chosen = set(self._chosen_ids(table))
         self._filling = True
         try:
-            self.recipe_table.setRowCount(len(recipes))
-            for row, recipe in enumerate(recipes):
+            table.setRowCount(len(entries))
+            for row, entry in enumerate(entries):
                 tick = QTableWidgetItem("")
                 tick.setFlags(
                     Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled
                 )
                 tick.setCheckState(
                     Qt.CheckState.Checked
-                    if recipe.id in chosen
+                    if entry.id in chosen
                     else Qt.CheckState.Unchecked
                 )
-                tick.setToolTip("Tick this recipe to compare it")
-                name = QTableWidgetItem(recipe.name)
-                name.setData(Qt.ItemDataRole.UserRole, recipe.id)
-                name.setToolTip(recipe.name)
-                self.recipe_table.setItem(row, 0, tick)
-                self.recipe_table.setItem(row, 1, name)
+                tick.setToolTip(f"Tick this {kind} to compare it")
+                name = QTableWidgetItem(entry.name)
+                name.setData(Qt.ItemDataRole.UserRole, entry.id)
+                name.setToolTip(entry.name)
+                table.setItem(row, 0, tick)
+                table.setItem(row, 1, name)
         finally:
             self._filling = False
-        self._fit_list_height()
-        self._refresh()
 
-    def _fit_list_height(self) -> None:
+    def _fit_list_height(self, table: QTableWidget) -> None:
         """Show every row while they fit, then scroll: no tall empty box above
-        a short library. Runs again on a resize, when the header and the rows
+        a short list. Runs again on a resize, when the header and the rows
         have their real heights."""
-        self.recipe_table.resizeRowsToContents()
-        self.recipe_table.setFixedHeight(
-            max(90, min(170, _table_height_needed(self.recipe_table)))
-        )
+        table.resizeRowsToContents()
+        table.setFixedHeight(max(90, min(170, _table_height_needed(table))))
 
-    def _chosen_ids(self) -> list[int]:
-        """The recipes whose boxes are ticked, in list order."""
+    def _chosen_ids(self, table: QTableWidget) -> list[int]:
+        """The entries whose boxes are ticked, in list order."""
         chosen: list[int] = []
-        for row in range(self.recipe_table.rowCount()):
-            tick = self.recipe_table.item(row, 0)
-            name = self.recipe_table.item(row, 1)
+        for row in range(table.rowCount()):
+            tick = table.item(row, 0)
+            name = table.item(row, 1)
             if tick is None or name is None:
                 continue
             if tick.checkState() == Qt.CheckState.Checked:
                 chosen.append(name.data(Qt.ItemDataRole.UserRole))
         return chosen
 
-    def _on_recipe_ticked(self, item: QTableWidgetItem) -> None:
+    def _tick_ignored(
+        self,
+        item: QTableWidgetItem,
+        table: QTableWidget,
+        hint: QLabel,
+        over_limit: str,
+    ) -> bool:
+        """True when this box change is not a usable tick.
+
+        That covers a list being filled, a name cell, and a fourth tick: three
+        columns are the most the page shows, so a fourth box is switched back
+        off and the hint says how to swap one out.
+        """
         if self._filling or item is None or item.column() != 0:
+            return True
+        if item.checkState() != Qt.CheckState.Checked:
+            return False
+        if len(self._chosen_ids(table)) <= MAX_RECIPES:
+            return False
+        self._filling = True
+        item.setCheckState(Qt.CheckState.Unchecked)
+        self._filling = False
+        hint.setText(over_limit)
+        hint.setVisible(True)
+        return True
+
+    def _on_recipe_ticked(self, item: QTableWidgetItem) -> None:
+        ignored = self._tick_ignored(
+            item,
+            self.recipe_table,
+            self.hint_label,
+            "Three recipes are the most you can compare. Untick one first.",
+        )
+        if not ignored:
+            self._refresh()
+
+    def _on_clay_body_ticked(self, item: QTableWidgetItem) -> None:
+        ignored = self._tick_ignored(
+            item,
+            self.clay_body_list,
+            self.clay_body_hint,
+            "Three clay bodies are the most you can compare. Untick one first.",
+        )
+        if ignored:
             return
-        if item.checkState() == Qt.CheckState.Checked and len(self._chosen_ids()) > MAX_RECIPES:
-            # Three columns are the most the page compares. Keep the answer
-            # off, and say how to swap one out.
-            self._filling = True
-            item.setCheckState(Qt.CheckState.Unchecked)
-            self._filling = False
-            self.hint_label.setText(
-                "Three recipes are the most you can compare. Untick one first."
+        self.clay_body_hint.setVisible(False)
+        self._refresh_clay_bodies()
+
+    def _refresh_clay_bodies(self) -> None:
+        """Fill the clay body table from the bodies whose boxes are on."""
+        bodies = [
+            body
+            for body in (
+                get_clay_body(self._conn, clay_body_id)
+                for clay_body_id in self._chosen_ids(self.clay_body_list)
             )
-            self.hint_label.setVisible(True)
+            if body is not None
+        ]
+        table = self.clay_body_table
+        if not bodies:
+            table.setRowCount(0)
+            table.setColumnCount(0)
+            table.setVisible(False)
             return
-        self._refresh()
+        rows = build_clay_body_rows(*bodies)
+        table.setColumnCount(len(bodies))
+        self._stretch_columns(table)
+        table.setRowCount(len(rows) + 1)
+        table.setVerticalHeaderLabels(["Clay body"] + [row[0] for row in rows])
+        for column, body in enumerate(bodies):
+            cell = QTableWidgetItem(body.name)
+            cell.setToolTip(body.name)
+            cell.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            table.setItem(0, column, cell)
+        for line, values in enumerate(rows, start=1):
+            for column, text in enumerate(values[1:]):
+                cell = QTableWidgetItem(text)
+                cell.setToolTip(text)
+                table.setItem(line, column, cell)
+        table.setVisible(True)
+        self._fit_table_height(table)
 
     def _snapshot_for_recipe_id(self, recipe_id: Optional[int]) -> Optional[RecipeChemSnapshot]:
         if recipe_id is None:
@@ -268,6 +389,7 @@ class RecipeComparisonScreen(QScrollArea):
 
         table = self.materials_table
         table.setColumnCount(len(recipes))
+        self._stretch_columns(table)
         table.setRowCount(len(order) + 1)
         table.setVerticalHeaderLabels(["Recipe"] + order)
         for column, name in enumerate(names):
@@ -282,6 +404,7 @@ class RecipeComparisonScreen(QScrollArea):
                 cell.setToolTip(text)
                 table.setItem(row, column, cell)
         table.setVisible(True)
+        self.materials_label.setVisible(True)
         self._fit_table_height(table)
 
     def _show_charts(
@@ -318,21 +441,27 @@ class RecipeComparisonScreen(QScrollArea):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        if getattr(self, "recipe_table", None) is not None:
-            self._fit_list_height()
-        for table in (getattr(self, "table", None), getattr(self, "materials_table", None)):
+        for tick_list in (getattr(self, "recipe_table", None), getattr(self, "clay_body_list", None)):
+            if tick_list is not None:
+                self._fit_list_height(tick_list)
+        for table in (
+            getattr(self, "table", None),
+            getattr(self, "materials_table", None),
+            getattr(self, "clay_body_table", None),
+        ):
             if table is not None and table.isVisible():
                 self._fit_table_height(table)
 
     def _refresh(self) -> None:
         """Fill the table and the charts from the recipes whose boxes are on."""
-        ids = self._chosen_ids()
+        ids = self._chosen_ids(self.recipe_table)
         snaps = [self._snapshot_for_recipe_id(recipe_id) for recipe_id in ids]
         if len(ids) < MIN_RECIPES:
             for table in (self.table, self.materials_table):
                 table.setRowCount(0)
                 table.setColumnCount(0)
                 table.setVisible(False)
+            self.materials_label.setVisible(False)
             self._show_charts([])
             self._show_hint(len(ids))
             return
@@ -342,6 +471,7 @@ class RecipeComparisonScreen(QScrollArea):
         self._fill_materials(recipes, names)
         rows = build_comparison_rows(*snaps)
         self.table.setColumnCount(len(ids))
+        self._stretch_columns(self.table)
         self.table.setRowCount(len(rows) + 1)
         self.table.setVerticalHeaderLabels(["Recipe"] + [row[0] for row in rows])
         # The recipe names sit in the table's own first row, where they can

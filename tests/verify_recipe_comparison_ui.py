@@ -9,6 +9,10 @@ the values are real (not placeholders) and match
 ui.recipe_comparison_logic, that the third chart column appears only for a
 third recipe, and that a refresh after a save keeps the ticks.
 
+Also checks the clay body list: one column per ticked body, the cone range,
+COE and notes side by side (a dash where a body leaves one empty), the
+table under the glaze table and above the charts, and a fourth tick refused.
+
 Runs against a throwaway temp database (never the real one) with the
 offscreen Qt platform.
 
@@ -30,7 +34,14 @@ from PySide6.QtWidgets import QApplication
 
 from support import seeded_conn
 
-from core.models import Recipe, get_material_by_name, list_recipes, save_recipe
+from core.models import (
+    ClayBody,
+    add_clay_body,
+    Recipe,
+    get_material_by_name,
+    list_recipes,
+    save_recipe,
+)
 from ui.materials_cache import MaterialsCache
 from ui.recipe_comparison_logic import NO_RECIPE_PLACEHOLDER
 from ui.recipe_comparison_screen import RecipeComparisonScreen
@@ -72,6 +83,13 @@ make_recipe(conn, "Clear One", [
 make_recipe(conn, "Clear Two", [("Gerstley Borate", 50), ("Silica", 25), ("EPK Kaolin", 25)])
 make_recipe(conn, "Clear Three", [("Whiting", 25), ("Silica", 50), ("EPK Kaolin", 25)])
 make_recipe(conn, "Clear Four", [("Ferro Frit 3124", 40), ("Silica", 40), ("EPK Kaolin", 20)])
+for clay_body in (
+    ClayBody(id=None, name="BMix 5", cone_range="cone 5-6", coe=62.0, notes="Plastic; white stoneware."),
+    ClayBody(id=None, name="Porcelain 6", cone_range="", coe=None, notes=""),
+    ClayBody(id=None, name="Raku Body", cone_range="cone 06-04", coe=78.0, notes="Coarse, open."),
+    ClayBody(id=None, name="Test Body D", cone_range="cone 10", coe=55.0, notes=""),
+):
+    add_clay_body(conn, clay_body)
 
 screen = RecipeComparisonScreen(conn, MaterialsCache(conn))
 screen.show()
@@ -101,6 +119,10 @@ check(
     ),
 )
 check("no table columns until two recipes are ticked", screen.table.columnCount() == 0)
+check(
+    "the glaze materials heading stays hidden while no recipe is ticked",
+    not screen.materials_label.isVisible(),
+)
 check("the hint asks for two or three at the start", "two or three" in screen.hint_label.text(), screen.hint_label.text())
 # The tab is about this wide in the app. The checks below run at that width.
 screen.resize(520, 700)
@@ -163,6 +185,10 @@ check(
     screen.table.item(1, 0).text() != screen.table.item(1, 1).text(),
     f"{screen.table.item(1, 0).text()} vs {screen.table.item(1, 1).text()}",
 )
+check(
+    "two ticks show the glaze materials heading",
+    screen.materials_label.isVisible(),
+)
 check("the page does not scroll sideways at the tab width", screen.horizontalScrollBar().maximum() == 0)
 check("only two chart columns show for two recipes", not screen._stull_columns[2].isVisible())
 
@@ -213,6 +239,122 @@ check(
     "a wheel turn over a chart scrolls the page",
     _wheel_scrolls_page(),
 )
+
+print("== clay bodies, side by side ==")
+
+
+def body_row(name: str) -> int:
+    for row in range(screen.clay_body_list.rowCount()):
+        if screen.clay_body_list.item(row, 1).text() == name:
+            return row
+    return -1
+
+
+def tick_body(name: str) -> None:
+    screen.clay_body_list.item(body_row(name), 0).setCheckState(Qt.CheckState.Checked)
+    app.processEvents()
+
+
+check(
+    "the clay body list holds every saved clay body",
+    screen.clay_body_list.rowCount() == 4,
+    str(screen.clay_body_list.rowCount()),
+)
+check(
+    "every clay body box starts empty",
+    all(
+        screen.clay_body_list.item(row, 0).checkState() == Qt.CheckState.Unchecked
+        for row in range(screen.clay_body_list.rowCount())
+    ),
+)
+check("no clay body table until a body is ticked", screen.clay_body_table.columnCount() == 0)
+tick_body("BMix 5")
+check("one tick gives one clay body column", screen.clay_body_table.columnCount() == 1, str(screen.clay_body_table.columnCount()))
+check(
+    "the clay body table starts with the body name",
+    screen.clay_body_table.item(0, 0).text() == "BMix 5",
+    screen.clay_body_table.item(0, 0).text(),
+)
+check(
+    "the clay body name row is labelled Clay body",
+    screen.clay_body_table.verticalHeaderItem(0).text() == "Clay body",
+)
+check(
+    "the three rows are Cone range, COE and Notes",
+    [
+        screen.clay_body_table.verticalHeaderItem(row).text()
+        for row in range(1, 4)
+    ]
+    == ["Cone range", "COE (x10⁻⁷/°C)", "Notes"],
+    str([
+        screen.clay_body_table.verticalHeaderItem(row).text()
+        for row in range(1, 4)
+    ]),
+)
+tick_body("Porcelain 6")
+check("two ticks give two clay body columns", screen.clay_body_table.columnCount() == 2)
+check(
+    "the two body names head the columns",
+    [screen.clay_body_table.item(0, i).text() for i in range(2)] == ["BMix 5", "Porcelain 6"],
+)
+check(
+    "the cone ranges sit side by side, with a dash where one is empty",
+    [screen.clay_body_table.item(1, i).text() for i in range(2)]
+    == ["cone 5-6", NO_RECIPE_PLACEHOLDER],
+    str([screen.clay_body_table.item(1, i).text() for i in range(2)]),
+)
+check(
+    "the COE figures sit side by side, with a dash where one is unknown",
+    [screen.clay_body_table.item(2, i).text() for i in range(2)]
+    == ["62", NO_RECIPE_PLACEHOLDER],
+    str([screen.clay_body_table.item(2, i).text() for i in range(2)]),
+)
+check(
+    "the notes sit side by side, with a dash where one is empty",
+    [screen.clay_body_table.item(3, i).text() for i in range(2)]
+    == ["Plastic; white stoneware.", NO_RECIPE_PLACEHOLDER],
+    str([screen.clay_body_table.item(3, i).text() for i in range(2)]),
+)
+check("the clay body table wraps its notes", screen.clay_body_table.wordWrap())
+check(
+    "the clay body table sits under the glaze table and above the charts",
+    screen.table.geometry().top()
+    < screen.clay_body_table.geometry().top()
+    < screen._stull_columns[0].geometry().top(),
+    f"{screen.table.geometry().top()} / {screen.clay_body_table.geometry().top()} / {screen._stull_columns[0].geometry().top()}",
+)
+tick_body("Raku Body")
+check("three ticks give three clay body columns", screen.clay_body_table.columnCount() == 3)
+check(
+    "the third body's COE shows in its column",
+    screen.clay_body_table.item(2, 2).text() == "78",
+    screen.clay_body_table.item(2, 2).text(),
+)
+tick_body("Test Body D")
+check(
+    "a fourth clay body tick is refused",
+    screen.clay_body_list.item(body_row("Test Body D"), 0).checkState() == Qt.CheckState.Unchecked,
+)
+check("a refused clay body keeps three columns", screen.clay_body_table.columnCount() == 3)
+check(
+    "the clay body hint explains the three-body limit",
+    "Three clay bodies" in screen.clay_body_hint.text(),
+    screen.clay_body_hint.text(),
+)
+add_clay_body(conn, ClayBody(id=None, name="Test Body E", cone_range="cone 8", coe=60.0))
+screen.refresh_clay_body_list()
+app.processEvents()
+check("the refreshed clay body list holds the new body", screen.clay_body_list.rowCount() == 5, str(screen.clay_body_list.rowCount()))
+check(
+    "the refreshed clay body list keeps exactly three ticks",
+    sum(
+        1
+        for row in range(screen.clay_body_list.rowCount())
+        if screen.clay_body_list.item(row, 0).checkState() == Qt.CheckState.Checked
+    )
+    == 3,
+)
+check("the refreshed clay body table still compares three", screen.clay_body_table.columnCount() == 3)
 
 print("== three recipes: a third column, a fourth refused ==")
 tick(2)
