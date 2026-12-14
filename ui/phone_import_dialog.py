@@ -345,6 +345,24 @@ class PhoneImportDialog(ScreenFittingDialog):
         self.rows_label.setStyleSheet("color: #444; margin-left: 12px;")
         layout.addWidget(self.rows_label)
 
+        # Every field and row an update would change, one line each. The line
+        # above says which fields move; this names each amount, so the press
+        # can be read before it is made. Hidden for a row that writes nothing.
+        self.change_table = QTableWidget(0, 3, self)
+        self.change_table.setHorizontalHeaderLabels(
+            ["What", "Your copy", "From the phone"]
+        )
+        self.change_table.verticalHeader().setVisible(False)
+        self.change_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.change_table.horizontalHeader().setSectionResizeMode(
+            QHeaderView.ResizeMode.Stretch
+        )
+        self.change_table.setWordWrap(True)
+        # Small: a selected row's worth of changes, not a second library view.
+        self.change_table.setMaximumHeight(150)
+        self.change_table.setVisible(False)
+        layout.addWidget(self.change_table)
+
         self.summary_label = QLabel("", self)
         self.summary_label.setWordWrap(True)
         layout.addWidget(self.summary_label)
@@ -679,6 +697,7 @@ class PhoneImportDialog(ScreenFittingDialog):
             self.path_label.setText(f"{', '.join(deleted)} \u2014 deleted.")
             self.changes_label.setText("")
             self.rows_label.setText("")
+            self._fill_change_table(None)
             self.summary_label.setText(
                 f"{', '.join(deleted)} was deleted. Nothing in your library changed."
             )
@@ -827,6 +846,7 @@ class PhoneImportDialog(ScreenFittingDialog):
             self._show_warnings()
             self.changes_label.setText("")
             self.rows_label.setText("")
+            self._fill_change_table(None)
             self.summary_label.setText("")
             self.import_button.setEnabled(False)
             self.delete_button.setEnabled(False)
@@ -1353,12 +1373,14 @@ class PhoneImportDialog(ScreenFittingDialog):
                 else ""
             )
             self.rows_label.setText("")
+            self._fill_change_table(None)
             self._show_settle(None)
             return
         index = selected[0].row()
         if index < 0 or index >= len(self._rows):
             self.changes_label.setText("")
             self.rows_label.setText("")
+            self._fill_change_table(None)
             self._show_settle(None)
             return
         self._show_settle(index)
@@ -1370,6 +1392,32 @@ class PhoneImportDialog(ScreenFittingDialog):
         # The rows and the weight the press would write. Empty for a recipe
         # that writes nothing, so a row already here is not shown as a change.
         self.rows_label.setText(phone_import.write_rows_text(self._conn, row))
+        self._fill_change_table(row)
+
+    def _fill_change_table(self, row: Optional[phone_import.PlannedRow]) -> None:
+        """List every field and row the selected update would change."""
+        changes = phone_import.planned_changes(self._conn, row) if row is not None else []
+        self.change_table.setRowCount(0)
+        for what, before, after in changes:
+            line = self.change_table.rowCount()
+            self.change_table.insertRow(line)
+            for column, text in enumerate((what, before, after)):
+                cell = QTableWidgetItem(text)
+                cell.setToolTip(text)
+                self.change_table.setItem(line, column, cell)
+        if changes:
+            self.change_table.resizeRowsToContents()
+            # Tall enough for every line, up to the 150 px cap; past that the
+            # table's own scroll bar takes over.
+            header = self.change_table.horizontalHeader().height()
+            lines = sum(
+                self.change_table.rowHeight(index)
+                for index in range(self.change_table.rowCount())
+            )
+            self.change_table.setFixedHeight(
+                min(150, header + lines + 2 * self.change_table.frameWidth() + 2)
+            )
+        self.change_table.setVisible(bool(changes))
 
     def _refresh(self) -> None:
         """Set the button and the summary line from what will really happen."""

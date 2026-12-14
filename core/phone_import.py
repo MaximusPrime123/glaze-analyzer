@@ -1252,6 +1252,70 @@ def rows_changed_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
     return lead + "; ".join(parts) + "."
 
 
+def _unit_word(unit: str) -> str:
+    """'%' or 'g', for a line that names the unit itself."""
+    return "g" if (unit or "percent") == "grams" else "%"
+
+
+def _amount_and_section(amount: float, unit: str, is_addition: bool) -> str:
+    """'35 %', or '2 % (addition)' for a colorant."""
+    text = _amount_label(amount, unit)
+    return text + " (addition)" if is_addition else text
+
+
+def planned_changes(
+    conn: sqlite3.Connection, row: PlannedRow
+) -> list[tuple[str, str, str]]:
+    """Every field and row an update would change, as (what, here, phone).
+
+    The window shows this under the table, so an update can be read before it
+    is pressed. The fields come from the plan (`row.changes`). The rows are
+    compared by material against the copy here: the phone's list replaces the
+    whole mix, so a material it leaves out is removed, its new one is added,
+    and a new amount is a change. A unit change makes every amount mean
+    something new, so it is named first and each row is shown as replaced.
+    Empty unless the press would update a recipe already here.
+    """
+    if row.effective_action != UPDATE or row.recipe_id is None:
+        return []
+    here = models.get_recipe(conn, row.recipe_id)
+    if here is None:
+        return []
+    changes: list[tuple[str, str, str]] = list(row.changes)
+    unit = here.amount_unit or "percent"
+    # An older file sends no unit; the copy here keeps its own.
+    new_unit = row.recipe.unit or unit
+    if new_unit != unit:
+        changes.append(("Amount unit", _unit_word(unit), _unit_word(new_unit)))
+    before = {item.material_id: item for item in here.items}
+    seen: set[int] = set()
+    for material_id, item_amount, item_is_addition in row.items:
+        seen.add(material_id)
+        material = models.get_material(conn, material_id)
+        name = material.name if material is not None else f"material {material_id}"
+        after = _amount_and_section(item_amount, new_unit, item_is_addition)
+        old = before.get(material_id)
+        if old is None:
+            changes.append((name, "not in the mix", after))
+            continue
+        if new_unit != unit or round(float(old.amount), 4) != round(float(item_amount), 4):
+            changes.append(
+                (name, _amount_and_section(old.amount, unit, old.is_addition), after)
+            )
+        elif bool(old.is_addition) != bool(item_is_addition):
+            changes.append(
+                (name, _amount_and_section(old.amount, unit, old.is_addition), after)
+            )
+    for material_id, old in before.items():
+        if material_id in seen:
+            continue
+        name = old.material_name or f"material {material_id}"
+        changes.append(
+            (name, _amount_and_section(old.amount, unit, old.is_addition), "removed")
+        )
+    return changes
+
+
 def _write_unit(row: PlannedRow, here: Optional[models.Recipe]) -> str:
     """The unit the write would use for this recipe's rows.
 

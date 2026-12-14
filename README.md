@@ -2262,7 +2262,7 @@ photo). **Import a table...** reads a recipe out of a CSV or XLSX header row,
 reusing `core.material_import.read_table`, and lets the user re-pick the
 material and amount columns. The accessibility pass now also covers
 **Preferences** and the stock history window.
-All 4686 automated checks pass across 91 suites.
+All 4695 automated checks pass across 91 suites.
 
 ## Not built yet / known limitations
 

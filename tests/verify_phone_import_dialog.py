@@ -240,6 +240,38 @@ try:
         cell(dialog2, 0, 1),
     )
     check("Bring these in is enabled for the change", dialog2.import_button.isEnabled())
+
+    # The change itself, before the press: a small table names each row and
+    # field the update would write over the copy here.
+    dialog2.table.selectRow(0)
+    app.processEvents()
+    change_rows = [
+        [dialog2.change_table.item(row, column).text() for column in range(3)]
+        for row in range(dialog2.change_table.rowCount())
+    ]
+    check(
+        "the selected update lists the row it would change",
+        not dialog2.change_table.isHidden()
+        and change_rows == [["Silica", "25 %", "30 %"]],
+        str(change_rows),
+    )
+    headings = [
+        dialog2.change_table.horizontalHeaderItem(column).text()
+        for column in range(dialog2.change_table.columnCount())
+    ]
+    check(
+        "the table says which side is which",
+        headings == ["What", "Your copy", "From the phone"],
+        str(headings),
+    )
+    dialog2.table.clearSelection()
+    app.processEvents()
+    check(
+        "the change table goes when no row is chosen",
+        dialog2.change_table.isHidden(),
+    )
+    dialog2.table.selectRow(0)
+    app.processEvents()
     from datetime import datetime as _dt
 
     check(

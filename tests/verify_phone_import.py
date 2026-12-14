@@ -316,6 +316,56 @@ def run_plan_checks() -> None:
     )
     check("a third import changes nothing", phone_import.apply_import(conn, export).changed is False)
 
+    print("== what an update would change ==")
+    conn5 = seeded_conn("phone_import_changes")
+    phone_import.apply_import(conn5, export)
+    # The same recipe, edited on the phone: one amount moves, one material is
+    # left out, one is added, and the note changes.
+    edited = json.loads(text_of(PHONE_FILE))
+    edited["recipes"][0]["notes"] = "Fired a little dry"
+    items = edited["recipes"][0]["items"]
+    items[0]["amount"] = 50.0
+    del items[2]
+    items.append({"name": "Whiting", "amount": 2.0, "isAddition": False})
+    update_row = phone_import.plan_import(
+        conn5, phone_import.parse_export(text_of(edited))
+    )[0]
+    check(
+        "the edited file is planned as an update",
+        update_row.effective_action == phone_import.UPDATE,
+        update_row.effective_action,
+    )
+    changes = {
+        what: (before, after)
+        for what, before, after in phone_import.planned_changes(conn5, update_row)
+    }
+    check(
+        "the change list names the note",
+        changes.get("Note") == ("", "Fired a little dry"),
+        str(changes.get("Note")),
+    )
+    check(
+        "it names the amount that moved",
+        changes.get("Nepheline Syenite") == ("47.3 %", "50 %"),
+        str(changes.get("Nepheline Syenite")),
+    )
+    check(
+        "it names the material the phone left out",
+        changes.get("Silica") == ("20.3 %", "removed"),
+        str(changes.get("Silica")),
+    )
+    check(
+        "it names the material the phone added",
+        changes.get("Whiting") == ("not in the mix", "2 %"),
+        str(changes.get("Whiting")),
+    )
+    later_row = phone_import.plan_import(conn5, export)[0]
+    check(
+        "a row that writes nothing has no change list",
+        phone_import.planned_changes(conn5, later_row) == [],
+        str(later_row.effective_action),
+    )
+
     print("== a recipe that is already here ==")
     conn2 = seeded_conn("phone_import_same")
     existing_id = models.save_recipe(

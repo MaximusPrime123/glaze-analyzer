@@ -901,7 +901,12 @@ Things to know:
   amounts before the press. A grams recipe names its weights instead of a
   batch. A percent recipe's preview also says what its base rows add up to,
   and how much the additions add on top. A recipe that writes nothing shows no
-  rows: it is already here, left out by you, or kept as it is.
+  rows: it is already here, left out by you, or kept as it is. An update adds a
+  small table under those lines, headed **What**, **Your copy** and **From the
+  phone**, that names every field and every material row the press would
+  change, for example `Silica` `25 %` → `30 %`, a new row as `not in the mix` →
+  `2 %`, and a row the phone leaves out as `removed`. A longer table scrolls
+  in its own box.
 
 - The file says which material list it used. If it was the phone's built-in
   list, the window shows a warning above the table before you press **Bring
