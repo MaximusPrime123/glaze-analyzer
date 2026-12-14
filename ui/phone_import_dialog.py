@@ -109,6 +109,27 @@ class PhoneImportDialog(ScreenFittingDialog):
         pick.addWidget(self.path_label, 1)
         layout.addLayout(pick)
 
+        # The other direction: send the recipes here to the phone app. It
+        # writes the same file format this window reads, so the recipes picked
+        # up on the phone can be opened here and back again.
+        send = QHBoxLayout()
+        self.export_button = QPushButton("Send my recipes to the phone…", self)
+        self.export_button.setToolTip(
+            "Write every recipe in your library to one JSON file that the "
+            "phone app can open"
+        )
+        self.export_button.clicked.connect(self.export_recipes)
+        send.addWidget(self.export_button)
+        self.export_hint = QLabel(
+            "One file holds every recipe, with its rows, note, tags and batch "
+            "size. Your library does not change.",
+            self,
+        )
+        self.export_hint.setWordWrap(True)
+        self.export_hint.setStyleSheet("color: #666;")
+        send.addWidget(self.export_hint, 1)
+        layout.addLayout(send)
+
         # Shown only for a file made with the phone's own material list: the
         # names in it may not be the names in this library, and a row that
         # cannot be matched is left out of its recipe. Said before the press.
@@ -391,6 +412,29 @@ class PhoneImportDialog(ScreenFittingDialog):
         )
         if paths:
             self.load_files([Path(path) for path in paths])
+
+    def export_recipes(self) -> None:
+        """Write every recipe to one file for the phone app.
+
+        The file is the user's own, so it is written where they choose and no
+        copy is kept in data/phone_imports: that folder holds the phone's
+        files. Nothing in the library changes.
+        """
+        suggested = phone_import.default_downloads_dir() / phone_import.export_file_name()
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Where should the phone file go?",
+            str(suggested),
+            "Phone recipe file (*.json);;All files (*)",
+        )
+        if not path:
+            return
+        try:
+            summary = phone_import.write_export(self._conn, Path(path))
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Send my recipes to the phone", str(exc))
+            return
+        self.summary_label.setText(summary.message)
 
     def load_newest(self, folder: Optional[Path] = None) -> bool:
         """Load the newest phone file in Downloads, without being asked.

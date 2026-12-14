@@ -560,6 +560,17 @@ def import_archive(
                 except (TypeError, ValueError):
                     paths = []
                 remapped_paths = [_map_photo_path(str(path), recipe_map) for path in paths]
+                # A caption is keyed by its photo's path, so a path that moves
+                # into the new recipe folder must carry its caption with it;
+                # an old archive has no captions at all.
+                try:
+                    caption_map = json.loads(row.get("photo_captions") or "{}")
+                except (TypeError, ValueError):
+                    caption_map = {}
+                remapped_captions = {
+                    _map_photo_path(str(path), recipe_map): caption
+                    for path, caption in (caption_map or {}).items()
+                }
                 values = {
                     key: value
                     for key, value in row.items()
@@ -590,6 +601,7 @@ def import_archive(
                         if row.get("recipe_revision_id")
                         else None,
                         "photo_paths": json.dumps(remapped_paths),
+                        "photo_captions": json.dumps(remapped_captions),
                     }
                 )
                 firing_test_map[int(row["id"])] = _insert(conn, "firing_tests", values)

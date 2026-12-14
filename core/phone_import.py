@@ -46,7 +46,7 @@ import re
 import shutil
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Optional
 
@@ -445,6 +445,188 @@ def read_export(path: Path | str) -> PhoneExport:
     except OSError as exc:
         raise ValueError(f"Could not read {path.name}: {exc}") from exc
     return parse_export(text, path)
+
+
+# ---------------------------------------------------------------------
+# Writing the file (desktop -> phone)
+# ---------------------------------------------------------------------
+
+# The name the window suggests. It is deliberately not phone-recipes-*.json:
+# find_newest_export looks for those names in Downloads, and a file written
+# here must never be offered back as a phone file to import.
+EXPORT_PREFIX = "desktop-recipes-"
+
+
+def export_file_name(day: Optional[date] = None) -> str:
+    """The name the window suggests: desktop-recipes-YYYY-MM-DD.json."""
+    return f"{EXPORT_PREFIX}{(day or date.today()).isoformat()}.json"
+
+
+def phone_id(recipe_id: int) -> str:
+    """The id an exported recipe carries, so its return can find it again.
+
+    The import already reads "desktop-<id>" as a recipe copied out of this
+    library (see _ORIGIN_ID), so both directions share one rule instead of
+    inventing a second marker.
+    """
+    return f"desktop-{int(recipe_id)}"
+
+
+@dataclass
+class ExportSummary:
+    """What an export wrote, for the window's message."""
+
+    recipes: int = 0
+    rows: int = 0
+    # Recipes with nothing to send (every row was zero) and rows left out
+    # because their amount was not above zero. Counted, so a short file does
+    # not look like a fault.
+    no_rows: int = 0
+    empty_rows: int = 0
+    path: Optional[Path] = None
+
+    @property
+    def message(self) -> str:
+        name = self.path.name if self.path is not None else "the phone file"
+        recipe_noun = "recipe" if self.recipes == 1 else "recipes"
+        row_noun = "row" if self.rows == 1 else "rows"
+        text = (
+            f"Sent {self.recipes} {recipe_noun} ({self.rows} {row_noun}) to "
+            f"{name}. Open it in the phone app. Your library does not change."
+        )
+        if self.no_rows:
+            text += (
+                f" {_count(self.no_rows, 'recipe')} had no row with an amount, "
+                "so nothing was sent for it."
+            )
+        if self.empty_rows:
+            text += f" Also left out {_count(self.empty_rows, 'row')} with an amount of zero."
+        return text
+
+
+def _material_name(conn: sqlite3.Connection, material_id: int) -> str:
+    """A row's material name. The id is named only when the row has no name."""
+    material = models.get_material(conn, material_id)
+    return material.name if material is not None else f"material {material_id}"
+
+
+def build_export(
+    conn: sqlite3.Connection, recipe_ids: Optional[list[int]] = None
+) -> tuple[dict, ExportSummary]:
+    """The file's body and what it holds. Writes nothing.
+
+    Every row is written under the material's name in this library, because a
+    name is how the import matches a row again, and the file says "database",
+    so the import knows the names came from here. A row whose amount is not
+    above zero is left out (the import would drop it too), and a recipe with no
+    row left is left out of the file, because it would come back as a recipe
+    with no material. There is no savedAt: only the phone's own clock can say
+    which of two phone copies is older, and a desktop time there would make an
+    old file look new.
+    """
+    if recipe_ids is None:
+        chosen = [
+            recipe for recipe in models.list_recipes(conn) if recipe.id is not None
+        ]
+        # list_recipes leaves the rows out, so each recipe is read in full.
+        chosen = [models.get_recipe(conn, recipe.id) for recipe in chosen]
+    else:
+        chosen = [models.get_recipe(conn, int(recipe_id)) for recipe_id in recipe_ids]
+
+    summary = ExportSummary()
+    entries: list[dict] = []
+    for recipe in chosen:
+        if recipe is None or recipe.id is None:
+            continue
+        items: list[dict] = []
+        for item in recipe.items:
+            amount = float(item.amount or 0)
+            if amount <= 0:
+                summary.empty_rows += 1
+                continue
+            items.append(
+                {
+                    "name": item.material_name
+                    or _material_name(conn, item.material_id),
+                    "amount": amount,
+                    "isAddition": bool(item.is_addition),
+                }
+            )
+        if not items:
+            summary.no_rows += 1
+            continue
+        entry = {
+            "id": phone_id(recipe.id),
+            "name": recipe.name,
+            "cone": recipe.target_cone or "",
+            "unit": recipe.amount_unit or "percent",
+            "notes": recipe.notes or "",
+            "tags": recipe.tags or "",
+            "batchWeightUnit": recipe.batch_weight_unit or "g",
+            "items": items,
+        }
+        # A batch of zero means "not set". Leaving the key out keeps the phone
+        # on its own default instead of telling it the batch is nothing.
+        if float(recipe.batch_weight or 0) > 0:
+            entry["batchWeight"] = float(recipe.batch_weight)
+        entries.append(entry)
+        summary.recipes += 1
+        summary.rows += len(items)
+
+    body = {
+        "format": FORMAT,
+        "version": VERSION,
+        "made": date.today().isoformat(),
+        # This program's own names, so the import's "built-in list" warning
+        # stays quiet when the file comes back.
+        "materials": DATABASE_LIST,
+        "recipes": entries,
+    }
+    return body, summary
+
+
+def write_export(
+    conn: sqlite3.Connection,
+    path: Path | str,
+    recipe_ids: Optional[list[int]] = None,
+) -> ExportSummary:
+    """Write every recipe (or the chosen ones) to one JSON file for the phone.
+
+    Raises ValueError with a sentence the user can act on when there is nothing
+    to send, or when the file cannot be written. On success each written recipe
+    is recorded against its "desktop-<id>" in `phone_imports`, the same table
+    the import already keeps: when the file comes back, an edit made here after
+    the export is then a conflict instead of being overwritten unseen. That is
+    also why no copy of the file is kept in data/phone_imports -- that folder
+    holds the phone's files, and this one is the user's own to keep.
+    """
+    path = Path(path)
+    body, summary = build_export(conn, recipe_ids)
+    if not body["recipes"]:
+        raise ValueError(
+            "No recipe in your library has a row to send to the phone yet."
+        )
+    text = json.dumps(body, indent=2, ensure_ascii=False) + "\n"
+    try:
+        path.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        raise ValueError(f"Could not write {path.name}: {exc}") from exc
+    summary.path = path
+    # One transaction for the whole record, so a failure leaves no recipe
+    # claiming it was sent.
+    with models._transaction(conn):
+        for entry in body["recipes"]:
+            export_id = str(entry["id"])
+            recipe = models.get_recipe(conn, int(export_id.split("-", 1)[1]))
+            if recipe is not None:
+                _remember(
+                    conn,
+                    export_id,
+                    int(recipe.id),
+                    0,
+                    _signature_of(recipe),
+                )
+    return summary
 
 
 # ---------------------------------------------------------------------

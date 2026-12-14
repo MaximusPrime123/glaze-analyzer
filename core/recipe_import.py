@@ -32,7 +32,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional
+
+from core.material_import import Table, normalize_header, read_table
 
 PERCENT = "percent"
 GRAMS = "grams"
@@ -131,6 +134,36 @@ _IGNORED_HEADERS = {
     "weight %",
     "%",
 }
+
+# Column headers a recipe table uses for its two needed columns, after
+# normalize_header(). Spreadsheet exports spell these many ways, so a header
+# that starts with one of the words ("amount %", "material name (required)")
+# also counts.
+_NAME_HEADERS = (
+    "material",
+    "material name",
+    "name",
+    "ingredient",
+    "ingredients",
+    "raw material",
+    "component",
+)
+_AMOUNT_HEADERS = (
+    "amount",
+    "amounts",
+    "%",
+    "percent",
+    "percentage",
+    "weight",
+    "parts",
+    "quantity",
+    "batch",
+)
+
+# One spreadsheet cell holding an amount: a number, then an optional unit.
+_CELL_AMOUNT_RE = re.compile(
+    rf"^(?P<number>[+-]?\d[\d.,]*)\s*(?P<unit>{_UNIT_ALTERNATION})?$", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True)
@@ -283,3 +316,149 @@ def parse_recipe_text(text: str) -> ParsedRecipe:
             parsed.skipped.append(row)
 
     return parsed
+
+
+# ---------------------------------------------------------------------------
+# Recipe tables in a file
+# ---------------------------------------------------------------------------
+#
+# A recipe saved as a spreadsheet has the same two facts a pasted recipe has:
+# a material name and an amount. Reading the file is core.material_import's
+# job (it already reads .csv and .xlsx with no third-party library), and the
+# two chosen columns become the same ParsedRecipe the paste parser produces,
+# so the dialog's preview, material matching and save path stay unchanged.
+
+
+def _looks_like_header(header: str, words: tuple[str, ...]) -> bool:
+    normalized = normalize_header(header)
+    return any(normalized == word or normalized.startswith(word + " ") for word in words)
+
+
+def guess_columns(headers: list[str]) -> tuple[int, int]:
+    """Best guess at the (material, amount) columns of a recipe table.
+
+    Header names win. When neither header is recognized the first two columns
+    are used, which is how a plain two-column paste looks in a sheet; the
+    dialog shows the guess and lets the user correct it, so a wrong guess is
+    visible rather than silently imported.
+    """
+    name_column = next(
+        (index for index, header in enumerate(headers) if _looks_like_header(header, _NAME_HEADERS)),
+        None,
+    )
+    amount_column = next(
+        (index for index, header in enumerate(headers) if _looks_like_header(header, _AMOUNT_HEADERS)),
+        None,
+    )
+    if name_column is None:
+        name_column = 0
+    if amount_column is None:
+        amount_column = 1 if name_column == 0 else 0
+    return name_column, amount_column
+
+
+def amount_from_cell(text: str) -> Optional[tuple[float, str]]:
+    """A cell's amount and unit, or None when the cell is not an amount.
+
+    Accepts what a spreadsheet really holds: "25", "25%", "250 g", "1,250",
+    "68,2" and " 0.5 kg ". Thousand separators are removed before a decimal
+    comma is honoured, so "1,250" stays one thousand two hundred and fifty.
+    """
+    match = _CELL_AMOUNT_RE.match((text or "").strip())
+    if match is None:
+        return None
+    body = match.group("number").replace(" ", "")
+    if "," in body and "." in body:
+        body = body.replace(",", "")
+    elif re.fullmatch(r"[+-]?\d{1,3}(?:,\d{3})+", body):
+        body = body.replace(",", "")
+    elif re.fullmatch(r"[+-]?\d+,\d+", body):
+        body = body.replace(",", ".")
+    try:
+        amount = float(body)
+    except ValueError:
+        return None
+    unit = _UNIT_WORDS.get((match.group("unit") or "").lower(), PERCENT)
+    return amount, unit
+
+
+def parse_recipe_table(
+    table: Table,
+    name_column: int = 0,
+    amount_column: int = 1,
+    recipe_name: Optional[str] = None,
+) -> ParsedRecipe:
+    """Parse a table's chosen columns into the paste parser's own rows.
+
+    Row numbers are the spreadsheet's (the header is row 1), so a row the
+    import leaves out can be found in the file. A row without a name or a
+    number is reported in `skipped` rather than guessed at.
+    """
+    if name_column == amount_column:
+        raise ValueError("The material and amount columns must be different")
+
+    parsed = ParsedRecipe(name=recipe_name)
+    for offset, row in enumerate(table.rows):
+        row_no = offset + 2
+        if not any(cell.strip() for cell in row):
+            continue
+        raw = " ".join(cell.strip() for cell in row if cell.strip())
+        name = _clean_name(row[name_column]) if name_column < len(row) else ""
+        if name.lower().startswith("total"):
+            parsed.skipped.append(SkippedLine(row_no, raw, "total line"))
+            continue
+        if not name:
+            parsed.skipped.append(SkippedLine(row_no, raw, "no material name"))
+            continue
+        found = amount_from_cell(row[amount_column] if amount_column < len(row) else "")
+        if found is None:
+            parsed.skipped.append(SkippedLine(row_no, raw, "couldn't read an amount"))
+            continue
+        amount, unit = found
+        if amount <= 0:
+            parsed.skipped.append(SkippedLine(row_no, raw, "amount is zero"))
+            continue
+        parsed.rows.append(
+            ParsedRow(
+                line_no=row_no,
+                raw=raw,
+                material_name=name,
+                amount=amount,
+                unit=unit,
+            )
+        )
+    return parsed
+
+
+def parse_recipe_file(
+    path: str | Path,
+    name_column: Optional[int] = None,
+    amount_column: Optional[int] = None,
+    recipe_name: Optional[str] = None,
+) -> tuple[Table, tuple[int, int], ParsedRecipe]:
+    """Read a .csv/.xlsx recipe table and parse it.
+
+    Returns the table, the columns used and the parsed recipe, so the caller
+    can show the column choice and re-parse when the user changes it. Raises
+    ValueError with a message fit to show when the file cannot be used at
+    all. Nothing is written here, so a rejected file leaves the library
+    exactly as it was.
+    """
+    table = read_table(path)
+    if len(table.headers) < 2:
+        raise ValueError("That file needs a material column and an amount column")
+
+    guessed_name, guessed_amount = guess_columns(table.headers)
+    chosen_name = guessed_name if name_column is None else name_column
+    chosen_amount = guessed_amount if amount_column is None else amount_column
+    if chosen_name == chosen_amount:
+        raise ValueError("The material and amount columns must be different")
+
+    if recipe_name is None:
+        recipe_name = Path(path).stem or None
+    parsed = parse_recipe_table(table, chosen_name, chosen_amount, recipe_name)
+    if not parsed.rows:
+        raise ValueError(
+            "No row in that file has both a material name and a number amount"
+        )
+    return table, (chosen_name, chosen_amount), parsed

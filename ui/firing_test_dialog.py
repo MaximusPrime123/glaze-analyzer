@@ -45,6 +45,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QFileDialog,
+    QInputDialog,
     QSpinBox,
     QDoubleSpinBox,
     QMessageBox,
@@ -68,6 +69,7 @@ from core.layering import (
     normalize_order,
 )
 from core import recipe_files
+from core.firing_photos import clean_caption, photo_label
 from core.firings import (
     Firing,
     attach_test,
@@ -108,6 +110,11 @@ class FiringTestDialog(ScreenFittingDialog):
         self._recipe_id = recipe_id
         self._existing_test = existing_test
         self._photo_paths: list[str] = list(existing_test.photo_paths) if existing_test else []
+        # Captions are staged with the paths and saved in the same row, so a
+        # cancelled dialog leaves the stored captions alone.
+        self._photo_captions: dict[str, str] = (
+            dict(existing_test.photo_captions) if existing_test else {}
+        )
         self.saved_test: Optional[FiringTest] = None
         # Injectable so a suite can answer without a modal box. The default
         # asks and treats Cancel as the answer.
@@ -345,11 +352,21 @@ class FiringTestDialog(ScreenFittingDialog):
         view_photo_btn.clicked.connect(self._on_view_photo)
         remove_photo_btn = QPushButton("Remove", self)
         remove_photo_btn.clicked.connect(self._on_remove_photo)
+        caption_photo_btn = QPushButton("Caption…", self)
+        caption_photo_btn.setToolTip("Name what this photo shows, e.g. \"rim\" or \"crazing close-up\"")
+        caption_photo_btn.clicked.connect(self._on_edit_caption)
+        earlier_photo_btn = QPushButton("Move earlier", self)
+        earlier_photo_btn.clicked.connect(lambda: self._on_move_photo(-1))
+        later_photo_btn = QPushButton("Move later", self)
+        later_photo_btn.clicked.connect(lambda: self._on_move_photo(1))
 
         photo_buttons = QHBoxLayout()
         photo_buttons.addWidget(add_photo_btn)
         photo_buttons.addWidget(view_photo_btn)
         photo_buttons.addWidget(remove_photo_btn)
+        photo_buttons.addWidget(caption_photo_btn)
+        photo_buttons.addWidget(earlier_photo_btn)
+        photo_buttons.addWidget(later_photo_btn)
         photo_buttons.addStretch(1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self)
@@ -564,11 +581,15 @@ class FiringTestDialog(ScreenFittingDialog):
     # -- photos -----------------------------------------------------------------
 
     def _refresh_photo_list(self) -> None:
+        """One row per photo: its file name, then its caption."""
+        selected = self.photo_list.currentRow()
         self.photo_list.clear()
         for rel_path in self._photo_paths:
-            item = QListWidgetItem(Path(rel_path).name)
+            item = QListWidgetItem(photo_label(rel_path, self._photo_captions.get(rel_path, "")))
             item.setData(Qt.ItemDataRole.UserRole, rel_path)
             self.photo_list.addItem(item)
+        if 0 <= selected < self.photo_list.count():
+            self.photo_list.setCurrentRow(selected)
 
     def _on_add_photo(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Attach photo", "", PHOTO_FILE_FILTER)
@@ -607,7 +628,43 @@ class FiringTestDialog(ScreenFittingDialog):
             report_write_failure(self, "Couldn't remove photo", exc)
             return
         self._photo_paths.remove(rel_path)
+        self._photo_captions.pop(rel_path, None)
         self._refresh_photo_list()
+
+    def _on_edit_caption(self) -> None:
+        item = self.photo_list.currentItem()
+        if item is None:
+            return
+        rel_path = item.data(Qt.ItemDataRole.UserRole)
+        text, accepted = QInputDialog.getText(
+            self,
+            "Photo caption",
+            "What does this photo show?",
+            QLineEdit.EchoMode.Normal,
+            self._photo_captions.get(rel_path, ""),
+        )
+        if not accepted:
+            return
+        caption = clean_caption(text)
+        if caption:
+            self._photo_captions[rel_path] = caption
+        else:
+            self._photo_captions.pop(rel_path, None)
+        self._refresh_photo_list()
+
+    def _on_move_photo(self, delta: int) -> None:
+        """Move the selected photo one place; the ends are no-ops."""
+        item = self.photo_list.currentItem()
+        if item is None:
+            return
+        rel_path = item.data(Qt.ItemDataRole.UserRole)
+        index = self._photo_paths.index(rel_path)
+        target = index + delta
+        if target < 0 or target >= len(self._photo_paths):
+            return
+        self._photo_paths.insert(target, self._photo_paths.pop(index))
+        self._refresh_photo_list()
+        self.photo_list.setCurrentRow(target)
 
     # -- save ----------------------------------------------------------------
 
@@ -676,6 +733,7 @@ class FiringTestDialog(ScreenFittingDialog):
             defects=self._collected_defects(),
             notes=self.notes_edit.toPlainText().strip(),
             photo_paths=list(self._photo_paths),
+            photo_captions=dict(self._photo_captions),
             clay_body_id=self.clay_body_combo.currentData(),
             application=self.application_combo.currentText().strip(),
             coats=self.coats_spin.value() or None,

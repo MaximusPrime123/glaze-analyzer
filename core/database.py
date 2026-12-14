@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -226,7 +226,8 @@ CREATE TABLE IF NOT EXISTS firing_tests (
     schedule_json       TEXT NOT NULL DEFAULT '[]',          -- JSON list of {"rate_c_per_hour", "target_c", "hold_min"}
     defects             TEXT NOT NULL DEFAULT '[]',           -- JSON list of strings, e.g. ["Crazing", "Pinholing"]
     notes               TEXT DEFAULT '',
-    photo_paths         TEXT NOT NULL DEFAULT '[]',            -- JSON list of paths, relative to the database's own directory
+    photo_paths         TEXT NOT NULL DEFAULT '[]',            -- JSON list of paths, relative to the database's own directory; their order is the display order
+    photo_captions      TEXT NOT NULL DEFAULT '{}',            -- JSON object: photo path -> caption (schema 16), so a caption follows its photo through a reorder
     created_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -539,6 +540,9 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "water_absorption_percent": "water_absorption_percent REAL",
         "schedule_json": "schedule_json TEXT NOT NULL DEFAULT '[]'",
         "firing_id": "firing_id INTEGER REFERENCES firings(id) ON DELETE SET NULL",
+        # Per-photo captions (schema 16). An older row has none, which reads
+        # as "every photo uncaptioned" -- the photos themselves are untouched.
+        "photo_captions": "photo_captions TEXT NOT NULL DEFAULT '{}'",
     })
     # Recipe lineage, a chosen result photo, and the date a batch was mixed.
     # These are written through dedicated helpers (models.set_recipe_parent,

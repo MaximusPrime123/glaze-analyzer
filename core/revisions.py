@@ -24,6 +24,7 @@ revision.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, Optional
 
@@ -45,6 +46,51 @@ _SIMPLE_FIELDS: tuple[tuple[str, str], ...] = (
 
 def format_amount(amount: float, amount_unit: str) -> str:
     return f"{amount:g}%" if amount_unit == "percent" else f"{amount:g} g"
+
+
+@dataclass(frozen=True)
+class SnapshotChange:
+    """One row of a revision comparison: a field or ingredient and its values.
+
+    `label` names the thing in the table's first column (a header field such as
+    "batch weight", or a material), `before` and `after` are its value in the
+    older and newer save, and `kind` says what happened to it: "changed",
+    "added", "removed", "moved" or "same" (an unchanged row, shown only for
+    context). `line` keeps the wording `diff_snapshots` has always produced, so
+    the table and the text summary cannot tell different stories; it is empty
+    on a "same" row.
+    """
+
+    label: str
+    before: str
+    after: str
+    kind: str
+    line: str = ""
+
+    @property
+    def changed(self) -> bool:
+        """True unless this row is an unchanged value shown for context."""
+        return self.kind != "same"
+
+
+# How a material row's section reads in a side-by-side table.
+_SECTION_LABELS: dict[bool, str] = {False: "glaze materials", True: "colorants"}
+
+# A note can run to several paragraphs; a comparison cell shows its start.
+_NOTE_CHARS = 80
+
+
+def _shown(value: Any) -> str:
+    """A header value as the table shows it, with an empty one spelled out."""
+    return str(value) if value not in (None, "") else "(none)"
+
+
+def _short_text(value: Any, limit: int = _NOTE_CHARS) -> str:
+    """A note collapsed to one line and cut, because a cell cannot hold it all."""
+    collapsed = " ".join(str(value or "").split())
+    if len(collapsed) <= limit:
+        return collapsed or "(none)"
+    return collapsed[: limit - 3].rstrip() + "..."
 
 
 def _field_line(old: dict[str, Any], new: dict[str, Any], key: str, label: str) -> Optional[str]:
@@ -202,6 +248,111 @@ def _material_label(item: dict[str, Any], material_names: Optional[dict[int, str
     return item.get("material_name") or f"Material {item['material_id']}"
 
 
+def compare_snapshots(
+    old: dict[str, Any],
+    new: dict[str, Any],
+    material_names: Optional[dict[int, str]] = None,
+    include_unchanged: bool = False,
+) -> list[SnapshotChange]:
+    """The differences between two saved states as table rows, oldest first.
+
+    By default only what changed comes back, in the same order and wording as
+    `diff_snapshots`. With `include_unchanged` every header field and every
+    ingredient that appears in both saves is returned too, marked "same", so a
+    side-by-side view can show the whole formulation and highlight the rows
+    that moved. Ordering is fixed (header fields, batch, notes, then
+    ingredients by material id) so two calls always line up the same way.
+    """
+    rows: list[SnapshotChange] = []
+
+    def add(row: SnapshotChange) -> None:
+        if row.changed or include_unchanged:
+            rows.append(row)
+
+    for key, label in _SIMPLE_FIELDS:
+        before_value = old.get(key, "")
+        after_value = new.get(key, "")
+        same = before_value == after_value
+        add(
+            SnapshotChange(
+                label=label,
+                before=_shown(before_value),
+                after=_shown(after_value),
+                kind="same" if same else "changed",
+                line="" if same else (_field_line(old, new, key, label) or ""),
+            )
+        )
+
+    before_batch = (old.get("batch_weight") or 0.0, old.get("batch_weight_unit", ""))
+    after_batch = (new.get("batch_weight") or 0.0, new.get("batch_weight_unit", ""))
+    same_batch = before_batch == after_batch
+    add(
+        SnapshotChange(
+            label="batch weight",
+            before=f"{before_batch[0]:g} {before_batch[1]}".strip(),
+            after=f"{after_batch[0]:g} {after_batch[1]}".strip(),
+            kind="same" if same_batch else "changed",
+            line="" if same_batch else (_batch_line(old, new) or ""),
+        )
+    )
+
+    notes_line = _field_line(old, new, "notes", "notes")
+    add(
+        SnapshotChange(
+            label="notes",
+            before=_short_text(old.get("notes")),
+            after=_short_text(new.get("notes")),
+            kind="changed" if notes_line else "same",
+            line=notes_line or "",
+        )
+    )
+
+    old_items = _items_by_id(old)
+    new_items = _items_by_id(new)
+
+    for material_id in sorted(set(old_items) | set(new_items)):
+        before = old_items.get(material_id)
+        after = new_items.get(material_id)
+        if before is None:
+            label = _material_label(after, material_names)
+            amount = format_amount(after["amount"], after["amount_unit"])
+            add(SnapshotChange(label, "(none)", amount, "added", f"+ {label} {amount}"))
+        elif after is None:
+            label = _material_label(before, material_names)
+            amount = format_amount(before["amount"], before["amount_unit"])
+            add(SnapshotChange(label, amount, "(none)", "removed", f"- {label} {amount}"))
+        else:
+            label = _material_label(after, material_names)
+            before_amount = format_amount(before["amount"], before["amount_unit"])
+            after_amount = format_amount(after["amount"], after["amount_unit"])
+            same_amount = before["amount"] == after["amount"]
+            same_section = bool(before.get("is_addition")) == bool(after.get("is_addition"))
+            if not same_amount:
+                add(
+                    SnapshotChange(
+                        label,
+                        before_amount,
+                        after_amount,
+                        "changed",
+                        f"{label}: {before_amount} -> {after_amount}",
+                    )
+                )
+            if not same_section:
+                where = _SECTION_LABELS[bool(after.get("is_addition"))]
+                add(
+                    SnapshotChange(
+                        label,
+                        _SECTION_LABELS[bool(before.get("is_addition"))],
+                        where,
+                        "moved",
+                        f"{label}: moved to {where}",
+                    )
+                )
+            if same_amount and same_section:
+                add(SnapshotChange(label, before_amount, after_amount, "same"))
+    return rows
+
+
 def diff_snapshots(
     old: dict[str, Any],
     new: dict[str, Any],
@@ -212,39 +363,12 @@ def diff_snapshots(
     Returns one line per change, e.g. `+ EPK Kaolin 20%`,
     `- Silica 25%`, `EPK Kaolin: 20% -> 25%`, `batch weight: 1000 g -> 2000 g`.
     An empty list means the two saves hold the same formulation.
+
+    The lines are `compare_snapshots`' own wording, so the one-line summary and
+    the side-by-side table can never disagree.
     """
-    lines: list[str] = []
-    for key, label in _SIMPLE_FIELDS:
-        line = _field_line(old, new, key, label)
-        if line:
-            lines.append(line)
-    batch_line = _batch_line(old, new)
-    if batch_line:
-        lines.append(batch_line)
-    notes_line = _field_line(old, new, "notes", "notes")
-    if notes_line:
-        lines.append(notes_line)
-
-    old_items = _items_by_id(old)
-    new_items = _items_by_id(new)
-
-    for material_id in sorted(set(old_items) | set(new_items)):
-        before = old_items.get(material_id)
-        after = new_items.get(material_id)
-        if before is None:
-            label = _material_label(after, material_names)
-            lines.append(f"+ {label} {format_amount(after['amount'], after['amount_unit'])}")
-        elif after is None:
-            label = _material_label(before, material_names)
-            lines.append(f"- {label} {format_amount(before['amount'], before['amount_unit'])}")
-        else:
-            label = _material_label(after, material_names)
-            if before["amount"] != after["amount"]:
-                lines.append(
-                    f"{label}: {format_amount(before['amount'], before['amount_unit'])}"
-                    f" -> {format_amount(after['amount'], after['amount_unit'])}"
-                )
-            if bool(before.get("is_addition")) != bool(after.get("is_addition")):
-                where = "colorants" if after.get("is_addition") else "glaze materials"
-                lines.append(f"{label}: moved to {where}")
-    return lines
+    return [
+        row.line
+        for row in compare_snapshots(old, new, material_names=material_names)
+        if row.changed
+    ]

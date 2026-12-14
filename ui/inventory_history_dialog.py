@@ -51,6 +51,14 @@ class InventoryHistoryDialog(QDialog):
 
         self.table = QTableWidget(0, 5, self)
         self.table.setHorizontalHeaderLabels(["When", "Change", "Balance after", "Reason", "Note"])
+        # Nothing on this table has a visible label, so the name and the column
+        # list are what a screen reader has to go on.
+        self.table.setAccessibleName(f"Stock movements for {material_name}")
+        self.table.setAccessibleDescription(
+            "One row per movement, newest first: when it happened, the change, the "
+            "balance it left, the reason and the note. The balance is blank when "
+            "the history window is partial."
+        )
         # The three facts on the left take only the width their values need;
         # the reason and note share the rest.
         compact_table(self.table, fit_columns=(0, 1, 2), stretch_columns=(3, 4))
@@ -59,9 +67,18 @@ class InventoryHistoryDialog(QDialog):
 
         self.summary_label = QLabel(self)
         self.summary_label.setWordWrap(True)
+        self.summary_label.setAccessibleName("Balance summary")
+        self.summary_label.setAccessibleDescription(
+            "The stored quantity compared with the movements listed above. A "
+            "difference is stated in words, not only in the colour."
+        )
 
         self.caption_label = QLabel(self)
         self.caption_label.setWordWrap(True)
+        self.caption_label.setAccessibleName("About stock history")
+        self.caption_label.setAccessibleDescription(
+            "Explains which changes are recorded and what a balance with no reason means."
+        )
         self.caption_label.setStyleSheet("color: #666; font-size: 11px;")
         self.caption_label.setText(
             "Every purchase, batch deduction and hand adjustment is recorded here. "
@@ -70,6 +87,9 @@ class InventoryHistoryDialog(QDialog):
         )
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=self)
+        close_button = buttons.button(QDialogButtonBox.StandardButton.Close)
+        if close_button is not None:
+            close_button.setAccessibleName("Close the stock history")
         buttons.rejected.connect(self.reject)
         buttons.clicked.connect(self.accept)
 
@@ -125,8 +145,8 @@ class InventoryHistoryDialog(QDialog):
             )
         elif stored is not None and ledger is not None and abs(stored - ledger) > 1e-6:
             self.summary_label.setText(
-                f"On hand {stored:g} {unit}, but these movements add up to {ledger:g} {unit}. "
-                "The difference has no recorded reason."
+                f"Needs a look: on hand {stored:g} {unit}, but these movements add up "
+                f"to {ledger:g} {unit}. The difference has no recorded reason."
             )
         else:
             self.summary_label.setText(

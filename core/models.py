@@ -169,6 +169,25 @@ class Recipe:
         return sum(item.amount for item in self.items)
 
 
+def _json_object_column(row: sqlite3.Row, column: str) -> dict[str, str]:
+    """Read a JSON-object column, tolerating a row from before it existed.
+
+    init_db adds the column to every stored database, so the guard only covers
+    a row built by hand in an older shape (and a hand-edited database).
+    """
+    try:
+        raw = row[column]
+    except (IndexError, KeyError):
+        return {}
+    try:
+        value = json.loads(raw or "{}")
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(value, dict):
+        return {}
+    return {str(key): str(caption) for key, caption in value.items()}
+
+
 @dataclass
 class FiringTest:
     """One test-firing of a recipe (Phase 5) -- a recipe can have any
@@ -183,7 +202,10 @@ class FiringTest:
     surface_result: str = ""
     defects: list[str] = field(default_factory=list)
     notes: str = ""
-    photo_paths: list[str] = field(default_factory=list)  # paths relative to the db's own directory -- see core.recipe_files
+    photo_paths: list[str] = field(default_factory=list)  # paths relative to the db's own directory -- see core.recipe_files; list order is the display order
+    # Per-photo captions, by path, so a caption stays with its own photo when
+    # the list is reordered -- see core.firing_photos.
+    photo_captions: dict[str, str] = field(default_factory=dict)
     created_at: Optional[str] = None
     # What it was tested ON. Crazing and shivering are properties of the
     # glaze/body pair, so a firing result is uninterpretable without it.
@@ -221,6 +243,7 @@ class FiringTest:
             defects=json.loads(row["defects"]),
             notes=row["notes"],
             photo_paths=json.loads(row["photo_paths"]),
+            photo_captions=_json_object_column(row, "photo_captions"),
             created_at=row["created_at"],
             clay_body_id=row["clay_body_id"],
             application=row["application"],
@@ -887,10 +910,10 @@ def add_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> int:
         """
         INSERT INTO firing_tests
             (recipe_id, date_fired, cone_fired, atmosphere, surface_result, defects, notes, photo_paths,
-             clay_body_id, application, coats, specific_gravity, top_recipe_id, base_coats,
-             top_coats, layer_order, recipe_revision_id,
+             photo_captions, clay_body_id, application, coats, specific_gravity, top_recipe_id,
+             base_coats, top_coats, layer_order, recipe_revision_id,
              shrinkage_percent, water_absorption_percent, schedule_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             ft.recipe_id,
@@ -901,6 +924,7 @@ def add_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> int:
             json.dumps(ft.defects),
             ft.notes,
             json.dumps(ft.photo_paths),
+            json.dumps(ft.photo_captions),
             ft.clay_body_id,
             ft.application,
             ft.coats,
@@ -974,7 +998,7 @@ def update_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> None:
         """
         UPDATE firing_tests SET
             date_fired = ?, cone_fired = ?, atmosphere = ?, surface_result = ?,
-            defects = ?, notes = ?, photo_paths = ?,
+            defects = ?, notes = ?, photo_paths = ?, photo_captions = ?,
             clay_body_id = ?, application = ?, coats = ?, specific_gravity = ?,
             top_recipe_id = ?, base_coats = ?, top_coats = ?, layer_order = ?,
             recipe_revision_id = ?, shrinkage_percent = ?, water_absorption_percent = ?,
@@ -989,6 +1013,7 @@ def update_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> None:
             json.dumps(ft.defects),
             ft.notes,
             json.dumps(ft.photo_paths),
+            json.dumps(ft.photo_captions),
             ft.clay_body_id,
             ft.application,
             ft.coats,

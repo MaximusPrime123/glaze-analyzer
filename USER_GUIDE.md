@@ -521,6 +521,12 @@ card export.
 **Photo gallery** under the table shows all photos across the recipe's firings,
 with previous and next.
 
+**Captions and order.** Type a caption for the photo on screen in the box under
+the gallery, then press **Save caption**. **Move earlier** and **Move later**
+change the order of the photos of one firing test; the buttons switch off at
+the ends. The caption and the order are kept when you open the test again, and
+each photo row in the firing form shows its caption after the file name.
+
 ## 13. Kiln log and kiln loads
 
 **Kiln Log tab** is the other view of the same data: every firing test in the
@@ -588,6 +594,12 @@ normal save, so it is itself recorded and can be undone.
 
 History is written only when a save actually changes the formulation. Saving
 without changes does not add a version.
+
+**Side by side.** The window compares two versions in a table: the field, the
+older value and the newer value. Changed rows are marked, and the tooltip holds
+the one-line summary. Pick the two versions in the **Compare … with …** lists;
+the newest pair shows at once. Select a version in the list and the pickers
+point at it and the save before it.
 
 **Edit → Undo bulk change…** covers the bulk operations: material merges and
 material imports. It lists recent ones and rolls back the one you pick.
@@ -692,7 +704,10 @@ Columns: name, aliases, category, verified flag, oxide analysis, cost.
 - **Add material…**: name, aliases, category, oxide analysis (one row per
   oxide), LOI, optional cost, source notes, and a verified flag. **+ Add oxide
   row** adds a line. **Add to analysis** adds a compound such as a frit or a
-  stain's declared breakdown.
+  stain's declared breakdown. **Find analysis** searches your library and the
+  starter list for a name you type; **Use this analysis** fills the oxide rows,
+  the LOI and the category, and the name and notes only when they are empty. A
+  name nothing matches says so and changes nothing.
 - **Edit** on a row opens the same form, filled in. Editing a seeded material
   keeps its verified flag and its usage count, so a typo fix does not demote it.
 - **Delete** checks first whether a recipe uses the material, and names the
@@ -817,7 +832,11 @@ you had open is not touched.
 
 **File → Import recipe from text…** or **Ctrl+I**.
 
-1. Paste the recipe, or press **Open a file…**.
+1. Paste the recipe, or press **Open a file…**. To read a table from a
+   spreadsheet, press **Import a table…**: the program picks the material and
+   amount columns from the header row, and the **Material column** and **Amount
+   column** lists change the pick. Amounts may carry a unit or a comma: `25`,
+   `25%`, `250 g`, `0.5 kg`, `4 oz`, `1,250`.
 2. The preview shows every row with a guessed material, an amount and a section
    choice: **Glaze material**, **Colorant** or **Skip**.
 3. Fix any material the program guessed wrongly. Rows it could not match are
@@ -832,6 +851,15 @@ Text it understands includes `Silica 25`, `Silica: 25`, `Silica 25%`,
 **Recipes from the phone**
 
 The phone app can save a recipe and send it back to this program.
+
+**Sending your recipes to the phone.** Open **File → Import phone recipes…**
+and press **Send my recipes to the phone…**. The window asks where to save a
+file named `desktop-recipes-YYYY-MM-DD.json`, then writes the recipes it can. A
+row with no amount and a recipe with no rows are left out, and the window says
+how many recipes it wrote and how many it left out. Send that file to the
+phone. If you change a recipe here after the export, your copy is kept when
+that file comes back: the window shows it as changed here since the last
+import.
 
 1. On the phone, open **Saved recipes** and tap **Export…**. The phone saves a
    file named `phone-recipes-YYYY-MM-DD.json`. Before it writes the file, the
@@ -1161,6 +1189,11 @@ old machine, import on the new one.
 - **Autosave drafts every**: seconds between recovery-draft saves for an edited
   recipe that is not saved yet.
 - **Reopen the recipe that was open last time**: on or off.
+
+Every control in this window, and in the **Stock history** window, has a name
+that a screen reader announces, a visible label, and a keyboard order that
+follows the form from top to bottom. A balance that does not match its
+movements says so in words, so the colour is not the only clue.
 
 ## 38. Keyboard shortcuts
 

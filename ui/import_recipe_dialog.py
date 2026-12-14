@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
 
 from core.glazy import parse_glazy
 from core.models import Material
-from core.recipe_import import GRAMS, PERCENT
+from core.recipe_import import GRAMS, PERCENT, parse_recipe_file, parse_recipe_table
 from ui.add_material_dialog import AddMaterialDialog
 from ui.material_search_field import MaterialSearchField
 from ui.materials_cache import MaterialsCache
@@ -59,6 +59,10 @@ class ImportRecipeDialog(ScreenFittingDialog):
         self.unit_mode = PERCENT
         self.suggested_name: Optional[str] = None
         self.suggested_cone: Optional[str] = None
+        # Set while a spreadsheet is loaded: the preview then comes from its
+        # chosen columns instead of the paste box.
+        self._table = None
+        self._table_name: Optional[str] = None
 
         self.setWindowTitle("Import recipe from text")
         self.resize(780, 620)
@@ -107,17 +111,43 @@ class ImportRecipeDialog(ScreenFittingDialog):
         self._parse_timer.setInterval(300)
         self._parse_timer.timeout.connect(self._rebuild_preview)
         self.text_edit.textChanged.connect(self._parse_timer.start)
+        self.text_edit.textChanged.connect(self._leave_table_mode)
 
         open_button = QPushButton("Open a file…", self)
         open_button.setToolTip("Read a Glazy YAML or GlazeChem text file into the box")
         open_button.clicked.connect(self._on_open_file)
+        table_button = QPushButton("Import a table…", self)
+        table_button.setToolTip(
+            "Read a .csv or .xlsx recipe table: one column of materials, one of amounts"
+        )
+        table_button.clicked.connect(self._on_import_table)
         heading = QHBoxLayout()
         heading.addWidget(QLabel("Paste recipe text:", self))
         heading.addStretch(1)
         heading.addWidget(open_button)
+        heading.addWidget(table_button)
+
+        # A sheet usually has more columns than the two the import needs, so
+        # the guess is shown and can be corrected before the preview is used.
+        self._columns_row = QWidget(self)
+        columns = QHBoxLayout(self._columns_row)
+        columns.setContentsMargins(0, 0, 0, 0)
+        self._file_label = QLabel("", self._columns_row)
+        self._file_label.setStyleSheet("color: #666; font-size: 11px;")
+        self.name_column = QComboBox(self._columns_row)
+        self.amount_column = QComboBox(self._columns_row)
+        columns.addWidget(QLabel("Material column:", self._columns_row))
+        columns.addWidget(self.name_column)
+        columns.addWidget(QLabel("Amount column:", self._columns_row))
+        columns.addWidget(self.amount_column)
+        columns.addWidget(self._file_label, 1)
+        self._columns_row.setVisible(False)
+        self.name_column.currentIndexChanged.connect(self._on_columns_changed)
+        self.amount_column.currentIndexChanged.connect(self._on_columns_changed)
 
         layout = QVBoxLayout(self)
         layout.addLayout(heading)
+        layout.addWidget(self._columns_row)
         layout.addWidget(self.text_edit, 1)
         layout.addWidget(
             QLabel("Preview -- correct any material that matched wrongly:", self)
@@ -145,9 +175,66 @@ class ImportRecipeDialog(ScreenFittingDialog):
             return
         self.text_edit.setPlainText(text)
 
+    def _on_import_table(self) -> None:
+        """Read a .csv/.xlsx recipe table into the same preview."""
+        chosen, _selected_filter = QFileDialog.getOpenFileName(
+            self,
+            "Import a recipe table",
+            "",
+            "Spreadsheets and text (*.csv *.xlsx *.tsv *.txt);;All files (*)",
+        )
+        if not chosen:
+            return
+        try:
+            table, columns, parsed = parse_recipe_file(chosen)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Couldn't read that file", str(exc))
+            return
+
+        self._table = table
+        self._table_name = Path(chosen).stem or None
+        self._file_label.setText(Path(chosen).name)
+        self._fill_column_boxes(table.headers, columns)
+        self._columns_row.setVisible(True)
+        self._show_parsed(parsed)
+
+    def _fill_column_boxes(self, headers: list[str], columns: tuple[int, int]) -> None:
+        for combo in (self.name_column, self.amount_column):
+            combo.blockSignals(True)
+            combo.clear()
+            for index, header in enumerate(headers):
+                combo.addItem(header.strip() or f"Column {index + 1}", index)
+            combo.blockSignals(False)
+        self.name_column.setCurrentIndex(columns[0])
+        self.amount_column.setCurrentIndex(columns[1])
+
+    def _on_columns_changed(self) -> None:
+        """Re-read the loaded sheet when the column choice changes."""
+        if self._table is None:
+            return
+        try:
+            parsed = parse_recipe_table(
+                self._table,
+                self.name_column.currentIndex(),
+                self.amount_column.currentIndex(),
+                self._table_name,
+            )
+        except ValueError as exc:
+            QMessageBox.warning(self, "Can't read those columns", str(exc))
+            return
+        self._show_parsed(parsed)
+
+    def _leave_table_mode(self) -> None:
+        """Typing in the box goes back to reading the text, not the file."""
+        if self._table is not None:
+            self._table = None
+            self._columns_row.setVisible(False)
+
     def _rebuild_preview(self) -> None:
         recipes = parse_glazy(self.text_edit.toPlainText())
-        parsed = recipes[0]
+        self._show_parsed(recipes[0], len(recipes) - 1)
+
+    def _show_parsed(self, parsed, extra_recipes: int = 0) -> None:
         self.suggested_name = parsed.name
         self.suggested_cone = parsed.cone
 
@@ -207,7 +294,7 @@ class ImportRecipeDialog(ScreenFittingDialog):
 
         self.preview.resizeRowsToContents()
         self._update_summary(
-            parsed, mode, unmatched, mixed_units, left_out_weights, len(recipes) - 1
+            parsed, mode, unmatched, mixed_units, left_out_weights, extra_recipes
         )
 
     def _update_summary(

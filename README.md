@@ -2244,7 +2244,25 @@ The main window also fits a short screen. The tabs and the editor ask
 for more height than a 768-pixel screen gives, so their content now goes
 in a scroll area and the window stops at the screen edge. The status bar
 stays visible instead of hiding under the task bar.
-All 4384 automated checks pass across 85 suites.
+
+The six follow-ups from that pass are in. **Send my recipes to the phone...**
+inside the phone import window writes the `glaze-phone-recipes` file the
+importer reads (`build_export` / `write_export` in `core/phone_import.py`),
+records each recipe it sends in `phone_imports` through `_remember`, and so
+reports a recipe changed here after an export as a conflict instead of
+overwriting it. **Find analysis** on the add and edit material forms matches a
+typed name against this library and the starter list (`core/material_lookup.py`)
+and fills the oxide rows, the LOI and the category. **File -> Recipe history...**
+now compares two saves side by side: `compare_snapshots` returns one row per
+field with the older and the newer value, and the old one-line diff is built
+from the same rows so the two cannot disagree. A firing photo takes a caption
+and moves earlier or later inside its own test (schema 16,
+`firing_tests.photo_captions`, keyed by photo path so a caption follows its
+photo). **Import a table...** reads a recipe out of a CSV or XLSX header row,
+reusing `core.material_import.read_table`, and lets the user re-pick the
+material and amount columns. The accessibility pass now also covers
+**Preferences** and the stock history window.
+All 4669 automated checks pass across 91 suites.
 
 ## Not built yet / known limitations
 
@@ -2254,20 +2272,19 @@ skipped (flagged as such when its phase was built, per the brief's own
 durability triangle rendering, the other stretch goal flagged at the
 same time, was since added post-Phase-5 (see above). Editing or
 deleting an existing material's chemistry data has an edit flow
-(Materials Database tab); editing/deleting a *firing test* does too,
-but there's currently no edit for a firing test's individual photo
-captions/ordering beyond add/remove.
+(Materials Database tab); editing/deleting a *firing test* does too.
 
 The eighteen-item pass above removed most of the remaining list. What is
-still deliberately missing: a firing test's individual photos cannot be
-captioned or reordered (only added/removed); revisions show a one-line-per-
-change diff rather than a side-by-side comparison; the XLSX reader covers the
-first worksheet only (no `.xls`, merged cells or date cells); and **recipe**
-import still reads pasted text only -- the spreadsheet importer is for
-*materials*, so pulling a recipe table out of a file still needs its own
-column-mapping decision. The seeded material list (`core/seed_data.py`) remains
-the chemistry engine's baseline; the bundled `Ceramic_materials.xlsx` is now
-importable but is still kept as reference rather than imported automatically.
+still deliberately missing: the XLSX reader covers the first worksheet only
+(no `.xls`, merged cells or date cells); a recipe table needs a header row and
+two recognisable columns, and a badly named file is fixed by picking the
+material and amount columns rather than by mapping every column; desktop-to-
+phone export writes a file the user sends themselves, because there is no
+direct transfer between the two machines; and a photo's caption and order
+belong to the firing test that holds it. The seeded material list
+(`core/seed_data.py`) remains the chemistry engine's baseline; the bundled
+`Ceramic_materials.xlsx` is now importable but is still kept as reference
+rather than imported automatically.
 
 The firing-time fit warning covers the body recorded on the test; a
 firing saved without a body cannot be checked against the pairing's history.
@@ -2275,5 +2292,6 @@ The unified archive deliberately leaves out
 `inventory_movements` and `undo_journal` (both are local working history), the
 `buckets` table (a bucket is a local stock record, and its amounts change
 every session), the `suppliers` table and its inventory link (a supplier list
-is local to one studio's buying habits) and orphan photos. And the accessibility pass covered the previous pass's dialogs,
-not Preferences or Stock history.
+is local to one studio's buying habits) and orphan photos. And the accessibility pass now covers Preferences
+and the stock history window too; the main window's older panels (editor,
+inventory, chemistry, recipe log) are still unnamed.

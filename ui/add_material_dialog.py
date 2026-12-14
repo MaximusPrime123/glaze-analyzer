@@ -51,6 +51,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.material_lookup import AnalysisMatch, find_analyses
 from core.models import Material, add_material, update_material
 from ui.error_reporting import report_write_failure
 from core.chemistry import reference_data as ref
@@ -79,7 +80,9 @@ class AddMaterialDialog(ScreenFittingDialog):
         self.created_material: Optional[Material] = None
 
         self.setWindowTitle("Edit Material" if existing_material else "Add New Material")
-        self.resize(480, 560 if existing_material else 520)
+        # The lookup rows add height; the screen fitter still caps the window
+        # and scrolls the form when the screen has less room.
+        self.resize(480, 620 if existing_material else 580)
 
         self.name_edit = QLineEdit(existing_material.name if existing_material else initial_name, self)
         self.category_combo = QComboBox(self)
@@ -92,10 +95,55 @@ class AddMaterialDialog(ScreenFittingDialog):
         if existing_material:
             self.aliases_edit.setText(", ".join(existing_material.aliases))
 
+        # -- find a known analysis -----------------------------------------
+        # A supplier's data sheet is the usual place an analysis comes from,
+        # but many materials already have one in the library or in the
+        # bundled reference list. Looking the name up saves retyping six
+        # oxide numbers and the LOI, which is where typos get in.
+        self._lookup_matches: list[AnalysisMatch] = []
+        self.lookup_edit = QLineEdit(self)
+        self.lookup_edit.setPlaceholderText("material name, e.g. Whiting")
+        self.lookup_edit.setClearButtonEnabled(True)
+        self.lookup_edit.returnPressed.connect(self._on_lookup)
+        self.lookup_button = QPushButton("Find", self)
+        self.lookup_button.setToolTip(
+            "Look for a saved or reference analysis with this name"
+        )
+        self.lookup_button.clicked.connect(self._on_lookup)
+        self.lookup_combo = QComboBox(self)
+        self.lookup_combo.setEnabled(False)
+        self.lookup_use_button = QPushButton("Use this analysis", self)
+        self.lookup_use_button.setEnabled(False)
+        self.lookup_use_button.setToolTip(
+            "Fill the oxide analysis, LOI and category from the chosen match"
+        )
+        self.lookup_use_button.clicked.connect(self._on_use_lookup)
+        self.lookup_status = QLabel(
+            "Type a name to fill the analysis from your library or the reference list.", self
+        )
+        self.lookup_status.setStyleSheet("color: #666;")
+        self.lookup_status.setWordWrap(True)
+
+        lookup_find_row = QHBoxLayout()
+        lookup_find_row.addWidget(self.lookup_edit, 1)
+        lookup_find_row.addWidget(self.lookup_button)
+
+        lookup_choice_row = QHBoxLayout()
+        lookup_choice_row.addWidget(self.lookup_combo, 1)
+        lookup_choice_row.addWidget(self.lookup_use_button)
+
+        lookup_box = QWidget(self)
+        lookup_layout = QVBoxLayout(lookup_box)
+        lookup_layout.setContentsMargins(0, 0, 0, 0)
+        lookup_layout.addLayout(lookup_find_row)
+        lookup_layout.addLayout(lookup_choice_row)
+        lookup_layout.addWidget(self.lookup_status)
+
         form = QFormLayout()
         form.addRow("Name *", self.name_edit)
         form.addRow("Category *", self.category_combo)
         form.addRow("Aliases", self.aliases_edit)
+        form.addRow("Find analysis", lookup_box)
 
         # -- oxide analysis table -----------------------------------------
         # 3 columns (Oxide, Weight %, remove button) rather than relying
@@ -268,6 +316,81 @@ class AddMaterialDialog(ScreenFittingDialog):
                 self._add_oxide_row(oxide, weight_pct)
         else:
             self._add_oxide_row()  # start with one empty row for convenience
+        self._update_total_label()
+
+    # -- find a known analysis ---------------------------------------------
+
+    def _on_lookup(self) -> None:
+        """List the saved and reference analyses that answer the typed name."""
+        query = self.lookup_edit.text().strip()
+        self._lookup_matches = []
+        self.lookup_combo.clear()
+        self.lookup_combo.setEnabled(False)
+        self.lookup_use_button.setEnabled(False)
+
+        if not query:
+            self.lookup_status.setText("Type a material name first, then choose Find.")
+            return
+
+        matches = find_analyses(query, self._cache.materials)
+        if not matches:
+            # Say it plainly, and leave every field as it was: a name the
+            # app does not know must not empty the form the user is filling.
+            self.lookup_status.setText(
+                f'No saved or reference analysis matches "{query}". Nothing was '
+                "changed -- type the numbers below, or add the oxides one row at a time."
+            )
+            return
+
+        self._lookup_matches = matches
+        for match in matches:
+            self.lookup_combo.addItem(match.label)
+        self.lookup_combo.setCurrentIndex(0)
+        self.lookup_combo.setEnabled(True)
+        self.lookup_use_button.setEnabled(True)
+        plural = "match" if len(matches) == 1 else "matches"
+        self.lookup_status.setText(
+            f"Found {len(matches)} {plural}. Pick one, then choose Use this analysis."
+        )
+
+    def _on_use_lookup(self) -> None:
+        """Fill the form from the chosen match."""
+        index = self.lookup_combo.currentIndex()
+        if not (0 <= index < len(self._lookup_matches)):
+            return
+        match = self._lookup_matches[index]
+        self._apply_match(match)
+        where = "your library" if match.source == "library" else "the reference list"
+        self.lookup_status.setText(
+            f"Filled the analysis from {match.name} in {where}. Check the numbers "
+            "against your supplier's sheet before saving."
+        )
+
+    def _apply_match(self, match: AnalysisMatch) -> None:
+        """Put a match's analysis into the form, replacing the oxide rows."""
+        # Only empty text fields are filled: the name and aliases the user
+        # typed are their own material's identity, and overwriting them
+        # would make two library entries of the same name.
+        if not self.name_edit.text().strip():
+            self.name_edit.setText(match.name)
+        if not self.aliases_edit.text().strip():
+            self.aliases_edit.setText(", ".join(match.aliases))
+        self.category_combo.setCurrentText(match.category)
+
+        self.oxide_table.setRowCount(0)
+        for oxide, weight_pct in match.oxide_analysis.items():
+            self._add_oxide_row(oxide, weight_pct)
+        if self.oxide_table.rowCount() == 0:
+            self._add_oxide_row()
+
+        if match.loi is None:
+            self.loi_enabled.setChecked(False)
+        else:
+            self.loi_enabled.setChecked(True)
+            self.loi_spin.setValue(match.loi)
+
+        if not self.source_notes_edit.toPlainText().strip():
+            self.source_notes_edit.setPlainText(match.source_notes)
         self._update_total_label()
 
     # -- raw material helper -----------------------------------------------
