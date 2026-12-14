@@ -320,6 +320,29 @@ try:
         dialog3.table.item(0, 3).checkState() == Qt.CheckState.Unchecked,
         str(dialog3.table.item(0, 3).checkState()),
     )
+    dialog3.table.selectRow(0)
+    app.processEvents()
+    check(
+        "an older row lists the rows its tick would change",
+        not dialog3.change_table.isHidden()
+        and [
+            dialog3.change_table.item(line, 0).text()
+            for line in range(dialog3.change_table.rowCount())
+        ]
+        == ["Silica"],
+        str([
+            dialog3.change_table.item(line, 0).text()
+            for line in range(dialog3.change_table.rowCount())
+        ]),
+    )
+    check(
+        "and it shows your copy and the older phone's",
+        dialog3.change_table.item(0, 1).text() == "30 %"
+        and dialog3.change_table.item(0, 2).text() == "12 %",
+        dialog3.change_table.item(0, 1).text()
+        + " / "
+        + dialog3.change_table.item(0, 2).text(),
+    )
     dialog3.do_import()
     check("the message says the older copy was kept",
           "1 older copy kept as it is" in messages.shown[-1], messages.shown[-1])

@@ -906,14 +906,15 @@ Things to know:
   phone**, that names every field and every material row the press would
   change, for example `Silica` `25 %` → `30 %`, a new row as `not in the mix` →
   `2 %`, and a row the phone leaves out as `removed`. A recipe whose copy
-  changed here shows the same table before you tick it, so you can read the
-  differences without answering the question first. The table and the
+  changed here, or one the phone saved before your copy, shows the same table
+  before you tick it, so you can read the differences without answering the
+  question first. The table and the
   sentence in the **Replace?** question come from one comparison, so they
   never name different rows. While the table shows, the line above it stays
   empty, because the table names the fields. Under it, an update names only
   the batch and the totals, like `At a batch of 1000 g. The base rows add up
-  to 30 %. The additions add 1 % more.`; a conflict shows no line there,
-  because nothing is written until you tick it. A longer table scrolls in its
+  to 30 %. The additions add 1 % more.`; a held-back recipe shows no line
+  there, because nothing is written until you tick it. A longer table scrolls in its
   own box.
 
 - The file says which material list it used. If it was the phone's built-in

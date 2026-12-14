@@ -2080,10 +2080,10 @@ leaves out is `removed`, its new one is `added`, a new amount is `moved`, and
 a row that only changes its addition mark says so. `planned_changes` adds the
 fields from `row.changes` and the unit line to that list, and
 `rows_changed_text` words the same entries as a sentence. It also answers for
-a conflict, which its own tick would turn into an update, so the user reads
-the rows before the replace question; the press still writes nothing for an
-unticked conflict, and the pane keeps only the table, since the rows line
-has nothing to write yet.
+a held-back row -- a conflict or an older copy -- which its own tick would
+turn into an update, so the user reads the rows before the replace question;
+the press still writes nothing while the tick is off, and the pane keeps only
+the table, since the rows line has nothing to write yet.
 
 The warning alone left the user nowhere to go, so the selected row offers the
 same kind of fix as a repeated material. `scale_to_hundred` gives every base
@@ -2279,7 +2279,7 @@ photo). **Import a table...** reads a recipe out of a CSV or XLSX header row,
 reusing `core.material_import.read_table`, and lets the user re-pick the
 material and amount columns. The accessibility pass now also covers
 **Preferences** and the stock history window.
-All 4702 automated checks pass across 91 suites.
+All 4706 automated checks pass across 91 suites.
 
 ## Not built yet / known limitations
 

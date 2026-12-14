@@ -408,6 +408,32 @@ def run_plan_checks() -> None:
         str(conflict_changes),
     )
 
+    print("== what a tick would change on an older copy ==")
+    timed = json.loads(text_of(PHONE_FILE))
+    timed["recipes"][0]["savedAt"] = 1765600000000
+    conn6 = seeded_conn("phone_import_older")
+    phone_import.apply_import(conn6, phone_import.parse_export(text_of(timed)))
+    older = json.loads(text_of(timed))
+    older["recipes"][0]["savedAt"] = 1765500000000
+    older["recipes"][0]["items"][0]["amount"] = 55.0
+    older_row = phone_import.plan_import(
+        conn6, phone_import.parse_export(text_of(older))
+    )[0]
+    check(
+        "the older file is held back",
+        older_row.effective_action == phone_import.OLD,
+        older_row.effective_action,
+    )
+    older_changes = {
+        what: (before, after)
+        for what, before, after in phone_import.planned_changes(conn6, older_row)
+    }
+    check(
+        "an older row lists the rows its tick would write",
+        older_changes.get("Nepheline Syenite") == ("47.3 %", "55 %"),
+        str(older_changes.get("Nepheline Syenite")),
+    )
+
     print("== a recipe that is already here ==")
     conn2 = seeded_conn("phone_import_same")
     existing_id = models.save_recipe(
