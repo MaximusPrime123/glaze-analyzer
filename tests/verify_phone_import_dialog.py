@@ -720,6 +720,64 @@ try:
         dialog_module.QFileDialog = real_chooser
         chooser.close()
 
+    print("== a scan that dies does not leave the window looking ==")
+
+    def broken_find(*_args, **_kwargs):
+        raise RuntimeError("the scan died")
+
+    failing = PhoneImportDialog(conn)
+    phone_import.find_newest_export = broken_find
+    try:
+        failing.load_newest_when_shown(empty)
+        failing.show()
+        deadline = time.time() + 10
+        while time.time() < deadline and failing.path_label.text().startswith("Looking"):
+            app.processEvents()
+            time.sleep(0.02)
+        check(
+            "a scan that dies asks for a file instead of looking forever",
+            "choose the file" in failing.path_label.text().lower()
+            and not failing._scan_watch.isActive(),
+            failing.path_label.text(),
+        )
+    finally:
+        phone_import.find_newest_export = real_find
+        failing.close()
+
+    # The same fallback when the thread ends before it can leave any answer.
+    # The real scan is held open, so only the empty answer below can move the
+    # window off its "Looking..." line.
+    started = threading.Event()
+    release = threading.Event()
+
+    def held_find(folder_path, depth=3):
+        started.set()
+        release.wait(10)
+        return real_find(folder_path, depth)
+
+    silent = PhoneImportDialog(conn)
+    phone_import.find_newest_export = held_find
+    try:
+        silent.load_newest_when_shown(empty)
+        silent.show()
+        deadline = time.time() + 10
+        while time.time() < deadline and not started.is_set():
+            app.processEvents()
+            time.sleep(0.02)
+        silent._scan_ended(
+            threading.Thread(target=lambda: None), [], silent._file_choices
+        )
+        check(
+            "a scan that ends with no answer also asks for a file",
+            "choose the file" in silent.path_label.text().lower()
+            and not silent._scan_watch.isActive(),
+            silent.path_label.text(),
+        )
+    finally:
+        release.set()
+        phone_import.find_newest_export = real_find
+        silent.close()
+
     print("== a material the library does not have ==")
     unknown = phone_file(
         folder,

@@ -465,7 +465,7 @@ class PhoneImportDialog(ScreenFittingDialog):
         def scan() -> None:
             try:
                 answer.append(phone_import.find_newest_export(wanted))
-            except OSError:
+            except Exception:  # noqa: BLE001 - any failure means no file
                 answer.append(None)
 
         thread = threading.Thread(target=scan, name="phone-newest-scan", daemon=True)
@@ -486,14 +486,17 @@ class PhoneImportDialog(ScreenFittingDialog):
         """Take the scan's answer, once it has one, on the window's own thread.
 
         A file the user chose while the scan was running is kept: the answer
-        is dropped, so the table never changes under the choice.
+        is dropped, so the table never changes under the choice. A scan that
+        ends with no answer at all -- its thread died before it could leave
+        one -- stops the timer and asks for a file, instead of leaving the
+        window looking for one that will never come.
         """
-        if thread.is_alive() or not answer:
+        if thread.is_alive():
             return
         self._scan_watch.stop()
         if self._file_choices != token:
             return
-        found = answer[0]
+        found = answer[0] if answer else None
         if found is None:
             self.path_label.setText(
                 "No phone-recipes file in Downloads \u2014 choose the file."
