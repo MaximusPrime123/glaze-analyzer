@@ -33,7 +33,7 @@ from core import models, phone_import
 from ui.add_material_dialog import AddMaterialDialog
 from ui.materials_cache import MaterialsCache
 from ui.recipe_editor_logic import PERCENT_BALANCED_TOLERANCE
-from ui.screen_fit import ScreenFittingDialog
+from ui.screen_fit import ScreenFittingDialog, fit_dialog_with_visible_buttons
 
 # The last item of each match list: make the material here, then use it for
 # this phone name. None of the library's ids can equal this string.
@@ -49,6 +49,17 @@ class PhoneImportDialog(ScreenFittingDialog):
     """Choose a phone file, look at the plan, then bring it in."""
 
     imported = Signal(str)
+
+    def showEvent(self, event: QEvent) -> None:
+        """Keep the press in view as the window grows after it opens.
+
+        A chosen row adds the two fix rows and the change table below the
+        recipes, and a short screen then cut Bring these in and Close off the
+        bottom. The button row stays outside a scroll area, so it is always
+        in reach on a short screen.
+        """
+        fit_dialog_with_visible_buttons(self)
+        super().showEvent(event)
 
     def __init__(self, conn, parent=None):
         super().__init__(parent)

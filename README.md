@@ -2031,6 +2031,18 @@ gives the recipes table a floor of three rows: the total warning, its fix
 buttons and the change table all take height in one window, and without the
 floor the table shrank to a sliver with its row cut off.
 
+On a short screen the press must stay in reach too. The window grows after
+it opens: a chosen row adds the two fix rows and the change table, and that
+grown form once pushed Bring these in and Close under the screen edge.
+`fit_dialog_with_visible_buttons` puts the form in a scroll area and keeps
+the button row below it, outside the scroll, so the press is always on the
+window. It also adds the scroll bar's width back to the smallest window, so
+a column heading keeps the pixels it needs. `PhoneImportDialog.showEvent`
+calls it on every show. `tests/verify_screen_fit.py` shows both fix rows and
+the change table at 150% scale, then checks that the window fits the screen,
+that the form scrolls, that the button row is outside the scroll, and that
+both buttons sit wholly inside the window.
+
 Two names in one file can settle on one material: the file can send a name
 twice, or a user's pick can be a material the recipe already writes under its
 own name. The written recipe would then hold that material twice.
@@ -2286,7 +2298,7 @@ photo). **Import a table...** reads a recipe out of a CSV or XLSX header row,
 reusing `core.material_import.read_table`, and lets the user re-pick the
 material and amount columns. The accessibility pass now also covers
 **Preferences** and the stock history window.
-All 4714 automated checks pass across 91 suites.
+All 4720 automated checks pass across 91 suites.
 
 ## Not built yet / known limitations
 

@@ -13,6 +13,7 @@ display setting, so the size math runs exactly as it does on a small screen.
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import sys
 import tempfile
@@ -190,6 +191,103 @@ def main() -> int:
         )
     finally:
         window.close()
+
+    print("== the phone import window keeps its buttons in view ==")
+    # This window grows after it opens: a chosen row adds the two fix rows and
+    # the change table below the recipes. On a short screen the grown form cut
+    # Bring these in and Close off the bottom. The form now scrolls, and the
+    # button row stays outside the scroll, so both presses are in reach.
+    from PySide6.QtCore import QPoint
+
+    from core import phone_import
+    from core.seed import seed_materials
+    from ui.phone_import_dialog import PhoneImportDialog
+
+    seed_materials(conn)
+
+    def phone_file(path, saved_at, rows):
+        path.write_text(
+            json.dumps(
+                {
+                    "format": "glaze-phone-recipes",
+                    "version": 1,
+                    "made": "2026-12-14",
+                    "materials": "database",
+                    "recipes": [
+                        {
+                            "id": "fit-phone-1",
+                            "name": "Fit Phone Glaze",
+                            "cone": "cone 6",
+                            "unit": "percent",
+                            "savedAt": saved_at,
+                            "items": [
+                                {"name": name, "amount": amount, "isAddition": False}
+                                for name, amount in rows
+                            ],
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return path
+
+    first_phone = phone_file(
+        workdir / "phone-first.json", 1765800000000, [("Silica", 40.0), ("Whiting", 10.0)]
+    )
+    phone_import.apply_import(conn, phone_import.read_export(first_phone))
+    second_phone = phone_file(
+        workdir / "phone-second.json",
+        1765900000000,
+        [("Silica", 30.0), ("Silica", 5.0), ("Whiting", 10.0)],
+    )
+    phone = PhoneImportDialog(conn)
+    try:
+        check("the update file is read", phone.load_file(second_phone) is True)
+        phone.table.selectRow(0)
+        app.processEvents()
+        phone.show()
+        for _ in range(5):
+            app.processEvents()
+        check(
+            "both fixes and the change table are on show",
+            not phone.repeat_box.isHidden()
+            and not phone.total_box.isHidden()
+            and not phone.change_table.isHidden(),
+            f"repeat {phone.repeat_box.isHidden()}, total {phone.total_box.isHidden()}, "
+            f"table {phone.change_table.isHidden()}",
+        )
+        check(
+            "the grown window fits the short screen",
+            phone.width() <= room_width and phone.height() <= room_height,
+            f"{phone.width()}x{phone.height()} in {room_width}x{room_height}",
+        )
+        scrolls = phone.findChildren(QScrollArea)
+        bar = scrolls[0].verticalScrollBar() if scrolls else None
+        check(
+            "the form goes into a scroll area and is longer than the window",
+            len(scrolls) == 1 and bar is not None and bar.maximum() > bar.minimum(),
+            f"areas {len(scrolls)}, range "
+            f"{bar.minimum() if bar is not None else 0}..{bar.maximum() if bar is not None else 0}",
+        )
+        box = phone.findChild(QDialogButtonBox)
+        check(
+            "the button row stays outside the scroll area",
+            box is not None and bool(scrolls) and not scrolls[0].isAncestorOf(box),
+            "button row is inside the form",
+        )
+        spot = box.mapTo(phone, QPoint(0, 0)) if box is not None else QPoint(-1, -1)
+        check(
+            "Bring these in and Close are wholly inside the window",
+            box is not None
+            and box.isVisible()
+            and spot.y() >= 0
+            and spot.y() + box.height() <= phone.height(),
+            f"buttons at {spot.y()}..{spot.y() + (box.height() if box is not None else 0)} "
+            f"in {phone.height()}",
+        )
+    finally:
+        phone.close()
 
     print("== the title bar is measured, not just the content ==")
 

@@ -12,7 +12,16 @@ every control stays reachable.
 from __future__ import annotations
 
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QDialog, QFrame, QMainWindow, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QFrame,
+    QMainWindow,
+    QScrollArea,
+    QStyle,
+    QVBoxLayout,
+    QWidget,
+)
 
 MARGIN = 24
 LEAST_WIDTH = 240
@@ -50,6 +59,61 @@ def fit_to_screen(dialog: QDialog) -> None:
     height = min(dialog.height(), room_height)
     if (width, height) != (dialog.width(), dialog.height()):
         dialog.resize(width, height)
+
+
+def fit_dialog_with_visible_buttons(dialog: QDialog) -> None:
+    """Scroll a dialog's form and keep its button row in view.
+
+    A window can grow after it opens: the phone import window adds the two
+    fix rows and the change table when a row is chosen. The grown form would
+    push Bring these in and Close under the screen edge. The form goes in a
+    scroll area, and the button row stays below it, outside the scroll, so
+    the press is always in reach.
+    """
+    if getattr(dialog, "_buttons_pinned", False):
+        return
+    layout = dialog.layout()
+    if not isinstance(layout, QVBoxLayout) or layout.count() < 2:
+        return
+    last = layout.itemAt(layout.count() - 1)
+    buttons = last.widget() if last is not None else None
+    if not isinstance(buttons, QDialogButtonBox):
+        return
+    count = layout.count()
+    stretches = [layout.stretch(index) for index in range(count)]
+    items = [layout.takeAt(0) for _ in range(count)]
+    content = QWidget(dialog)
+    inner = QVBoxLayout(content)
+    inner.setContentsMargins(0, 0, 0, 0)
+    inner.setSpacing(6)
+    for index, item in enumerate(items[:-1]):
+        if item is None:
+            continue
+        widget = item.widget()
+        child = item.layout()
+        if widget is not None:
+            inner.addWidget(widget, stretches[index])
+        elif child is not None:
+            inner.addLayout(child, stretches[index])
+    scroll = QScrollArea(dialog)
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QFrame.Shape.NoFrame)
+    scroll.setWidget(content)
+    layout.addWidget(scroll, 1)
+    if items[-1] is not None:
+        layout.addItem(items[-1])
+    least_width = dialog.minimumWidth()
+    dialog.setMinimumSize(0, 0)
+    # The scroll bar takes a strip of width from the form. Give it back to the
+    # smallest window, so a heading does not lose the last few pixels it needs.
+    extent = dialog.style().pixelMetric(
+        QStyle.PixelMetric.PM_ScrollBarExtent, None, dialog
+    )
+    # Never ask for more width than the room: on a screen narrower than the
+    # form, the room wins, so the window does not hang off the edge.
+    room_width, _room_height = screen_room()
+    dialog.setMinimumWidth(min(least_width + extent, room_width))
+    dialog._buttons_pinned = True
 
 
 def fit_window_to_screen(window: QMainWindow) -> None:
