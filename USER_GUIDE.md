@@ -916,8 +916,10 @@ Things to know:
   like `At a batch of 1000 g. The base rows add up to 30 %. The additions add
   1 % more.`; a held-back recipe shows no line there, because nothing is
   written until you tick it. A longer table scrolls in its
-  own box. On a short screen the form scrolls too, and **Bring these in** and
-  **Close** stay at the bottom of the window, in reach.
+  own box. On a short screen the window first grows into the free room on the
+  screen, so the table is less often cut off. The form scrolls only after
+  that, and **Bring these in** and **Close** stay at the bottom of the window,
+  in reach.
 
 - The file says which material list it used. If it was the phone's built-in
   list, the window shows a warning above the table before you press **Bring

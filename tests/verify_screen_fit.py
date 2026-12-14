@@ -33,7 +33,12 @@ from PySide6.QtWidgets import (
 
 from core.database import init_db
 from core.models import Recipe, add_recipe
-from ui.screen_fit import ScreenFittingDialog, fit_window_to_screen, screen_room
+from ui.screen_fit import (
+    ScreenFittingDialog,
+    fit_dialog_with_visible_buttons,
+    fit_window_to_screen,
+    screen_room,
+)
 
 failures: list[str] = []
 passed: list[str] = []
@@ -286,6 +291,26 @@ def main() -> int:
             f"buttons at {spot.y()}..{spot.y() + (box.height() if box is not None else 0)} "
             f"in {phone.height()}",
         )
+        # The screen may hold more than the window starts with. The window
+        # takes that room before its form has to scroll, so the change table
+        # is not cut off while room is free below it. This short test screen
+        # is already full, so a taller room stands in for a 768 px laptop.
+        from ui import screen_fit as screen_fit_module
+
+        saved_room = screen_fit_module.screen_room
+        try:
+            screen_fit_module.screen_room = lambda: (1000, 700)
+            phone.resize(960, 620)
+            app.processEvents()
+            fit_dialog_with_visible_buttons(phone)
+            app.processEvents()
+            check(
+                "with room free below, the window grows into it",
+                620 < phone.height() <= 700,
+                f"{phone.height()} in 700, from 620",
+            )
+        finally:
+            screen_fit_module.screen_room = saved_room
     finally:
         phone.close()
 

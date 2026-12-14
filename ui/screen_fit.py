@@ -68,10 +68,17 @@ def fit_dialog_with_visible_buttons(dialog: QDialog) -> None:
     fix rows and the change table when a row is chosen. The grown form would
     push Bring these in and Close under the screen edge. The form goes in a
     scroll area, and the button row stays below it, outside the scroll, so
-    the press is always in reach.
+    the press is always in reach. The window also grows to the room the
+    screen gives before the form scrolls, so the change table stays whole
+    when there is room for it.
     """
-    if getattr(dialog, "_buttons_pinned", False):
-        return
+    if not getattr(dialog, "_buttons_pinned", False):
+        _pin_dialog_buttons(dialog)
+    _grow_dialog_to_room(dialog)
+
+
+def _pin_dialog_buttons(dialog: QDialog) -> None:
+    """Put the form in a scroll area and leave the button row below it."""
     layout = dialog.layout()
     if not isinstance(layout, QVBoxLayout) or layout.count() < 2:
         return
@@ -113,7 +120,34 @@ def fit_dialog_with_visible_buttons(dialog: QDialog) -> None:
     # form, the room wins, so the window does not hang off the edge.
     room_width, _room_height = screen_room()
     dialog.setMinimumWidth(min(least_width + extent, room_width))
+    dialog._form_scroll = scroll
     dialog._buttons_pinned = True
+
+
+def _grow_dialog_to_room(dialog: QDialog) -> None:
+    """Grow the window to the room the screen gives, before its form scrolls.
+
+    The frame hangs below the window's top edge, so its height is taken off
+    the room as well; without that, the grown window's bottom would land under
+    the task bar. Growth only: a window the user made smaller stays smaller.
+    """
+    if not dialog.isVisible():
+        return
+    scroll = getattr(dialog, "_form_scroll", None)
+    if scroll is None or scroll.widget() is None:
+        return
+    frame = dialog.frameGeometry()
+    spare = max(0, frame.height() - dialog.height())
+    room_width, room_height = screen_room()
+    # A scroll range means the form is cut. Take all the room the screen gives
+    # before any of it has to scroll; a form that fits keeps its own height.
+    if scroll.verticalScrollBar().maximum() > scroll.verticalScrollBar().minimum():
+        height = room_height - spare
+    else:
+        height = min(dialog.height(), room_height - spare)
+    width = min(dialog.width(), room_width)
+    if (width, height) != (dialog.width(), dialog.height()):
+        dialog.resize(width, height)
 
 
 def fit_window_to_screen(window: QMainWindow) -> None:

@@ -2036,12 +2036,17 @@ it opens: a chosen row adds the two fix rows and the change table, and that
 grown form once pushed Bring these in and Close under the screen edge.
 `fit_dialog_with_visible_buttons` puts the form in a scroll area and keeps
 the button row below it, outside the scroll, so the press is always on the
-window. It also adds the scroll bar's width back to the smallest window, so
-a column heading keeps the pixels it needs. `PhoneImportDialog.showEvent`
-calls it on every show. `tests/verify_screen_fit.py` shows both fix rows and
-the change table at 150% scale, then checks that the window fits the screen,
-that the form scrolls, that the button row is outside the scroll, and that
-both buttons sit wholly inside the window.
+window. When the form does not fit, the window first takes all the room the
+screen still gives -- the frame taken off the room -- so the change table is
+less often cut off; only then does the form scroll. Growth only, so a window
+the user made smaller stays smaller. It also adds the scroll bar's width back
+to the smallest window, so a column heading keeps the pixels it needs.
+`PhoneImportDialog.showEvent` and `_show_selected_changes` call it, because a
+chosen row makes the form taller. `tests/verify_screen_fit.py` shows both fix
+rows and the change table at 150% scale, then checks that the window fits the
+screen, that the form scrolls, that the button row is outside the scroll,
+that both buttons sit wholly inside the window, and that a taller room makes
+the window grow into it without passing it.
 
 Two names in one file can settle on one material: the file can send a name
 twice, or a user's pick can be a material the recipe already writes under its
@@ -2298,7 +2303,7 @@ photo). **Import a table...** reads a recipe out of a CSV or XLSX header row,
 reusing `core.material_import.read_table`, and lets the user re-pick the
 material and amount columns. The accessibility pass now also covers
 **Preferences** and the stock history window.
-All 4720 automated checks pass across 91 suites.
+All 4721 automated checks pass across 91 suites.
 
 ## Not built yet / known limitations
 

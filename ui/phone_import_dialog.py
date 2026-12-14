@@ -1419,6 +1419,9 @@ class PhoneImportDialog(ScreenFittingDialog):
             show_sentence=not changes,
         )
         self._fill_change_table(changes)
+        # The pane may be taller than the window now. Use the room the screen
+        # still gives before the form has to scroll.
+        fit_dialog_with_visible_buttons(self)
 
     def _set_pane_lines(
         self, sentence: str, rows: str, show_sentence: bool = True
