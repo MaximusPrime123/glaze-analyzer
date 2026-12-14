@@ -695,9 +695,10 @@ class PhoneImportDialog(ScreenFittingDialog):
             # that has just gone, so it must not stay on screen.
             self._show_warnings()
             self.path_label.setText(f"{', '.join(deleted)} \u2014 deleted.")
-            self.changes_label.setVisible(True)
             self.changes_label.setText("")
+            self.changes_label.setVisible(False)
             self.rows_label.setText("")
+            self.rows_label.setVisible(False)
             self._fill_change_table([])
             self.summary_label.setText(
                 f"{', '.join(deleted)} was deleted. Nothing in your library changed."
@@ -845,9 +846,10 @@ class PhoneImportDialog(ScreenFittingDialog):
             self.table.setRowCount(0)
             self.path_label.setText("No file chosen.")
             self._show_warnings()
-            self.changes_label.setVisible(True)
             self.changes_label.setText("")
+            self.changes_label.setVisible(False)
             self.rows_label.setText("")
+            self.rows_label.setVisible(False)
             self._fill_change_table([])
             self.summary_label.setText("")
             self.import_button.setEnabled(False)
@@ -1368,44 +1370,54 @@ class PhoneImportDialog(ScreenFittingDialog):
         """Put the selected row's carried changes and rows under the table."""
         selected = self.table.selectedItems()
         if not selected:
-            self.changes_label.setVisible(True)
-            self.changes_label.setText(
+            self._set_pane_lines(
                 "Choose a row above to see the name, cone, note, tags and batch "
                 "size it would change."
                 if self._rows
-                else ""
+                else "",
+                "",
             )
-            self.rows_label.setText("")
             self._fill_change_table([])
             self._show_settle(None)
             return
         index = selected[0].row()
         if index < 0 or index >= len(self._rows):
-            self.changes_label.setVisible(True)
-            self.changes_label.setText("")
-            self.rows_label.setText("")
+            self._set_pane_lines("", "")
             self._fill_change_table([])
             self._show_settle(None)
             return
         self._show_settle(index)
         row = self._rows[index]
         changes = phone_import.planned_changes(self._conn, row)
-        # The change table names every field and row that moves, so the
-        # sentence that would say the same again stays out of the pane while
-        # the table shows.
-        self.changes_label.setVisible(not changes)
         text = row.preview_text
         if not text:
             text = "Nothing in this row's note, tags or batch size changes."
-        self.changes_label.setText(text)
         # The rows and the weight the press would write. Empty for a recipe
         # that writes nothing, so a row already here is not shown as a change.
         # An update's table names each row that moves, so that row keeps only
         # what the table cannot say: the batch and the totals.
-        self.rows_label.setText(
-            phone_import.write_rows_text(self._conn, row, short=bool(changes))
+        self._set_pane_lines(
+            text,
+            phone_import.write_rows_text(self._conn, row, short=bool(changes)),
+            # The change table names every field and row that moves, so the
+            # sentence that would say the same again stays out while it shows.
+            show_sentence=not changes,
         )
         self._fill_change_table(changes)
+
+    def _set_pane_lines(
+        self, sentence: str, rows: str, show_sentence: bool = True
+    ) -> None:
+        """Set the two lines, and take out each one that has nothing to say.
+
+        An empty label still holds a line's height, which would leave a band
+        between the recipes table and the change table when only the table
+        shows. Hiding it closes that band.
+        """
+        self.changes_label.setText(sentence)
+        self.changes_label.setVisible(bool(sentence) and show_sentence)
+        self.rows_label.setText(rows)
+        self.rows_label.setVisible(bool(rows))
 
     def _fill_change_table(self, changes: list[tuple[str, str, str]]) -> None:
         """List every field and row the selected update would change."""

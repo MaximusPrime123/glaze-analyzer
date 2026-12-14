@@ -2248,7 +2248,12 @@ try:
         )
         check(
             "and the lines the table covers stay out of the pane",
-            clash_view.changes_label.isHidden(),
+            clash_view.changes_label.isHidden()
+            and clash_view.rows_label.isHidden(),
+            "sentence hidden: "
+            + str(clash_view.changes_label.isHidden())
+            + ", rows hidden: "
+            + str(clash_view.rows_label.isHidden()),
         )
         tick_row(clash_view, 0)
         app.processEvents()
