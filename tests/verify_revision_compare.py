@@ -310,6 +310,70 @@ check(
 check("the restore button is available", dialog.restore_btn.isEnabled())
 dialog.close()
 
+print("== two saves in one second are told apart ==")
+# Three saves of one recipe, all stamped with the same second: SQLite's
+# datetime('now') counts whole seconds, so a quick pair really can match.
+twin_id = save_recipe(
+    conn,
+    Recipe(id=None, name="Saved twice quickly", target_cone="cone 6", items=[]),
+    [(chosen[0].id, 50.0, "percent", False)],
+)
+for amount in (60.0, 70.0):
+    save_recipe(
+        conn,
+        Recipe(id=twin_id, name="Saved twice quickly", target_cone="cone 6", items=[]),
+        [(chosen[0].id, amount, "percent", False)],
+    )
+conn.execute(
+    "UPDATE recipe_revisions SET saved_at = ? WHERE recipe_id = ?",
+    ("2026-12-14 09:15:30", twin_id),
+)
+conn.commit()
+twin_dialog = RevisionHistoryDialog(conn, twin_id, material_names)
+twin_dialog.show()
+app.processEvents()
+picker_labels = [
+    twin_dialog.before_combo.itemText(index)
+    for index in range(twin_dialog.before_combo.count())
+]
+check(
+    "saves stamped with one second get different labels",
+    len(picker_labels) == 3 and len(set(picker_labels)) == 3,
+    str(picker_labels),
+)
+check(
+    "the repeated second is numbered, oldest first",
+    picker_labels
+    == [
+        "2026-12-14 09:15:30",
+        "2026-12-14 09:15:30 (2)",
+        "2026-12-14 09:15:30 (3)",
+    ],
+    str(picker_labels),
+)
+list_labels = [
+    twin_dialog.list_widget.item(index).text().split(" \u2014 ")[0]
+    for index in range(twin_dialog.list_widget.count())
+]
+check(
+    "the list uses the same labels, newest first",
+    list_labels == list(reversed(picker_labels)),
+    str(list_labels),
+)
+check(
+    "both pickers carry the same labels",
+    [
+        twin_dialog.after_combo.itemText(index)
+        for index in range(twin_dialog.after_combo.count())
+    ]
+    == picker_labels,
+    str([
+        twin_dialog.after_combo.itemText(index)
+        for index in range(twin_dialog.after_combo.count())
+    ]),
+)
+twin_dialog.close()
+
 empty_dialog = RevisionHistoryDialog(conn, save_recipe(
     conn,
     Recipe(id=None, name="Never changed", target_cone="cone 10", items=[]),

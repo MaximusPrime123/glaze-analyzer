@@ -243,6 +243,31 @@ def main() -> int:
                 window.statusBar().currentMessage(),
             )
 
+            print("== the paste box hint fits its box ==")
+            # A placeholder is drawn on one line and cannot wrap, so a long
+            # line was cut off at the right edge of the box.
+            hint_dialog = original_dialog(window.cache)
+            hint_dialog.show()
+            app.processEvents()
+            metrics = hint_dialog.text_edit.fontMetrics()
+            widest = max(
+                metrics.horizontalAdvance(line)
+                for line in hint_dialog.text_edit.placeholderText().splitlines()
+            )
+            room = hint_dialog.text_edit.viewport().width()
+            check(
+                "no line of the paste box hint is cut at the right edge",
+                widest <= room,
+                f"widest line {widest} px, box {room} px",
+            )
+            check(
+                "the longer guidance wraps in a label instead",
+                hint_dialog.paste_hint.wordWrap()
+                and "Weights work too" in hint_dialog.paste_hint.text()
+                and "Weights work too" not in hint_dialog.text_edit.placeholderText(),
+            )
+            hint_dialog.close()
+
             print("== skipped rows are confirmed before importing ==")
 
             def unmatched(dialog):

@@ -68,17 +68,25 @@ class ImportRecipeDialog(ScreenFittingDialog):
         self.resize(780, 620)
 
         self.text_edit = QPlainTextEdit(self)
+        # A placeholder is drawn on one line and cannot wrap, so only the short
+        # example lives there: a long line was cut off at the right edge. The
+        # guidance goes in a label below, which does wrap.
         self.text_edit.setPlaceholderText(
             "Paste a recipe here, one material per line, e.g.\n\n"
             "Silica 25\n"
             "EPK Kaolin 20\n"
             "Custer Feldspar 35\n"
             "Whiting 20\n"
-            "+ Cobalt Oxide 2\n\n"
-            "Weights work too (\"Silica 250 g\"), and a \"Colorants\" line switches "
-            "the rows below it to additions. A file saved from Glazy (YAML or "
-            "GlazeChem text) can be opened instead of pasted."
+            "+ Cobalt Oxide 2"
         )
+        self.paste_hint = QLabel(
+            'Weights work too ("Silica 250 g"), and a "Colorants" line switches '
+            "the rows below it to additions. A file saved from Glazy (YAML or "
+            "GlazeChem text) can be opened instead of pasted.",
+            self,
+        )
+        self.paste_hint.setWordWrap(True)
+        self.paste_hint.setStyleSheet("color: #666; font-size: 11px;")
 
 
         self.preview = QTableWidget(0, 3, self)
@@ -148,6 +156,7 @@ class ImportRecipeDialog(ScreenFittingDialog):
         layout = QVBoxLayout(self)
         layout.addLayout(heading)
         layout.addWidget(self._columns_row)
+        layout.addWidget(self.paste_hint)
         layout.addWidget(self.text_edit, 1)
         layout.addWidget(
             QLabel("Preview -- correct any material that matched wrongly:", self)

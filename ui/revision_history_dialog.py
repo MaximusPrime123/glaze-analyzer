@@ -42,10 +42,27 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.models import list_recipe_revisions, restore_recipe_revision
+from core.models import RecipeRevision, list_recipe_revisions, restore_recipe_revision
 from core.revisions import compare_snapshots, diff_snapshots
 from ui.error_reporting import report_write_failure
 from ui.table_cells import compact_table, tooltip_cells
+
+def revision_time_labels(revisions: list[RecipeRevision]) -> dict[int, str]:
+    """A label for each save, kept apart when two were saved in one second.
+
+    `saved_at` comes from SQLite's `datetime('now')`, which counts whole
+    seconds, so a quick pair of saves can carry the same time. The second save
+    of a repeated time gets " (2)", the third " (3)", oldest first, so no two
+    pickers or list rows ever read the same.
+    """
+    labels: dict[int, str] = {}
+    counts: dict[str, int] = {}
+    for revision in reversed(revisions):  # oldest first
+        text = str(revision.saved_at)
+        counts[text] = counts.get(text, 0) + 1
+        labels[revision.id] = text if counts[text] == 1 else f"{text} ({counts[text]})"
+    return labels
+
 
 # The highlight behind a row whose value differs between the two saves.
 CHANGED_ROW_COLOR = "#fff3cd"
@@ -129,11 +146,14 @@ class RevisionHistoryDialog(QDialog):
 
     def _reload(self) -> None:
         self._revisions = list_recipe_revisions(self._conn, self._recipe_id)
+        labels = revision_time_labels(self._revisions)
         self.list_widget.blockSignals(True)
         self.list_widget.clear()
         for revision in self._revisions:
             item_count = len(revision.snapshot.get("items", []))
-            self.list_widget.addItem(QListWidgetItem(f"{revision.saved_at} — {item_count} material row(s)"))
+            self.list_widget.addItem(
+                QListWidgetItem(f"{labels[revision.id]} — {item_count} material row(s)")
+            )
         self.list_widget.blockSignals(False)
         self._populate_pickers()
 
@@ -163,11 +183,12 @@ class RevisionHistoryDialog(QDialog):
         Oldest first because that is the order the columns read: the left one
         is the earlier save. Selecting a row in the list moves both pickers.
         """
+        labels = revision_time_labels(self._revisions)
         for combo in (self.before_combo, self.after_combo):
             combo.blockSignals(True)
             combo.clear()
             for revision in reversed(self._revisions):
-                combo.addItem(str(revision.saved_at), revision.id)
+                combo.addItem(labels[revision.id], revision.id)
             combo.blockSignals(False)
 
     def _set_pickers_enabled(self, enabled: bool) -> None:
