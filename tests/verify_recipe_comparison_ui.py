@@ -24,7 +24,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import QApplication
 
 from support import seeded_conn
@@ -165,6 +166,54 @@ check(
 check("the page does not scroll sideways at the tab width", screen.horizontalScrollBar().maximum() == 0)
 check("only two chart columns show for two recipes", not screen._stull_columns[2].isVisible())
 
+print("== the glaze materials, side by side ==")
+
+
+def material_row(material_name: str) -> int:
+    for row in range(screen.materials_table.rowCount()):
+        if screen.materials_table.verticalHeaderItem(row).text() == material_name:
+            return row
+    return -1
+
+
+check("two ticks show a material column per recipe", screen.materials_table.columnCount() == 2)
+check(
+    "the material table starts with the two names",
+    [screen.materials_table.item(0, i).text() for i in range(2)] == [first, second],
+)
+check(
+    "the material table lists each material once, with a name row",
+    screen.materials_table.rowCount() == 5,
+    str(screen.materials_table.rowCount()),
+)
+check(
+    "a material both recipes use shows an amount in both columns",
+    [screen.materials_table.item(material_row("Silica"), i).text() for i in range(2)] == ["40 %", "50 %"],
+    str([screen.materials_table.item(material_row("Silica"), i).text() for i in range(2)]),
+)
+check(
+    "a material only one recipe uses shows a dash in the other column",
+    [screen.materials_table.item(material_row("Ferro Frit 3124"), i).text() for i in range(2)] == ["40 %", NO_RECIPE_PLACEHOLDER],
+    str([screen.materials_table.item(material_row("Ferro Frit 3124"), i).text() for i in range(2)]),
+)
+
+def _wheel_scrolls_page() -> bool:
+    screen.verticalScrollBar().setValue(0)
+    event = QWheelEvent(
+        QPointF(10, 10), QPointF(10, 10), QPoint(0, 0), QPoint(0, -120),
+        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase, False,
+    )
+    QApplication.sendEvent(screen._stull_charts[0], event)
+    app.processEvents()
+    return screen.verticalScrollBar().value() > 0
+
+
+check(
+    "a wheel turn over a chart scrolls the page",
+    _wheel_scrolls_page(),
+)
+
 print("== three recipes: a third column, a fourth refused ==")
 tick(2)
 check("three ticks give three columns", screen.table.columnCount() == 3, str(screen.table.columnCount()))
@@ -178,6 +227,7 @@ check(
     screen.table.item(1, 2).text() != NO_RECIPE_PLACEHOLDER,
 )
 check("three chart columns show for three recipes", screen._stull_columns[2].isVisible())
+check("three ticks show a material column per recipe", screen.materials_table.columnCount() == 3)
 check(
     "the third Chart column sits inside the page, not off its side",
     screen._stull_columns[2].geometry().right() <= screen.widget().width(),

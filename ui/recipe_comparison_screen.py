@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -33,7 +33,12 @@ from PySide6.QtWidgets import (
 
 from core.models import get_recipe, list_recipes, Material
 from ui.materials_cache import MaterialsCache
-from ui.recipe_comparison_logic import compute_snapshot, build_comparison_rows, RecipeChemSnapshot
+from ui.recipe_comparison_logic import (
+    NO_RECIPE_PLACEHOLDER,
+    RecipeChemSnapshot,
+    build_comparison_rows,
+    compute_snapshot,
+)
 from ui.stull_chart_widget import StullChartWidget
 from ui.durability_triangle_widget import DurabilityTriangleWidget
 
@@ -88,6 +93,15 @@ class RecipeComparisonScreen(QScrollArea):
         self.hint_label.setWordWrap(True)
         layout.addWidget(self.hint_label)
 
+        layout.addWidget(QLabel("<b>Glaze materials</b>", body))
+        self.materials_table = QTableWidget(0, 0, body)
+        self.materials_table.horizontalHeader().setVisible(False)
+        self.materials_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.materials_table.setWordWrap(True)
+        self.materials_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.materials_table.setVisible(False)
+        layout.addWidget(self.materials_table)
+
         self.table = QTableWidget(0, 0, body)
         self.table.horizontalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -129,6 +143,8 @@ class RecipeComparisonScreen(QScrollArea):
             # A little narrower than the chart's own minimum, so two fit the
             # tab without a sideways scroll bar.
             chart.setMinimumWidth(240)
+            # The wheel must scroll the page, not stop at the chart.
+            chart.installEventFilter(self)
             caption = QLabel(column)
             caption.setWordWrap(True)
             box.addWidget(chart)
@@ -233,6 +249,41 @@ class RecipeComparisonScreen(QScrollArea):
         self.hint_label.setText(text)
         self.hint_label.setVisible(bool(text))
 
+    def _fill_materials(self, recipes, names: list[str]) -> None:
+        """The same material list for every recipe, one amount column each."""
+        materials = self._cache.as_dict()
+        order: list[str] = []
+        columns: list[dict[str, str]] = []
+        for recipe in recipes:
+            cells: dict[str, str] = {}
+            for item in recipe.items:
+                material = materials.get(item.material_id)
+                if material is None or item.amount <= 0:
+                    continue
+                if material.name not in order:
+                    order.append(material.name)
+                unit = "%" if item.amount_unit == "percent" else "g"
+                cells[material.name] = f"{item.amount:g} {unit}"
+            columns.append(cells)
+
+        table = self.materials_table
+        table.setColumnCount(len(recipes))
+        table.setRowCount(len(order) + 1)
+        table.setVerticalHeaderLabels(["Recipe"] + order)
+        for column, name in enumerate(names):
+            cell = QTableWidgetItem(name)
+            cell.setToolTip(name)
+            cell.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            table.setItem(0, column, cell)
+        for row, material_name in enumerate(order, start=1):
+            for column, cells in enumerate(columns):
+                text = cells.get(material_name, NO_RECIPE_PLACEHOLDER)
+                cell = QTableWidgetItem(text)
+                cell.setToolTip(text)
+                table.setItem(row, column, cell)
+        table.setVisible(True)
+        self._fit_table_height(table)
+
     def _show_charts(
         self,
         snaps: list[Optional[RecipeChemSnapshot]],
@@ -249,34 +300,46 @@ class RecipeComparisonScreen(QScrollArea):
             self._stull_captions[index].setText(rows[3][1 + index] if has_value else "")
             self._triangle_captions[index].setText(rows[4][1 + index] if has_value else "")
 
-    def _fit_table_height(self) -> None:
+    def _fit_table_height(self, table: QTableWidget) -> None:
         """Give the table the height its rows need, so the page's scroll bar
         is the only one in view."""
-        self.table.resizeRowsToContents()
-        needed = _table_height_needed(self.table)
-        if self.table.height() != needed:
-            self.table.setFixedHeight(needed)
+        table.resizeRowsToContents()
+        needed = _table_height_needed(table)
+        if table.height() != needed:
+            table.setFixedHeight(needed)
+
+    def eventFilter(self, watched, event) -> bool:
+        """A wheel turn over a chart scrolls the page, like it does elsewhere."""
+        if event.type() == QEvent.Type.Wheel:
+            bar = self.verticalScrollBar()
+            bar.setValue(bar.value() - event.angleDelta().y())
+            return True
+        return super().eventFilter(watched, event)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         if getattr(self, "recipe_table", None) is not None:
             self._fit_list_height()
-        if getattr(self, "table", None) is not None and self.table.isVisible():
-            self._fit_table_height()
+        for table in (getattr(self, "table", None), getattr(self, "materials_table", None)):
+            if table is not None and table.isVisible():
+                self._fit_table_height(table)
 
     def _refresh(self) -> None:
         """Fill the table and the charts from the recipes whose boxes are on."""
         ids = self._chosen_ids()
         snaps = [self._snapshot_for_recipe_id(recipe_id) for recipe_id in ids]
         if len(ids) < MIN_RECIPES:
-            self.table.setRowCount(0)
-            self.table.setColumnCount(0)
-            self.table.setVisible(False)
+            for table in (self.table, self.materials_table):
+                table.setRowCount(0)
+                table.setColumnCount(0)
+                table.setVisible(False)
             self._show_charts([])
             self._show_hint(len(ids))
             return
 
         names = [self._names.get(recipe_id, "") for recipe_id in ids]
+        recipes = [get_recipe(self._conn, recipe_id) for recipe_id in ids]
+        self._fill_materials(recipes, names)
         rows = build_comparison_rows(*snaps)
         self.table.setColumnCount(len(ids))
         self.table.setRowCount(len(rows) + 1)
@@ -294,6 +357,6 @@ class RecipeComparisonScreen(QScrollArea):
                 cell.setToolTip(text)
                 self.table.setItem(line, column, cell)
         self.table.setVisible(True)
-        self._fit_table_height()
+        self._fit_table_height(self.table)
         self._show_charts(snaps, rows)
         self._show_hint(len(ids))
