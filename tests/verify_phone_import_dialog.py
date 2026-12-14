@@ -3283,6 +3283,105 @@ try:
     finally:
         all_conn.close()
 
+    # A fix rewrites the amounts, so the change table must show the new numbers
+    # at once. The table needs a copy here to compare with, so the file comes
+    # in twice: the first import makes the copy, the second changes it.
+    settle_conn = get_connection(folder / "settle_table.db")
+    try:
+        seed_materials(settle_conn)
+
+        def settle_file(name, rows_by_recipe, saved_at):
+            path = folder / name
+            path.write_text(
+                json.dumps(
+                    {
+                        "format": "glaze-phone-recipes",
+                        "version": 1,
+                        "made": "2026-12-14",
+                        "materials": "database",
+                        "recipes": [
+                            {
+                                "id": phone_id,
+                                "name": recipe_name,
+                                "cone": "cone 6",
+                                "unit": "percent",
+                                "savedAt": saved_at,
+                                "items": [
+                                    {"name": m, "amount": a, "isAddition": False}
+                                    for m, a in rows
+                                ],
+                            }
+                            for phone_id, recipe_name, rows in rows_by_recipe
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            return path
+
+        settle_first = settle_file(
+            "phone-recipes-settle-first.json",
+            [
+                ("settle-loose", "Loose Update", [("Silica", 40.0), ("Whiting", 10.0)]),
+                ("settle-repeat", "Repeat Update", [("Silica", 30.0)]),
+            ],
+            1765800000000,
+        )
+        phone_import.apply_import(settle_conn, phone_import.read_export(settle_first))
+        settle_second = settle_file(
+            "phone-recipes-settle-second.json",
+            [
+                ("settle-loose", "Loose Update", [("Silica", 55.0), ("Whiting", 42.0)]),
+                ("settle-repeat", "Repeat Update", [("Silica", 20.0), ("Silica", 5.0)]),
+            ],
+            1765900000000,
+        )
+        settle_view = PhoneImportDialog(settle_conn)
+        check("the second file is read", settle_view.load_file(settle_second) is True)
+
+        def shown_changes(view):
+            return [
+                [view.change_table.item(line, column).text() for column in range(3)]
+                for line in range(view.change_table.rowCount())
+            ]
+
+        settle_view.table.selectRow(0)
+        app.processEvents()
+        check(
+            "the change table shows the file's own amounts",
+            shown_changes(settle_view)
+            == [["Silica", "40 %", "55 %"], ["Whiting", "10 %", "42 %"]],
+            str(shown_changes(settle_view)),
+        )
+        settle_view.hundred_button.click()
+        app.processEvents()
+        scaled = shown_changes(settle_view)
+        scaled_values = [float(line[2].split(" ")[0]) for line in scaled]
+        check(
+            "make them add up to 100 rewrites the change table at once",
+            [line[0] for line in scaled] == ["Silica", "Whiting"]
+            and "55 %" not in [line[2] for line in scaled]
+            and "42 %" not in [line[2] for line in scaled]
+            and abs(sum(scaled_values) - 100.0) < 0.2,
+            str(scaled),
+        )
+        settle_view.table.selectRow(1)
+        app.processEvents()
+        check(
+            "a repeated material shows twice before the fix",
+            [line[0] for line in shown_changes(settle_view)] == ["Silica", "Silica"],
+            str(shown_changes(settle_view)),
+        )
+        settle_view.merge_all_button.click()
+        app.processEvents()
+        check(
+            "add all the amounts into one row rewrites the table at once",
+            shown_changes(settle_view) == [["Silica", "30 %", "25 %"]],
+            str(shown_changes(settle_view)),
+        )
+    finally:
+        settle_conn.close()
+
 finally:
     conn.close()
     shutil.rmtree(folder, ignore_errors=True)

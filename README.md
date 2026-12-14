@@ -2106,7 +2106,10 @@ recipe at once, so a file with many repeats or many short totals does not take
 a click per row. They write the same `_merges` and `_totals` entries the single
 buttons write, so the press cannot tell which way the user settled a recipe.
 Each bulk button is off while no recipe needs it, and one `_show_settled` puts
-every row's line, the previews and the warnings in step afterwards.
+every row's line, the previews and the warnings in step afterwards. That same
+call runs `_show_selected_changes`, so a fix's new amounts reach the change
+table at once: the numbers beside the button and the numbers in the table are
+never read from two different plans.
 
 The whole import is one undo point: *Edit → Undo bulk change…* lists "Phone
 import" and puts the library back in one step, and an import that wrote nothing
@@ -2283,7 +2286,7 @@ photo). **Import a table...** reads a recipe out of a CSV or XLSX header row,
 reusing `core.material_import.read_table`, and lets the user re-pick the
 material and amount columns. The accessibility pass now also covers
 **Preferences** and the stock history window.
-All 4709 automated checks pass across 91 suites.
+All 4714 automated checks pass across 91 suites.
 
 ## Not built yet / known limitations
 
