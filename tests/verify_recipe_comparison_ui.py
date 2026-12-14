@@ -101,6 +101,22 @@ check(
 )
 check("no table columns until two recipes are ticked", screen.table.columnCount() == 0)
 check("the hint asks for two or three at the start", "two or three" in screen.hint_label.text(), screen.hint_label.text())
+# The tab is about this wide in the app. The checks below run at that width.
+screen.resize(520, 700)
+app.processEvents()
+check(
+    "the list rows are one line high, not stretched",
+    all(
+        screen.recipe_table.rowHeight(row) <= 35
+        for row in range(screen.recipe_table.rowCount())
+    ),
+    str([screen.recipe_table.rowHeight(row) for row in range(screen.recipe_table.rowCount())]),
+)
+check(
+    "every recipe fits the list, with no list scroll bar",
+    screen.recipe_table.verticalHeader().length() <= screen.recipe_table.height(),
+    f"{screen.recipe_table.verticalHeader().length()} in {screen.recipe_table.height()}",
+)
 
 
 def tick(row: int) -> None:
@@ -122,24 +138,31 @@ check("one tick asks for one more", "one more" in screen.hint_label.text(), scre
 tick(1)
 check("two ticks give two columns", screen.table.columnCount() == 2, str(screen.table.columnCount()))
 check(
-    "the columns are the two ticked recipes, in list order",
-    [screen.table.horizontalHeaderItem(i).text() for i in range(2)] == [first, second],
-    str([screen.table.horizontalHeaderItem(i).text() for i in range(2)]),
+    "the columns start with the two full recipe names",
+    [screen.table.item(0, i).text() for i in range(2)] == [first, second],
+    str([screen.table.item(0, i).text() for i in range(2)]),
 )
-check("the table has the six chemistry rows", screen.table.rowCount() == 6, str(screen.table.rowCount()))
+check(
+    "the name row is labelled Recipe",
+    screen.table.verticalHeaderItem(0).text() == "Recipe",
+    str(screen.table.verticalHeaderItem(0).text()),
+)
+check("the table has the name row and the six chemistry rows", screen.table.rowCount() == 7, str(screen.table.rowCount()))
+check("the table wraps its text instead of eliding it", screen.table.wordWrap())
 check(
     "both columns hold real values, not the placeholder",
     all(
         screen.table.item(row, column).text() != NO_RECIPE_PLACEHOLDER
-        for row in range(6)
+        for row in range(1, 7)
         for column in range(2)
     ),
 )
 check(
     "the two recipes' Si:Al values differ",
-    screen.table.item(0, 0).text() != screen.table.item(0, 1).text(),
-    f"{screen.table.item(0, 0).text()} vs {screen.table.item(0, 1).text()}",
+    screen.table.item(1, 0).text() != screen.table.item(1, 1).text(),
+    f"{screen.table.item(1, 0).text()} vs {screen.table.item(1, 1).text()}",
 )
+check("the page does not scroll sideways at the tab width", screen.horizontalScrollBar().maximum() == 0)
 check("only two chart columns show for two recipes", not screen._stull_columns[2].isVisible())
 
 print("== three recipes: a third column, a fourth refused ==")
@@ -147,14 +170,20 @@ tick(2)
 check("three ticks give three columns", screen.table.columnCount() == 3, str(screen.table.columnCount()))
 check(
     "the third column is the third ticked recipe",
-    screen.table.horizontalHeaderItem(2).text() == third,
-    screen.table.horizontalHeaderItem(2).text(),
+    screen.table.item(0, 2).text() == third,
+    screen.table.item(0, 2).text(),
 )
 check(
     "the third column holds a real value",
-    screen.table.item(0, 2).text() != NO_RECIPE_PLACEHOLDER,
+    screen.table.item(1, 2).text() != NO_RECIPE_PLACEHOLDER,
 )
 check("three chart columns show for three recipes", screen._stull_columns[2].isVisible())
+check(
+    "the third Chart column sits inside the page, not off its side",
+    screen._stull_columns[2].geometry().right() <= screen.widget().width(),
+    f"right {screen._stull_columns[2].geometry().right()} of {screen.widget().width()}",
+)
+check("the third chart's caption is on show", screen._stull_captions[2].isVisible())
 tick(3)
 check(
     "a fourth tick is refused",
@@ -168,7 +197,7 @@ untick(0)
 check("two ticks after unticking give two columns", screen.table.columnCount() == 2)
 check(
     "the remaining columns are the recipes still ticked",
-    [screen.table.horizontalHeaderItem(i).text() for i in range(2)] == [second, third],
+    [screen.table.item(0, i).text() for i in range(2)] == [second, third],
 )
 
 print("== a save elsewhere keeps the ticks ==")

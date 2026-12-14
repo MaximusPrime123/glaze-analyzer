@@ -10,8 +10,8 @@ recipe individually.
 
 The list starts with every box empty. Three recipes are the most that can
 be shown side by side; a fourth tick is refused and the hint says why. The
-charts sit in their own scroll areas, because three of them are wider than
-the tab.
+table wraps its text instead of eliding it, and the charts sit two to a
+row so a third one is below the first, never off the side of the tab.
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ from typing import Optional
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHeaderView,
-    QHBoxLayout,
     QLabel,
     QScrollArea,
     QTableWidget,
@@ -43,29 +43,14 @@ MAX_RECIPES = 3
 
 def _table_height_needed(table: QTableWidget) -> int:
     """The height that shows every row, with no inner scroll bar."""
+    header = table.horizontalHeader()
+    header_height = header.height() if header.isVisible() else 0
     return (
         table.verticalHeader().length()
-        + table.horizontalHeader().height()
+        + header_height
         + 2 * table.frameWidth()
         + 2
     )
-
-
-class _ChartRowArea(QScrollArea):
-    """A chart row that scrolls sideways instead of making the tab wider.
-
-    The charts keep their own minimum widths; without this, three of them
-    would set a minimum width for the whole window."""
-
-    def minimumSizeHint(self):
-        hint = super().minimumSizeHint()
-        hint.setWidth(0)
-        return hint
-
-    def sizeHint(self):
-        hint = super().sizeHint()
-        hint.setWidth(0)
-        return hint
 
 
 class RecipeComparisonScreen(QScrollArea):
@@ -90,6 +75,9 @@ class RecipeComparisonScreen(QScrollArea):
         self.recipe_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.recipe_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self.recipe_table.verticalHeader().setVisible(False)
+        # One line per recipe. The name is also the tooltip, so a very long
+        # name is elided in the list but still readable on hover.
+        self.recipe_table.setWordWrap(False)
         header = self.recipe_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
@@ -101,65 +89,55 @@ class RecipeComparisonScreen(QScrollArea):
         layout.addWidget(self.hint_label)
 
         self.table = QTableWidget(0, 0, body)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.horizontalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        # One line per cell: the summary sentences are long, and wrapped into
-        # a third of the tab they make every row many lines tall. The full
-        # text is in each cell's tooltip, and under each chart.
-        self.table.setWordWrap(False)
-        # The page already scrolls, so the table grows to its rows instead of
-        # showing a second scroll bar.
+        # Wrap, never elide: the recipe names and the summary sentences must
+        # be readable, and the page already scrolls down.
+        self.table.setWordWrap(True)
         self.table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.table.setVisible(False)
         layout.addWidget(self.table)
 
         layout.addWidget(QLabel("<b>Stull chart</b>", body))
+        stull_grid = QGridLayout()
         (
-            stull_area,
             self._stull_columns,
             self._stull_charts,
             self._stull_captions,
-        ) = self._chart_row(StullChartWidget, body)
-        layout.addWidget(stull_area)
+        ) = self._chart_grid(StullChartWidget, body, stull_grid)
+        layout.addLayout(stull_grid)
 
         layout.addWidget(QLabel("<b>Durability triangle</b>", body))
+        triangle_grid = QGridLayout()
         (
-            triangle_area,
             self._triangle_columns,
             self._triangle_charts,
             self._triangle_captions,
-        ) = self._chart_row(DurabilityTriangleWidget, body)
-        layout.addWidget(triangle_area)
+        ) = self._chart_grid(DurabilityTriangleWidget, body, triangle_grid)
+        layout.addLayout(triangle_grid)
 
         self.refresh_recipe_list()
 
-    def _chart_row(self, chart_class, parent):
-        """One scrolling row of chart columns, three wide."""
-        area = _ChartRowArea(parent)
-        area.setWidgetResizable(True)
-        area.setFrameShape(QFrame.Shape.NoFrame)
-        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-        area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        area.setFixedHeight(320)
-        inner = QWidget(area)
-        row = QHBoxLayout(inner)
-        row.setContentsMargins(0, 0, 0, 0)
+    def _chart_grid(self, chart_class, parent, grid: QGridLayout):
+        """One chart per cell, two cells to a row."""
         columns, charts, captions = [], [], []
-        for _ in range(MAX_RECIPES):
-            column = QWidget(inner)
+        for index in range(MAX_RECIPES):
+            column = QWidget(parent)
             box = QVBoxLayout(column)
             box.setContentsMargins(0, 0, 0, 0)
             chart = chart_class(column)
+            # A little narrower than the chart's own minimum, so two fit the
+            # tab without a sideways scroll bar.
+            chart.setMinimumWidth(240)
             caption = QLabel(column)
             caption.setWordWrap(True)
             box.addWidget(chart)
             box.addWidget(caption)
-            row.addWidget(column)
+            grid.addWidget(column, index // 2, index % 2)
             columns.append(column)
             charts.append(chart)
             captions.append(caption)
-        area.setWidget(inner)
-        return area, columns, charts, captions
+        return columns, charts, captions
 
     def refresh_recipe_list(self) -> None:
         """Fill the list with every saved recipe, keeping the ticks.
@@ -186,15 +164,22 @@ class RecipeComparisonScreen(QScrollArea):
                 tick.setToolTip("Tick this recipe to compare it")
                 name = QTableWidgetItem(recipe.name)
                 name.setData(Qt.ItemDataRole.UserRole, recipe.id)
+                name.setToolTip(recipe.name)
                 self.recipe_table.setItem(row, 0, tick)
                 self.recipe_table.setItem(row, 1, name)
         finally:
             self._filling = False
-        self.recipe_table.resizeRowsToContents()
-        # Show every row while they fit, then scroll: no tall empty box above
-        # a short library.
-        self.recipe_table.setFixedHeight(max(90, min(170, _table_height_needed(self.recipe_table))))
+        self._fit_list_height()
         self._refresh()
+
+    def _fit_list_height(self) -> None:
+        """Show every row while they fit, then scroll: no tall empty box above
+        a short library. Runs again on a resize, when the header and the rows
+        have their real heights."""
+        self.recipe_table.resizeRowsToContents()
+        self.recipe_table.setFixedHeight(
+            max(90, min(170, _table_height_needed(self.recipe_table)))
+        )
 
     def _chosen_ids(self) -> list[int]:
         """The recipes whose boxes are ticked, in list order."""
@@ -274,6 +259,8 @@ class RecipeComparisonScreen(QScrollArea):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        if getattr(self, "recipe_table", None) is not None:
+            self._fit_list_height()
         if getattr(self, "table", None) is not None and self.table.isVisible():
             self._fit_table_height()
 
@@ -289,12 +276,19 @@ class RecipeComparisonScreen(QScrollArea):
             self._show_hint(len(ids))
             return
 
+        names = [self._names.get(recipe_id, "") for recipe_id in ids]
         rows = build_comparison_rows(*snaps)
         self.table.setColumnCount(len(ids))
-        self.table.setRowCount(len(rows))
-        self.table.setHorizontalHeaderLabels([self._names.get(recipe_id, "") for recipe_id in ids])
-        self.table.setVerticalHeaderLabels([row[0] for row in rows])
-        for line, values in enumerate(rows):
+        self.table.setRowCount(len(rows) + 1)
+        self.table.setVerticalHeaderLabels(["Recipe"] + [row[0] for row in rows])
+        # The recipe names sit in the table's own first row, where they can
+        # wrap to the column width. As column headers they were clipped.
+        for column, name in enumerate(names):
+            cell = QTableWidgetItem(name)
+            cell.setToolTip(name)
+            cell.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            self.table.setItem(0, column, cell)
+        for line, values in enumerate(rows, start=1):
             for column, text in enumerate(values[1:]):
                 cell = QTableWidgetItem(text)
                 cell.setToolTip(text)
