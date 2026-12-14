@@ -164,10 +164,14 @@ def main() -> int:
             "tabs not in the scroll area",
         )
         check(
-            "the content is taller than the window, so it scrolls",
+            "the content is larger than the window, so it scrolls",
             isinstance(fit_area, QScrollArea)
-            and fit_area.verticalScrollBar().maximum()
-            > fit_area.verticalScrollBar().minimum(),
+            and (
+                fit_area.verticalScrollBar().maximum()
+                > fit_area.verticalScrollBar().minimum()
+                or fit_area.horizontalScrollBar().maximum()
+                > fit_area.horizontalScrollBar().minimum()
+            ),
             "no scroll range",
         )
         bottom = window.statusBar().geometry().bottom()

@@ -151,7 +151,7 @@ def _grow_dialog_to_room(dialog: QDialog) -> None:
 
 
 def fit_window_to_screen(window: QMainWindow) -> None:
-    """Cap a main window at the screen, and scroll its content when too tall.
+    """Cap a main window at the screen, and scroll its content when too big.
 
     The tabs and the editor each keep a workable height, and together they
     ask for more than a 768-pixel screen gives. Left alone, the window keeps
@@ -167,7 +167,10 @@ def fit_window_to_screen(window: QMainWindow) -> None:
     room_width, room_height = screen_room()
     if not getattr(window, "_content_scrollable", False):
         window._content_scrollable = True
-        if window.minimumSizeHint().height() > room_height:
+        # A page wider than the screen cuts off as surely as a tall one, so
+        # wrap for width too.
+        hint = window.minimumSizeHint()
+        if hint.height() > room_height or hint.width() > room_width:
             _scroll_central_widget(window)
     frame = window.frameGeometry()
     extra_width = max(0, frame.width() - window.width())

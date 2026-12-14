@@ -193,6 +193,9 @@ def ask_unsaved_changes(parent, recipe_name: str) -> str:
 # keeps a long list of warnings from crowding the message off the bar; the
 # label can also shrink below its text width, so it never widens the window.
 NOTES_MAX_WIDTH = 700
+# On a narrow window the notes give way, so the operation message keeps this
+# much of the bar instead of being pushed off it.
+MESSAGE_MIN_ROOM = 400
 
 
 class _StatusNotesLabel(QLabel):
@@ -1193,9 +1196,22 @@ class MainWindow(QMainWindow):
         low = list_low_stock(self.conn)
         if low:
             notes.append(f"{len(low)} material(s) at or below their reorder threshold.")
+        self._fit_notes_width()
         self.notes_label.setText(" · ".join(notes))
         self.notes_label.setToolTip("\n".join(notes))
         self.notes_label.setVisible(bool(notes))
+
+    def _fit_notes_width(self) -> None:
+        """Cap the notes to the room the window has, after the message's share."""
+        bar_width = self.statusBar().width() or self.width()
+        # 40 px covers the bar's own margins, so the message's share is real.
+        room = bar_width - MESSAGE_MIN_ROOM - 40
+        self.notes_label.setMaximumWidth(max(0, min(NOTES_MAX_WIDTH, room)))
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "notes_label"):
+            self._fit_notes_width()
 
     def _on_export_recipe_card(self) -> None:
         """Write a shareable PNG card with the recipe and its hero photo."""

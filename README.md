@@ -971,10 +971,13 @@ single numbers (the glaze's own COE is itself an estimate) and isn't a
 substitute for a real fired test.
 
 **Side-by-side recipe comparison** (`ui/recipe_comparison_logic.py`,
-new "Compare Recipes" tab). Pick any two saved recipes, see Si:Al/COE/
-cone/Stull region/durability risk/boron-vs-target in a two-column
-table plus both recipes' Stull charts and durability triangles plotted
-side by side. Deliberately computes both snapshots through the exact
+new "Compare Recipes" tab). The tab lists every saved recipe with an
+empty tick box. Tick two or three and see Si:Al/COE/cone/Stull region/
+durability risk/boron-vs-target side by side, one column per recipe,
+plus each recipe's Stull chart and durability triangle. A fourth tick
+is refused and the hint says to untick one first; the charts sit in
+their own scroll rows because three are wider than the tab. Deliberately
+computes every snapshot through the exact
 same `core.chemistry` functions and `ui.chemistry_formatting` format_*
 functions the Chemistry tab itself uses, rather than a second
 implementation of the same math that could quietly drift out of sync.
@@ -999,7 +1002,9 @@ algebraic round-trip: the predicted water amount, mixed back in,
 reproduces the target SG to floating-point precision),
 `tests/verify_compatibility.py` (22 checks -- crazing/shivering
 direction and threshold correctness), `tests/verify_recipe_comparison.py`
-(16 checks), `tests/verify_blends.py` (22 checks, including a collision
+(18 checks) with `tests/verify_recipe_comparison_ui.py` (25 checks) for
+the tick list, the two- and three-recipe tables and the refused fourth
+tick, `tests/verify_blends.py` (22 checks, including a collision
 case where the same material is a base ingredient in one parent recipe
 and a colorant in the other, confirmed to merge into one row rather
 than violate the one-row-per-material database constraint), plus new
@@ -2295,7 +2300,10 @@ same core function serves the menu and the script.
 The main window also fits a short screen. The tabs and the editor ask
 for more height than a 768-pixel screen gives, so their content now goes
 in a scroll area and the window stops at the screen edge. The status bar
-stays visible instead of hiding under the task bar.
+stays visible instead of hiding under the task bar. The same wrap covers
+a screen too narrow for the tab pages (the Compare Recipes tab and the
+wide log tables set a large minimum width): the window caps at the room
+and the bars reach the rest.
 
 The six follow-ups from that pass are in. **Send my recipes to the phone...**
 inside the phone import window writes the `glaze-phone-recipes` file the
@@ -2314,7 +2322,7 @@ photo). **Import a table...** reads a recipe out of a CSV or XLSX header row,
 reusing `core.material_import.read_table`, and lets the user re-pick the
 material and amount columns. The accessibility pass now also covers
 **Preferences** and the stock history window.
-All 4727 automated checks pass across 91 suites.
+All 4754 automated checks pass across 92 suites.
 
 ## Not built yet / known limitations
 

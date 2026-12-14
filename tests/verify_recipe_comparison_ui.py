@@ -1,0 +1,197 @@
+#!/usr/bin/env python3
+"""
+The Compare Recipes tab: a list of every recipe, every box empty, two or
+three boxes ticked, and the chosen recipes shown side by side.
+
+Checks that the list holds every saved recipe with no box ticked at the
+start, that the table gains a column per tick and refuses a fourth, that
+the values are real (not placeholders) and match
+ui.recipe_comparison_logic, that the third chart column appears only for a
+third recipe, and that a refresh after a save keeps the ticks.
+
+Runs against a throwaway temp database (never the real one) with the
+offscreen Qt platform.
+
+Run: python tests/verify_recipe_comparison_ui.py
+Exits non-zero on any failed check.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
+
+from support import seeded_conn
+
+from core.models import Recipe, get_material_by_name, list_recipes, save_recipe
+from ui.materials_cache import MaterialsCache
+from ui.recipe_comparison_logic import NO_RECIPE_PLACEHOLDER
+from ui.recipe_comparison_screen import RecipeComparisonScreen
+
+app = QApplication.instance() or QApplication([])
+
+failures: list[str] = []
+passed: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = "") -> bool:
+    if condition:
+        passed.append(name)
+        print(f"[PASS] {name}")
+        return True
+    failures.append(name)
+    print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
+    return False
+
+
+def make_recipe(conn, name: str, specs: list[tuple[str, float]]) -> int:
+    items = []
+    for material_name, amount in specs:
+        material = get_material_by_name(conn, material_name)
+        assert material is not None, material_name
+        items.append((material.id, amount, "percent", False))
+    return save_recipe(
+        conn,
+        Recipe(id=None, name=name, target_cone="cone 6", items=[]),
+        items,
+    )
+
+
+conn = seeded_conn("recipe_comparison_ui")
+make_recipe(conn, "Clear One", [
+    ("Ferro Frit 3124", 30), ("Custer Feldspar", 25), ("Silica", 20),
+    ("EPK Kaolin", 15), ("Wollastonite", 10),
+])
+make_recipe(conn, "Clear Two", [("Gerstley Borate", 50), ("Silica", 25), ("EPK Kaolin", 25)])
+make_recipe(conn, "Clear Three", [("Whiting", 25), ("Silica", 50), ("EPK Kaolin", 25)])
+make_recipe(conn, "Clear Four", [("Ferro Frit 3124", 40), ("Silica", 40), ("EPK Kaolin", 20)])
+
+screen = RecipeComparisonScreen(conn, MaterialsCache(conn))
+screen.show()
+app.processEvents()
+
+
+def row_name(row: int) -> str:
+    return screen.recipe_table.item(row, 1).text()
+
+
+def shown_names() -> list[str]:
+    return [row_name(row) for row in range(screen.recipe_table.rowCount())]
+
+
+print("== the list of every recipe, all boxes empty ==")
+check("the list holds every saved recipe", screen.recipe_table.rowCount() == 4, str(screen.recipe_table.rowCount()))
+check(
+    "the list shows the saved recipe names, newest first like the library",
+    shown_names() == [recipe.name for recipe in list_recipes(conn)],
+    str(shown_names()),
+)
+check(
+    "every box starts empty",
+    all(
+        screen.recipe_table.item(row, 0).checkState() == Qt.CheckState.Unchecked
+        for row in range(screen.recipe_table.rowCount())
+    ),
+)
+check("no table columns until two recipes are ticked", screen.table.columnCount() == 0)
+check("the hint asks for two or three at the start", "two or three" in screen.hint_label.text(), screen.hint_label.text())
+
+
+def tick(row: int) -> None:
+    screen.recipe_table.item(row, 0).setCheckState(Qt.CheckState.Checked)
+    app.processEvents()
+
+
+def untick(row: int) -> None:
+    screen.recipe_table.item(row, 0).setCheckState(Qt.CheckState.Unchecked)
+    app.processEvents()
+
+
+first, second, third, fourth = row_name(0), row_name(1), row_name(2), row_name(3)
+
+print("== two recipes: one column each ==")
+tick(0)
+check("one tick still shows no table", screen.table.columnCount() == 0)
+check("one tick asks for one more", "one more" in screen.hint_label.text(), screen.hint_label.text())
+tick(1)
+check("two ticks give two columns", screen.table.columnCount() == 2, str(screen.table.columnCount()))
+check(
+    "the columns are the two ticked recipes, in list order",
+    [screen.table.horizontalHeaderItem(i).text() for i in range(2)] == [first, second],
+    str([screen.table.horizontalHeaderItem(i).text() for i in range(2)]),
+)
+check("the table has the six chemistry rows", screen.table.rowCount() == 6, str(screen.table.rowCount()))
+check(
+    "both columns hold real values, not the placeholder",
+    all(
+        screen.table.item(row, column).text() != NO_RECIPE_PLACEHOLDER
+        for row in range(6)
+        for column in range(2)
+    ),
+)
+check(
+    "the two recipes' Si:Al values differ",
+    screen.table.item(0, 0).text() != screen.table.item(0, 1).text(),
+    f"{screen.table.item(0, 0).text()} vs {screen.table.item(0, 1).text()}",
+)
+check("only two chart columns show for two recipes", not screen._stull_columns[2].isVisible())
+
+print("== three recipes: a third column, a fourth refused ==")
+tick(2)
+check("three ticks give three columns", screen.table.columnCount() == 3, str(screen.table.columnCount()))
+check(
+    "the third column is the third ticked recipe",
+    screen.table.horizontalHeaderItem(2).text() == third,
+    screen.table.horizontalHeaderItem(2).text(),
+)
+check(
+    "the third column holds a real value",
+    screen.table.item(0, 2).text() != NO_RECIPE_PLACEHOLDER,
+)
+check("three chart columns show for three recipes", screen._stull_columns[2].isVisible())
+tick(3)
+check(
+    "a fourth tick is refused",
+    screen.recipe_table.item(3, 0).checkState() == Qt.CheckState.Unchecked,
+)
+check("a refused fourth tick keeps three columns", screen.table.columnCount() == 3, str(screen.table.columnCount()))
+check("the hint explains the three-recipe limit", "Three recipes" in screen.hint_label.text(), screen.hint_label.text())
+
+print("== unticking swaps a recipe out ==")
+untick(0)
+check("two ticks after unticking give two columns", screen.table.columnCount() == 2)
+check(
+    "the remaining columns are the recipes still ticked",
+    [screen.table.horizontalHeaderItem(i).text() for i in range(2)] == [second, third],
+)
+
+print("== a save elsewhere keeps the ticks ==")
+make_recipe(conn, "Clear Five", [("Ferro Frit 3124", 50), ("Silica", 30), ("EPK Kaolin", 20)])
+screen.refresh_recipe_list()
+app.processEvents()
+check("the refreshed list holds the new recipe too", screen.recipe_table.rowCount() == 5, str(screen.recipe_table.rowCount()))
+check(
+    "the refreshed list keeps exactly the two ticks",
+    sorted(
+        row_name(row)
+        for row in range(screen.recipe_table.rowCount())
+        if screen.recipe_table.item(row, 0).checkState() == Qt.CheckState.Checked
+    )
+    == sorted([second, third]),
+)
+check("the refreshed table still compares those two", screen.table.columnCount() == 2)
+
+screen.close()
+print()
+print(f"{len(passed)} passed, {len(failures)} failed")
+if failures:
+    print("\nFAILURES:")
+    for failure in failures:
+        print(f"  - {failure}")
+sys.exit(0 if not failures else 1)

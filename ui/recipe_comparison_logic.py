@@ -1,8 +1,7 @@
 """
 Pure logic for the Recipe Comparison screen: computes a full chemistry
 snapshot for one recipe's (Material, amount) items and assembles the
-two-recipe comparison table's rows. No Qt imports -- fully unit-
-testable.
+comparison table's rows. No Qt imports -- fully unit-testable.
 
 Deliberately reuses core.chemistry's existing functions and ui.
 chemistry_formatting's existing format_* functions rather than
@@ -73,25 +72,27 @@ def compute_snapshot(items: list[tuple[Material, float]]) -> Optional[RecipeChem
 
 
 def build_comparison_rows(
-    snap_a: Optional[RecipeChemSnapshot],
-    snap_b: Optional[RecipeChemSnapshot],
-) -> list[tuple[str, str, str]]:
-    """(metric label, recipe A value, recipe B value) rows -- either
-    snapshot may be None (no recipe selected yet, or nothing computable
-    for it), in which case that column just shows the placeholder."""
+    *snaps: Optional[RecipeChemSnapshot],
+) -> list[tuple[str, ...]]:
+    """(metric label, one value per recipe) rows, for two or three recipes.
+
+    Either snapshot may be None (no recipe chosen for that column, or
+    nothing computable for it), in which case its column shows the
+    placeholder. The first value is the label, so a two-recipe call gives
+    (label, value_a, value_b)."""
 
     def col(snap: Optional[RecipeChemSnapshot], formatter, attr: str) -> str:
         return formatter(getattr(snap, attr)) if snap is not None else NO_RECIPE_PLACEHOLDER
 
+    metrics = (
+        ("Si:Al ratio", format_si_al_ratio, "umf"),
+        ("COE (estimate)", format_coe_summary, "coe"),
+        ("Cone (estimate)", format_cone_summary, "cone"),
+        ("Stull region", format_stull_summary, "stull"),
+        ("Durability triangle", format_triangle_summary, "tri"),
+        ("Boron vs. target", format_boron_summary, "boron"),
+    )
     return [
-        ("Si:Al ratio", col(snap_a, format_si_al_ratio, "umf"), col(snap_b, format_si_al_ratio, "umf")),
-        ("COE (estimate)", col(snap_a, format_coe_summary, "coe"), col(snap_b, format_coe_summary, "coe")),
-        ("Cone (estimate)", col(snap_a, format_cone_summary, "cone"), col(snap_b, format_cone_summary, "cone")),
-        ("Stull region", col(snap_a, format_stull_summary, "stull"), col(snap_b, format_stull_summary, "stull")),
-        (
-            "Durability triangle",
-            col(snap_a, format_triangle_summary, "tri"),
-            col(snap_b, format_triangle_summary, "tri"),
-        ),
-        ("Boron vs. target", col(snap_a, format_boron_summary, "boron"), col(snap_b, format_boron_summary, "boron")),
+        (label,) + tuple(col(snap, formatter, attr) for snap in snaps)
+        for label, formatter, attr in metrics
     ]

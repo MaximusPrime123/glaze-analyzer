@@ -66,6 +66,17 @@ def run():
     )
     check("the two recipes' Si:Al rows actually differ (different chemistry)", rows[0][1] != rows[0][2])
 
+    print("== build_comparison_rows: three recipes ==")
+    rows_three = build_comparison_rows(snap, snap_b, snap)
+    check(
+        "three recipes -> every row is a 4-tuple (label + three values)",
+        all(len(r) == 4 for r in rows_three),
+    )
+    check(
+        "three recipes -> the metric labels match the two-recipe rows",
+        [r[0] for r in rows_three] == [r[0] for r in rows],
+    )
+
     print("== build_comparison_rows: one or both recipes missing ==")
     rows_one_missing = build_comparison_rows(snap, None)
     check(

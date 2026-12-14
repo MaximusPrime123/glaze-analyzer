@@ -195,7 +195,7 @@ Eleven tabs, in this order:
 | Firing History | Every firing of the open recipe |
 | Kiln Log | Every firing in the library |
 | Recipe Log | Every saved recipe, as a table |
-| Compare Recipes | Two recipes side by side |
+| Compare Recipes | Two or three recipes side by side |
 | Variants | One recipe and its whole family |
 
 The window remembers which tab you used last, and, if the preference is on,
@@ -570,10 +570,11 @@ supplier's safety data sheet.
 and last firing result. Sort and scroll to scan the library. **Open** loads a
 recipe.
 
-**Compare Recipes tab** puts two saved recipes side by side: Si:Al, COE, cone,
-Stull region, durability risk, boron against target, plus both Stull charts and
-both durability triangles. Use it when you have two near-identical recipes and
-one behaved better.
+**Compare Recipes tab** lists every saved recipe with a tick box. Tick two or
+three recipes to see them side by side: Si:Al, COE, cone, Stull region,
+durability risk, boron against target, plus a Stull chart and a durability
+triangle for each. A fourth tick is refused; untick one first. Use it when
+you have near-identical recipes and one behaved better.
 
 **Variants tab** shows one recipe and every recipe descended from it: line-blend
 and triaxial children, and anything you linked with **Set parent…**. Each row
