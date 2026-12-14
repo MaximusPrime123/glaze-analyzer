@@ -18,6 +18,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 from html import unescape
 from pathlib import Path
 
@@ -628,6 +629,44 @@ try:
         "choose the file" in quiet.path_label.text().lower(),
         quiet.path_label.text(),
     )
+
+    print("== the window opens before the scan answers ==")
+    # The scan of Downloads runs on its own thread, so the window is on screen
+    # first: a very large Downloads folder must not keep it closed.
+    early = PhoneImportDialog(conn)
+    early.load_newest_when_shown(downloads)
+    check(
+        "the window says it is looking while it opens",
+        "Looking in Downloads" in early.path_label.text(),
+        early.path_label.text(),
+    )
+    early.show()
+    deadline = time.time() + 10
+    while time.time() < deadline and early.table.rowCount() == 0:
+        app.processEvents()
+        time.sleep(0.02)
+    check(
+        "the scan's answer fills the table",
+        early.table.rowCount() == 1
+        and early.path_label.text().startswith("phone-recipes-2026-12-13"),
+        early.path_label.text(),
+    )
+    early.close()
+
+    late = PhoneImportDialog(conn)
+    late.load_newest_when_shown(empty)
+    late.show()
+    deadline = time.time() + 10
+    while time.time() < deadline and late.path_label.text().startswith("Looking"):
+        app.processEvents()
+        time.sleep(0.02)
+    check(
+        "an empty Downloads says so when the scan ends",
+        "choose the file" in late.path_label.text().lower()
+        and late.table.rowCount() == 0,
+        late.path_label.text(),
+    )
+    late.close()
 
     print("== a material the library does not have ==")
     unknown = phone_file(

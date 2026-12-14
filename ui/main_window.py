@@ -1780,9 +1780,11 @@ class MainWindow(QMainWindow):
             dialog.load_file(Path(path))
         else:
             # The file the phone just sent is usually the newest one in
-            # Downloads; loading it here saves the trip to the picker.
-            # Choosing by hand stays.
-            dialog.load_newest()
+            # Downloads; loading it saves the trip to the picker. Choosing by
+            # hand stays. The look waits for the window to be on screen: the
+            # scan walks a few folders deep, and a very large Downloads folder
+            # held the window back for seconds.
+            dialog.load_newest_when_shown()
         dialog.exec()
         return dialog
 

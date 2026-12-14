@@ -874,8 +874,9 @@ import.
    file as it is.
 2. Send the file to this computer. Mail it to yourself, or put it in OneDrive
    and copy it here.
-3. Here, open **File → Import phone recipes…**. The window finds the
-   newest phone file in Downloads by itself, so choosing is optional. Press
+3. Here, open **File → Import phone recipes…**. The window opens at once and
+   fills in the newest phone file in Downloads by itself, so choosing is
+   optional. Press
    **Choose the phone files…** only for a different file. You can pick several
    files at once there: hold Ctrl and click each one.
 4. The window shows each recipe in the **What will happen** column, in these

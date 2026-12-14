@@ -561,9 +561,8 @@ def main() -> int:
                 self.conn = conn
                 self.imported = _FakeSignal()
 
-            def load_newest(self) -> bool:
+            def load_newest_when_shown(self) -> None:
                 _PhoneDialog.asked.append("newest")
-                return False
 
             def load_file(self, path) -> bool:
                 _PhoneDialog.asked.append(f"file {Path(path).name}")

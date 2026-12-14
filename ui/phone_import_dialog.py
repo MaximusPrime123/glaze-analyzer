@@ -7,11 +7,12 @@ before anything is written.
 
 from __future__ import annotations
 
+import threading
 from html import escape
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -80,6 +81,9 @@ class PhoneImportDialog(ScreenFittingDialog):
         # dialog in one undoable bulk change and drops the point when nothing
         # was written.
         self.changed = False
+        # The timer watching the scan of Downloads, when that scan is running
+        # on its own thread: see load_newest_when_shown.
+        self._scan_watch: Optional[QTimer] = None
 
         self.setWindowTitle("Import phone recipes")
         # A comfortable size to start at. The columns follow the window from
@@ -435,6 +439,52 @@ class PhoneImportDialog(ScreenFittingDialog):
             QMessageBox.warning(self, "Send my recipes to the phone", str(exc))
             return
         self.summary_label.setText(summary.message)
+
+    def load_newest_when_shown(self, folder: Optional[Path] = None) -> None:
+        """Fill in the newest phone file, but only after the window is up.
+
+        The scan walks a few folders deep under Downloads. On a computer with
+        a very large Downloads folder that can take seconds, and done before
+        the window was shown it held the window back: it could not open until
+        the scan had finished. Now the label says what is happening while the
+        window opens, the scan runs on its own thread -- it reads nothing but
+        the file system -- and the table fills in as soon as the scan ends.
+        """
+        self.path_label.setText("Looking in Downloads for a phone file\u2026")
+        wanted = folder if folder is not None else phone_import.default_downloads_dir()
+        # The thread leaves its one answer here; the timer below reads it on
+        # the window's own thread, so the database is only touched there.
+        answer: list[Optional[Path]] = []
+
+        def scan() -> None:
+            try:
+                answer.append(phone_import.find_newest_export(wanted))
+            except OSError:
+                answer.append(None)
+
+        thread = threading.Thread(target=scan, name="phone-newest-scan", daemon=True)
+        thread.start()
+        if self._scan_watch is not None:
+            self._scan_watch.stop()
+        self._scan_watch = QTimer(self)
+        self._scan_watch.setInterval(50)
+        self._scan_watch.timeout.connect(lambda: self._scan_ended(thread, answer))
+        self._scan_watch.start()
+
+    def _scan_ended(
+        self, thread: threading.Thread, answer: list[Optional[Path]]
+    ) -> None:
+        """Take the scan's answer, once it has one, on the window's own thread."""
+        if thread.is_alive() or not answer:
+            return
+        self._scan_watch.stop()
+        found = answer[0]
+        if found is None:
+            self.path_label.setText(
+                "No phone-recipes file in Downloads \u2014 choose the file."
+            )
+            return
+        self.load_file(found)
 
     def load_newest(self, folder: Optional[Path] = None) -> bool:
         """Load the newest phone file in Downloads, without being asked.
