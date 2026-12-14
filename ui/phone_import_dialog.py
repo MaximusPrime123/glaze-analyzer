@@ -84,6 +84,9 @@ class PhoneImportDialog(ScreenFittingDialog):
         # The timer watching the scan of Downloads, when that scan is running
         # on its own thread: see load_newest_when_shown.
         self._scan_watch: Optional[QTimer] = None
+        # How many times the user has chosen a file by hand. A scan answer that
+        # comes back after a choice is dropped: the picked file wins.
+        self._file_choices = 0
 
         self.setWindowTitle("Import phone recipes")
         # A comfortable size to start at. The columns follow the window from
@@ -415,6 +418,9 @@ class PhoneImportDialog(ScreenFittingDialog):
             "Phone recipe file (*.json);;All files (*)",
         )
         if paths:
+            # The user has chosen; a scan still running must not fill the
+            # table over this choice when its answer comes back.
+            self._file_choices += 1
             self.load_files([Path(path) for path in paths])
 
     def export_recipes(self) -> None:
@@ -464,20 +470,29 @@ class PhoneImportDialog(ScreenFittingDialog):
 
         thread = threading.Thread(target=scan, name="phone-newest-scan", daemon=True)
         thread.start()
+        # The choices made so far; a choice made while the scan runs makes its
+        # answer out of date.
+        token = self._file_choices
         if self._scan_watch is not None:
             self._scan_watch.stop()
         self._scan_watch = QTimer(self)
         self._scan_watch.setInterval(50)
-        self._scan_watch.timeout.connect(lambda: self._scan_ended(thread, answer))
+        self._scan_watch.timeout.connect(lambda: self._scan_ended(thread, answer, token))
         self._scan_watch.start()
 
     def _scan_ended(
-        self, thread: threading.Thread, answer: list[Optional[Path]]
+        self, thread: threading.Thread, answer: list[Optional[Path]], token: int
     ) -> None:
-        """Take the scan's answer, once it has one, on the window's own thread."""
+        """Take the scan's answer, once it has one, on the window's own thread.
+
+        A file the user chose while the scan was running is kept: the answer
+        is dropped, so the table never changes under the choice.
+        """
         if thread.is_alive() or not answer:
             return
         self._scan_watch.stop()
+        if self._file_choices != token:
+            return
         found = answer[0]
         if found is None:
             self.path_label.setText(

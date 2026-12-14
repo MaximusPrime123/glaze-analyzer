@@ -18,6 +18,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import time
 from html import unescape
 from pathlib import Path
@@ -667,6 +668,57 @@ try:
         late.path_label.text(),
     )
     late.close()
+
+    print("== a file chosen by hand beats a scan still running ==")
+    # A scan that is slow on purpose: it waits here until the test lets it go,
+    # so the choice below is made while the scan is still out.
+    held = threading.Event()
+    real_find = phone_import.find_newest_export
+
+    def slow_find(folder_path, depth=3):
+        held.wait(10)
+        return real_find(folder_path, depth)
+
+    picked = phone_file(
+        folder, "phone-recipes-picked.json", 20.0, phone_id="phone-picked"
+    )
+    chooser = PhoneImportDialog(conn)
+    phone_import.find_newest_export = slow_find
+    real_chooser = dialog_module.QFileDialog
+
+    class OneFile:
+        @staticmethod
+        def getOpenFileNames(*_args, **_kwargs):
+            return [str(picked)], "Phone recipe file (*.json)"
+
+    try:
+        chooser.load_newest_when_shown(downloads)
+        chooser.show()
+        app.processEvents()
+        dialog_module.QFileDialog = OneFile
+        chooser.choose_file()
+        check(
+            "the file picked by hand fills the table at once",
+            chooser.path_label.text().startswith("phone-recipes-picked.json")
+            and chooser.table.rowCount() == 1,
+            chooser.path_label.text(),
+        )
+        held.set()
+        deadline = time.time() + 10
+        while time.time() < deadline and chooser._scan_watch is not None and chooser._scan_watch.isActive():
+            app.processEvents()
+            time.sleep(0.02)
+        check(
+            "the scan's late answer does not replace the picked file",
+            chooser.path_label.text().startswith("phone-recipes-picked.json")
+            and chooser.table.rowCount() == 1,
+            chooser.path_label.text(),
+        )
+    finally:
+        held.set()
+        phone_import.find_newest_export = real_find
+        dialog_module.QFileDialog = real_chooser
+        chooser.close()
 
     print("== a material the library does not have ==")
     unknown = phone_file(
