@@ -343,7 +343,6 @@ class PhoneImportDialog(ScreenFittingDialog):
         self.rows_label = QLabel(self)
         self.rows_label.setWordWrap(True)
         self.rows_label.setStyleSheet("color: #444; margin-left: 12px;")
-        layout.addWidget(self.rows_label)
 
         # Every field and row an update would change, one line each. The line
         # above says which fields move; this names each amount, so the press
@@ -362,6 +361,9 @@ class PhoneImportDialog(ScreenFittingDialog):
         self.change_table.setMaximumHeight(150)
         self.change_table.setVisible(False)
         layout.addWidget(self.change_table)
+        # The batch and totals line sits under the table, so the change table
+        # lands right under the recipes, where the user looks for it.
+        layout.addWidget(self.rows_label)
 
         self.summary_label = QLabel("", self)
         self.summary_label.setWordWrap(True)
@@ -691,6 +693,7 @@ class PhoneImportDialog(ScreenFittingDialog):
         if not self._exports:
             self._rows, self._row_files = [], []
             self.table.setRowCount(0)
+            self._keep_table_room()
             # The material-list warning above the table belongs to the file
             # that has just gone, so it must not stay on screen.
             self._show_warnings()
@@ -844,6 +847,7 @@ class PhoneImportDialog(ScreenFittingDialog):
         elif self._exports:
             self._exports, self._rows, self._row_files = [], [], []
             self.table.setRowCount(0)
+            self._keep_table_room()
             self.path_label.setText("No file chosen.")
             self._show_warnings()
             self.changes_label.setText("")
@@ -1443,8 +1447,30 @@ class PhoneImportDialog(ScreenFittingDialog):
             )
         self.change_table.setVisible(bool(changes))
 
+    def _keep_table_room(self) -> None:
+        """Keep the recipes table tall enough to read its own rows.
+
+        The total warning, its two fix buttons and the change table all take
+        height in the same window. Without a floor, the recipes table shrinks
+        to a sliver and its rows are cut off, so the table never goes below
+        three rows.
+        """
+        standard = max(24, self.table.verticalHeader().defaultSectionSize())
+        heights = [
+            max(standard, self.table.rowHeight(index))
+            for index in range(min(3, self.table.rowCount()))
+        ]
+        while len(heights) < 3:
+            heights.append(standard)
+        self.table.setMinimumHeight(
+            self.table.horizontalHeader().height()
+            + sum(heights)
+            + 2 * self.table.frameWidth()
+        )
+
     def _refresh(self) -> None:
         """Set the button and the summary line from what will really happen."""
+        self._keep_table_room()
         # The warnings above the table follow every change: a tick or an
         # untick can decide that a recipe writes nothing, and a repeat must
         # not stay on screen for a recipe that no longer writes it.

@@ -911,10 +911,11 @@ Things to know:
   question first. The table and the
   sentence in the **Replace?** question come from one comparison, so they
   never name different rows. While the table shows, the line above it stays
-  empty, because the table names the fields. Under it, an update names only
-  the batch and the totals, like `At a batch of 1000 g. The base rows add up
-  to 30 %. The additions add 1 % more.`; a held-back recipe shows no line
-  there, because nothing is written until you tick it. A longer table scrolls in its
+  empty, because the table names the fields, so the table sits right under
+  the recipes. The line under the table names only the batch and the totals,
+  like `At a batch of 1000 g. The base rows add up to 30 %. The additions add
+  1 % more.`; a held-back recipe shows no line there, because nothing is
+  written until you tick it. A longer table scrolls in its
   own box.
 
 - The file says which material list it used. If it was the phone's built-in

@@ -2025,7 +2025,11 @@ left out by you, or kept as it is -- has no lines, so the space stays empty.
 With `short`, the call names only the batch and the totals (`At a batch of
 1000 g. The base rows add up to 30 %. The additions add 1 % more.`): an update
 uses that, because its change table already names every row that moves, so
-the pane does not say the same rows twice.
+the pane does not say the same rows twice. That line sits under the change
+table, so the table lands right under the recipes, and `_keep_table_room`
+gives the recipes table a floor of three rows: the total warning, its fix
+buttons and the change table all take height in one window, and without the
+floor the table shrank to a sliver with its row cut off.
 
 Two names in one file can settle on one material: the file can send a name
 twice, or a user's pick can be a material the recipe already writes under its
@@ -2279,7 +2283,7 @@ photo). **Import a table...** reads a recipe out of a CSV or XLSX header row,
 reusing `core.material_import.read_table`, and lets the user re-pick the
 material and amount columns. The accessibility pass now also covers
 **Preferences** and the stock history window.
-All 4706 automated checks pass across 91 suites.
+All 4709 automated checks pass across 91 suites.
 
 ## Not built yet / known limitations
 

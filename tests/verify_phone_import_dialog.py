@@ -272,6 +272,34 @@ try:
         "The additions add 1 % more.",
         dialog2.rows_label.text(),
     )
+    # At the window's small size, with the total warning and the change table
+    # both up, the recipes table must still show its own row, and the table
+    # must sit right under it.
+    dialog2.resize(976, 659)
+    dialog2.show()
+    for _ in range(5):
+        app.processEvents()
+    floor = (
+        dialog2.table.horizontalHeader().height()
+        + 3 * dialog2.table.verticalHeader().defaultSectionSize()
+    )
+    check(
+        "the recipes table sets a floor of three rows",
+        dialog2.table.minimumHeight() >= floor,
+        f"minimum {dialog2.table.minimumHeight()} / floor {floor}",
+    )
+    check(
+        "so the row stays readable when the warning and table show",
+        dialog2.table.viewport().height() >= dialog2.table.rowHeight(0),
+        f"viewport {dialog2.table.viewport().height()} / row {dialog2.table.rowHeight(0)}",
+    )
+    gap = dialog2.change_table.y() - (dialog2.table.y() + dialog2.table.height())
+    check(
+        "the change table sits right under the recipes",
+        -2 <= gap <= 12,
+        f"gap {gap}",
+    )
+
     dialog2.table.clearSelection()
     app.processEvents()
     check(
