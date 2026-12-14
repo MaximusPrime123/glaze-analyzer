@@ -964,6 +964,12 @@ Things to know:
   fixes show at once. At any time, click a recipe's name in the warning to
   choose its row. Settle it, then press again. To settle every repeat in one
   press, use **Add all the amounts into one row** under the table.
+- An update replaces every row of your copy. If the phone's recipe leaves out
+  a material that is in your copy, the window says so above the table before
+  you press **Bring these in**, and names each row it would remove, like
+  `"Loose Glaze": Silica 20 % and Cobalt Oxide 1 % (addition).` Click a
+  recipe's name to choose its row. To keep your copy, untick **Bring in?** on
+  that recipe: nothing is written for it, and the warning goes.
 - Several files at once: choose them all in the picker, then press **Bring
   these in** once. The table shows every file's recipes in turn, and each
   recipe's name has its file under it, so two files with a recipe of the same

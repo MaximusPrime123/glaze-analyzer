@@ -3283,6 +3283,72 @@ try:
     finally:
         all_conn.close()
 
+    # An update replaces the whole mix, so a row the phone leaves out is gone
+    # after the press. The warning above the table must name it before then.
+    drop_conn = get_connection(folder / "drop_warning.db")
+    try:
+        seed_materials(drop_conn)
+
+        def drop_file(name, rows, saved_at):
+            path = folder / name
+            path.write_text(
+                json.dumps(
+                    {
+                        "format": "glaze-phone-recipes",
+                        "version": 1,
+                        "made": "2026-12-14",
+                        "materials": "database",
+                        "recipes": [
+                            {
+                                "id": "drop-phone-1",
+                                "name": "Drop Test",
+                                "cone": "cone 6",
+                                "unit": "percent",
+                                "savedAt": saved_at,
+                                "items": [
+                                    {"name": m, "amount": a, "isAddition": False}
+                                    for m, a in rows
+                                ],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            return path
+
+        drop_first = drop_file(
+            "phone-recipes-drop-first.json",
+            [("Silica", 40.0), ("Whiting", 10.0)],
+            1765800000000,
+        )
+        phone_import.apply_import(drop_conn, phone_import.read_export(drop_first))
+        drop_second = drop_file(
+            "phone-recipes-drop-second.json", [("Silica", 30.0)], 1765900000000
+        )
+        drop_view = PhoneImportDialog(drop_conn)
+        try:
+            check("the file that drops a row is read", drop_view.load_file(drop_second) is True)
+            warning = words(drop_view.drop_label)
+            check(
+                "the window warns that a row would be removed",
+                not drop_view.drop_label.isHidden()
+                and '"Drop Test"' in warning
+                and "Whiting 10 %" in warning,
+                warning,
+            )
+            drop_view.table.item(0, 4).setCheckState(Qt.CheckState.Unchecked)
+            app.processEvents()
+            check(
+                "an unticked recipe drops nothing, so the warning goes",
+                drop_view.drop_label.isHidden(),
+                drop_view.drop_label.text(),
+            )
+        finally:
+            drop_view.close()
+    finally:
+        drop_conn.close()
+
     # A fix rewrites the amounts, so the change table must show the new numbers
     # at once. The table needs a copy here to compare with, so the file comes
     # in twice: the first import makes the copy, the second changes it.

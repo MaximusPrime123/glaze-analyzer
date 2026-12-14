@@ -157,35 +157,31 @@ class PhoneImportDialog(ScreenFittingDialog):
         self.builtin_label.setVisible(False)
         layout.addWidget(self.builtin_label)
 
+        # An update replaces the whole mix, so a row the phone leaves out is
+        # gone after the press. The change table shows that only for the row
+        # the user chose; this warning names every row the file would drop.
+        self.drop_label = self._warning_line(
+            "Click a recipe's name to choose its row and see its rows."
+        )
+        layout.addWidget(self.drop_label)
+
         # A repeat no other line would show: two phone names settling on one
         # material would write that material twice in a recipe. Said before
         # the press, with the recipe and its rows, because the written recipe
         # would hold the material twice.
-        self.duplicate_label = QLabel("", self)
-        self.duplicate_label.setWordWrap(True)
-        self.duplicate_label.setStyleSheet("color: #8a5a00;")
-        self.duplicate_label.setVisible(False)
         # Each recipe's name is a link to its row, so the fixes sit under the
         # warning without the user hunting through the table for the name.
-        self.duplicate_label.setTextFormat(Qt.TextFormat.RichText)
-        self.duplicate_label.setToolTip(
+        self.duplicate_label = self._warning_line(
             "Click a recipe's name to choose its row and see its fixes."
         )
-        self.duplicate_label.linkActivated.connect(self.select_row_at)
         layout.addWidget(self.duplicate_label)
 
         # The editor checks that a percent recipe's base rows add up to 100.
         # The same check runs here, so a file that fails it does not come in
         # without a word; the row preview names the total.
-        self.total_label = QLabel("", self)
-        self.total_label.setWordWrap(True)
-        self.total_label.setStyleSheet("color: #8a5a00;")
-        self.total_label.setVisible(False)
-        self.total_label.setTextFormat(Qt.TextFormat.RichText)
-        self.total_label.setToolTip(
+        self.total_label = self._warning_line(
             "Click a recipe's name to choose its row and see its fixes."
         )
-        self.total_label.linkActivated.connect(self.select_row_at)
         layout.addWidget(self.total_label)
 
         # Two kinds of fix the user can make before the press: a material that
@@ -733,11 +729,38 @@ class PhoneImportDialog(ScreenFittingDialog):
             f"{', '.join(deleted)} was deleted. Nothing in your library changed."
         )
 
+    def _warning_line(self, tooltip: str) -> QLabel:
+        """One warning line above the table: wraps, and links a recipe's name."""
+        label = QLabel("", self)
+        label.setWordWrap(True)
+        label.setStyleSheet("color: #8a5a00;")
+        label.setVisible(False)
+        label.setTextFormat(Qt.TextFormat.RichText)
+        label.setToolTip(tooltip)
+        label.linkActivated.connect(self.select_row_at)
+        return label
+
+    def _show_warning(self, label: QLabel, text: str) -> None:
+        """Put one warning's words on its line, or hide the line."""
+        label.setText(self._linked(text) if text else "")
+        label.setVisible(bool(text))
+
     def _show_warnings(self) -> None:
         """Say what the file's names would do, before the press."""
         self._show_list_warning()
+        self._show_drop_warning()
         self._show_duplicate_warning()
         self._show_total_warning()
+
+    def _show_drop_warning(self) -> None:
+        """Name each recipe whose update would remove a row from your copy."""
+        if not self._exports:
+            self._show_warning(self.drop_label, "")
+            return
+        self._show_warning(
+            self.drop_label,
+            phone_import.dropped_rows_text(self._conn, self._rows),
+        )
 
     def _show_total_warning(self) -> None:
         """Warn when a percent recipe's base rows do not add up to 100."""
@@ -755,19 +778,18 @@ class PhoneImportDialog(ScreenFittingDialog):
         text = phone_import.total_warning(
             self._conn, rows, PERCENT_BALANCED_TOLERANCE
         )
-        self.total_label.setText(self._linked(text) if text else "")
-        self.total_label.setVisible(bool(text))
+        self._show_warning(self.total_label, text)
 
     def _show_duplicate_warning(self) -> None:
         """Name each recipe whose rows would write one material twice."""
         if not self._exports:
             # No file, no warning: the words belong to the file that is gone.
-            self.duplicate_label.setText("")
-            self.duplicate_label.setVisible(False)
+            self._show_warning(self.duplicate_label, "")
             return
-        text = phone_import.duplicate_rows_text(self._conn, self._rows)
-        self.duplicate_label.setText(self._linked(text) if text else "")
-        self.duplicate_label.setVisible(bool(text))
+        self._show_warning(
+            self.duplicate_label,
+            phone_import.duplicate_rows_text(self._conn, self._rows),
+        )
 
     def _show_list_warning(self) -> None:
         """Say when the files' names may not be the names in this library."""

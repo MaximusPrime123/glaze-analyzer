@@ -1594,6 +1594,41 @@ def duplicate_rows_text(
     )
 
 
+def dropped_rows_text(
+    conn: sqlite3.Connection, rows: list[PlannedRow]
+) -> str:
+    """Name each recipe whose update would remove a row from the copy here.
+
+    An update replaces the whole mix, so a material the phone's recipe leaves
+    out goes with it. Only an update writes now: a row the user left out, a
+    conflict and an older copy write nothing until they are ticked, and their
+    own question comes first. Empty when no update drops a row.
+    """
+    lines: list[str] = []
+    for row in rows:
+        if row.effective_action != UPDATE:
+            continue
+        dropped = [
+            f"{name} {old}"
+            for kind, name, old, _new in row_changes(conn, row)
+            if kind == "removed"
+        ]
+        if not dropped:
+            continue
+        if len(dropped) == 1:
+            listed = dropped[0]
+        else:
+            listed = ", ".join(dropped[:-1]) + " and " + dropped[-1]
+        recipe_name = row.new_name or row.recipe.name
+        lines.append(f'"{recipe_name}": {listed}.')
+    if not lines:
+        return ""
+    return (
+        "The phone's rows leave out material rows in your copy. Pressing "
+        "Bring these in would remove them:\n" + "\n".join(lines)
+    )
+
+
 def write_rows_text(
     conn: sqlite3.Connection, row: PlannedRow, short: bool = False
 ) -> str:

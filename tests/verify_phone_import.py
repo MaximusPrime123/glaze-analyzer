@@ -361,6 +361,14 @@ def run_plan_checks() -> None:
     )
     sentence = phone_import.rows_changed_text(conn5, update_row)
     listed = [change[1] for change in phone_import.row_changes(conn5, update_row)]
+    drop_text = phone_import.dropped_rows_text(conn5, [update_row])
+    check(
+        "the removal warning names the recipe and the row it would drop",
+        drop_text.startswith("The phone's rows leave out")
+        and f'"{update_row.recipe.name}":' in drop_text
+        and "Silica 20.3 %" in drop_text,
+        drop_text,
+    )
     check(
         "the sentence and the table name the same rows",
         listed == ["Nepheline Syenite", "Whiting", "Silica"]
@@ -373,6 +381,11 @@ def run_plan_checks() -> None:
         "a row that writes nothing has no change list",
         phone_import.planned_changes(conn5, later_row) == [],
         str(later_row.effective_action),
+    )
+    check(
+        "and no removal warning",
+        phone_import.dropped_rows_text(conn5, [later_row]) == "",
+        phone_import.dropped_rows_text(conn5, [later_row]),
     )
 
     print("== what a tick would change on a copy changed here ==")

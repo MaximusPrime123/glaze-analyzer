@@ -2057,6 +2057,14 @@ every row and the phone name it came from (`Silica 25 % (from "Silica")`), and
 it. The warning sits above the table, follows every tick and untick, and does
 not block the press.
 
+An update replaces the whole mix, so a material the phone's recipe leaves out
+goes with it. `dropped_rows_text` names each recipe whose update would drop a
+row, with its amount (`"Loose Glaze": Silica 20 % and Cobalt Oxide 1 %
+(addition).`), and the window's `drop_label` shows it above the table before
+the press. It answers for an update only: a row left out by the user, a
+conflict and an older copy write nothing until they are ticked, and their own
+question comes first. Unticking the recipe takes the warning away.
+
 A repeat can also be settled without leaving the window. `duplicate_material`
 and `duplicate_materials` name the material a recipe would write twice, and
 `merge_duplicate` has two answers: `MERGE_SUM` writes one row with the amounts
@@ -2306,7 +2314,7 @@ photo). **Import a table...** reads a recipe out of a CSV or XLSX header row,
 reusing `core.material_import.read_table`, and lets the user re-pick the
 material and amount columns. The accessibility pass now also covers
 **Preferences** and the stock history window.
-All 4722 automated checks pass across 91 suites.
+All 4727 automated checks pass across 91 suites.
 
 ## Not built yet / known limitations
 
