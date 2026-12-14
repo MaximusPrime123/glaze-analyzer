@@ -1324,9 +1324,10 @@ def planned_changes(
     sentence uses, so the table and the sentence cannot disagree. A unit
     change makes every amount mean something new, so it is named first and
     each row is shown as replaced. Empty unless the press would update a
-    recipe already here.
+    recipe already here, or the row is a conflict that its own tick would turn
+    into one: the user can then read the rows before answering the question.
     """
-    if row.effective_action != UPDATE or row.recipe_id is None:
+    if row.effective_action not in (UPDATE, CONFLICT) or row.recipe_id is None:
         return []
     here = models.get_recipe(conn, row.recipe_id)
     if here is None:

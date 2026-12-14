@@ -2202,6 +2202,31 @@ try:
             and clash_view.rows_label.text() == "",
             cell(clash_view, 0, 1) + " / " + clash_view.rows_label.text(),
         )
+        check(
+            "a conflict lists the row its tick would change",
+            not clash_view.change_table.isHidden()
+            and [
+                clash_view.change_table.item(line, 0).text()
+                for line in range(clash_view.change_table.rowCount())
+            ]
+            == ["Silica"],
+            str([
+                clash_view.change_table.item(line, 0).text()
+                for line in range(clash_view.change_table.rowCount())
+            ]),
+        )
+        check(
+            "and the table shows your copy and the phone's",
+            clash_view.change_table.item(0, 1).text() == "30 %"
+            and clash_view.change_table.item(0, 2).text() == "20 %",
+            clash_view.change_table.item(0, 1).text()
+            + " / "
+            + clash_view.change_table.item(0, 2).text(),
+        )
+        check(
+            "and the lines the table covers stay out of the pane",
+            clash_view.changes_label.isHidden(),
+        )
         tick_row(clash_view, 0)
         app.processEvents()
         clash_rows = [

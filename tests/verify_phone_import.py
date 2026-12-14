@@ -375,6 +375,39 @@ def run_plan_checks() -> None:
         str(later_row.effective_action),
     )
 
+    print("== what a tick would change on a copy changed here ==")
+    # The copy here is edited after the import, so the same edited file is held
+    # back as a conflict: the table must show the rows before the question.
+    here_now = models.get_recipe(conn5, update_row.recipe_id)
+    silica_here = models.get_material_by_name(conn5, "Silica")
+    cobalt_here = models.get_material_by_name(conn5, "Cobalt Oxide")
+    models.save_recipe(
+        conn5,
+        Recipe(id=here_now.id, name=here_now.name, target_cone=here_now.target_cone),
+        [
+            (silica_here.id, 21.0, "percent", False),
+            (cobalt_here.id, 1.0, "percent", True),
+        ],
+    )
+    conflict_row = phone_import.plan_import(
+        conn5, phone_import.parse_export(text_of(edited))
+    )[0]
+    check(
+        "the edited copy is held as a conflict",
+        conflict_row.effective_action == phone_import.CONFLICT,
+        conflict_row.effective_action,
+    )
+    conflict_changes = {
+        what: (before, after)
+        for what, before, after in phone_import.planned_changes(conn5, conflict_row)
+    }
+    check(
+        "a conflict lists the rows its tick would write",
+        conflict_changes.get("Silica") == ("21 %", "removed")
+        and conflict_changes.get("Whiting") == ("not in the mix", "2 %"),
+        str(conflict_changes),
+    )
+
     print("== a recipe that is already here ==")
     conn2 = seeded_conn("phone_import_same")
     existing_id = models.save_recipe(
