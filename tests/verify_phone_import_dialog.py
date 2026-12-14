@@ -3372,6 +3372,14 @@ try:
             [line[0] for line in shown_changes(settle_view)] == ["Silica", "Silica"],
             str(shown_changes(settle_view)),
         )
+        # The copy here holds one Silica row, so only one line can be compared
+        # with it. The second line is a row the file adds.
+        check(
+            "the copy's amount is used once, so the second line is not in the mix",
+            shown_changes(settle_view)
+            == [["Silica", "30 %", "20 %"], ["Silica", "not in the mix", "5 %"]],
+            str(shown_changes(settle_view)),
+        )
         settle_view.merge_all_button.click()
         app.processEvents()
         check(

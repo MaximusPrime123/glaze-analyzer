@@ -2098,8 +2098,11 @@ sentence in the **Replace?** question names the same rows. Both read
 `row_changes`, one comparison of the phone's rows against the copy here, so
 the table and the sentence cannot name different rows: a material the file
 leaves out is `removed`, its new one is `added`, a new amount is `moved`, and
-a row that only changes its addition mark says so. `planned_changes` adds the
-fields from `row.changes` and the unit line to that list, and
+a row that only changes its addition mark says so. Each row of the copy here
+is compared once, so a file that sends the same material twice shows its
+second line as `not in the mix`, not the copy's amount a second time.
+`planned_changes` adds the fields from `row.changes` and the unit line to
+that list, and
 `rows_changed_text` words the same entries as a sentence. It also answers for
 a held-back row -- a conflict or an older copy -- which its own tick would
 turn into an update, so the user reads the rows before the replace question;
@@ -2303,7 +2306,7 @@ photo). **Import a table...** reads a recipe out of a CSV or XLSX header row,
 reusing `core.material_import.read_table`, and lets the user re-pick the
 material and amount columns. The accessibility pass now also covers
 **Preferences** and the stock history window.
-All 4721 automated checks pass across 91 suites.
+All 4722 automated checks pass across 91 suites.
 
 ## Not built yet / known limitations
 

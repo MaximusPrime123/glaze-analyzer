@@ -1226,13 +1226,14 @@ def row_changes(
     new_unit = row.recipe.unit or unit
     before = {item.material_id: item for item in here.items}
     changes: list[tuple[str, str, str, str]] = []
-    seen: set[int] = set()
     for material_id, item_amount, item_is_addition in row.items:
-        seen.add(material_id)
         material = models.get_material(conn, material_id)
         name = material.name if material is not None else f"material {material_id}"
         after = _amount_and_section(item_amount, new_unit, item_is_addition)
-        old = before.get(material_id)
+        # Take the copy's row out as it is used. A file that sends the same
+        # material twice then shows its second line as not in the mix, not
+        # the copy's amount a second time.
+        old = before.pop(material_id, None)
         if old is None:
             changes.append(("added", name, "not in the mix", after))
             continue
@@ -1249,8 +1250,6 @@ def row_changes(
                 after,
             ))
     for material_id, old in before.items():
-        if material_id in seen:
-            continue
         name = old.material_name or f"material {material_id}"
         changes.append((
             "removed",
