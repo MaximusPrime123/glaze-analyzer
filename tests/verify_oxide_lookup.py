@@ -185,6 +185,23 @@ def run() -> bool:
         )
         empty_dialog.close()
 
+        # The note under Find wraps to more than one line, so the form row must
+        # be tall enough for all of it: sized for one line, the rest was cut
+        # off and ran into the heading below.
+        note_dialog = AddMaterialDialog(cache)
+        note_dialog.show()
+        app.processEvents()
+        note_dialog.lookup_edit.setText("Unobtainium")
+        note_dialog._on_lookup()
+        app.processEvents()
+        needed = note_dialog.lookup_status.needed_height()
+        check(
+            "the Find note is tall enough for all of its text",
+            needed <= note_dialog.lookup_status.height(),
+            f"needs {needed} px, has {note_dialog.lookup_status.height()} px",
+        )
+        note_dialog.close()
+
         # A library with no materials at all (a fresh database): the
         # reference list still fills the form, so a new user is not blocked.
         empty_dir = tempfile.mkdtemp(prefix="glaze_oxide_lookup_empty_")

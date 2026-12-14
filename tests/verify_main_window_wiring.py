@@ -583,10 +583,19 @@ def main() -> int:
                 self.imported.emit("Phone recipes: 1 added.")
                 return 1
 
+        # Through the File menu action, not the handler: bound straight to a
+        # handler that takes an optional path, the action handed it its checked
+        # flag and the item did nothing. The handler call would hide that.
+        phone_menu_action = menu_action(window, "Import phone recipes…")
+        check(
+            "the File menu holds the phone import entry",
+            phone_menu_action is not None,
+            "no such action",
+        )
         original_phone_dialog = main_window_module.PhoneImportDialog
         main_window_module.PhoneImportDialog = _PhoneDialog
         try:
-            window._on_import_phone_recipes()
+            phone_menu_action.trigger()
         finally:
             main_window_module.PhoneImportDialog = original_phone_dialog
 
@@ -633,7 +642,7 @@ def main() -> int:
 
         main_window_module.PhoneImportDialog = _NothingToDoDialog
         try:
-            window._on_import_phone_recipes()
+            phone_menu_action.trigger()
         finally:
             main_window_module.PhoneImportDialog = original_phone_dialog
         leftovers = [point.label for point in list_undo_points(window.conn)]
@@ -670,7 +679,7 @@ def main() -> int:
 
         main_window_module.PhoneImportDialog = _TwoFileDialog
         try:
-            window._on_import_phone_recipes()
+            phone_menu_action.trigger()
         finally:
             main_window_module.PhoneImportDialog = original_phone_dialog
         runs = [
@@ -1055,6 +1064,7 @@ def main() -> int:
             "Export shopping list…": "_on_export_shopping_list",
             "Recipe history…": "_on_open_recipe_history",
             "Import recipe from text…": "_on_import_recipe_text",
+            "Import phone recipes…": "_on_import_phone_recipes",
             "Undo bulk change…": "_on_undo_bulk_change",
             "Preferences…": "_on_preferences",
             "Search everything…": "_on_global_search",
@@ -1116,6 +1126,19 @@ def main() -> int:
                     recorders[handler].call_count == 1,
                     f"{handler} ran {recorders[handler].call_count} time(s)",
                 )
+
+            # The phone import handler takes an optional path, so Qt hands it
+            # the action's checked flag unless the menu binds a call with no
+            # argument. Bound straight to the handler, the item did nothing:
+            # the path arrived as False and the window failed on it.
+            phone_recorder = recorders["_on_import_phone_recipes"]
+            check(
+                "the phone import menu action hands over no checked flag",
+                phone_recorder.call_args is not None
+                and phone_recorder.call_args.args == ()
+                and phone_recorder.call_args.kwargs == {},
+                str(phone_recorder.call_args),
+            )
 
             # Offscreen never grants focus, so watch the call the action's
             # lambda makes rather than asking where focus ended up.

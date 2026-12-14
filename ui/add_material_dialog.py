@@ -32,7 +32,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QVBoxLayout,
@@ -64,6 +64,39 @@ COMMON_CATEGORIES = [
     "feldspar", "silica", "clay", "flux", "frit", "colorant",
     "opacifier", "stain", "other",
 ]
+
+
+class _WrappedNote(QLabel):
+    """A grey note that keeps all of its wrapped text inside a form row.
+
+    QFormLayout sizes a row from the widget's size hint, and a word-wrapped
+    QLabel asks for one line there: the rest was cut off and ran into the
+    heading below. This label asks for the height its text needs at the width
+    it is given, and asks again when its text or its width changes.
+    """
+
+    def needed_height(self) -> int:
+        width = self.width()
+        needed = self.heightForWidth(width) if width > 0 else -1
+        return needed if needed > 0 else self.fontMetrics().lineSpacing()
+
+    def sizeHint(self) -> QSize:
+        hint = super().sizeHint()
+        return QSize(hint.width(), max(hint.height(), self.needed_height()))
+
+    def minimumSizeHint(self) -> QSize:
+        return self.sizeHint()
+
+    def _fit_height(self) -> None:
+        self.setMinimumHeight(self.needed_height())
+
+    def setText(self, text: str) -> None:
+        super().setText(text)
+        self._fit_height()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit_height()
 
 
 class AddMaterialDialog(ScreenFittingDialog):
@@ -118,7 +151,7 @@ class AddMaterialDialog(ScreenFittingDialog):
             "Fill the oxide analysis, LOI and category from the chosen match"
         )
         self.lookup_use_button.clicked.connect(self._on_use_lookup)
-        self.lookup_status = QLabel(
+        self.lookup_status = _WrappedNote(
             "Type a name to fill the analysis from your library or the reference list.", self
         )
         self.lookup_status.setStyleSheet("color: #666;")

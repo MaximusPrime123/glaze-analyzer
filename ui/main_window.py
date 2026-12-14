@@ -482,7 +482,12 @@ class MainWindow(QMainWindow):
             "Bring in the recipes made on the phone: choose its "
             "phone-recipes-YYYY-MM-DD.json file"
         )
-        phone_action.triggered.connect(self._on_import_phone_recipes)
+        # The handler takes an optional path, for the copies window's "bring
+        # this one in" button. Bound straight to the action, Qt hands it the
+        # action's checked flag as that path, so the menu entry did nothing.
+        # Bind a call that drops the flag instead.
+        phone_handler = self._on_import_phone_recipes
+        phone_action.triggered.connect(lambda _checked=False: phone_handler())
         copies_action = file_menu.addAction("Phone import copies…")
         copies_action.setToolTip(
             "See the copies kept from each phone file, and delete all but the "
