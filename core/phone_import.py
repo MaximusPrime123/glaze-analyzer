@@ -1196,15 +1196,78 @@ def _amount_label(amount: float, unit: str) -> str:
     return f"{float(amount):g} {suffix}"
 
 
+def _without_section(text: str) -> str:
+    """An amount alone, without the '(addition)' mark the table also shows."""
+    return text.replace(" (addition)", "")
+
+
+def row_changes(
+    conn: sqlite3.Connection, row: PlannedRow
+) -> list[tuple[str, str, str, str]]:
+    """The material rows an update would replace, as (kind, name, here, phone).
+
+    The phone's list replaces the whole mix, so a material it leaves out is
+    "removed", one it brings is "added", a new amount is "moved", and a row
+    that only changes its addition mark is "addition" or "plain". A file that
+    changes the unit changes what every amount means, even when the numbers
+    are the same, so every row then counts as moved. Rows are compared by
+    material, not by position, so a recipe whose rows only moved is not
+    reported as a change. The window's table and the sentence in the replace
+    question both read this one list, so they cannot name different rows.
+    Empty when there is no copy here to compare with.
+    """
+    if row.recipe_id is None:
+        return []
+    here = models.get_recipe(conn, row.recipe_id)
+    if here is None:
+        return []
+    unit = here.amount_unit or "percent"
+    # An older file sends no unit; the copy here keeps its own.
+    new_unit = row.recipe.unit or unit
+    before = {item.material_id: item for item in here.items}
+    changes: list[tuple[str, str, str, str]] = []
+    seen: set[int] = set()
+    for material_id, item_amount, item_is_addition in row.items:
+        seen.add(material_id)
+        material = models.get_material(conn, material_id)
+        name = material.name if material is not None else f"material {material_id}"
+        after = _amount_and_section(item_amount, new_unit, item_is_addition)
+        old = before.get(material_id)
+        if old is None:
+            changes.append(("added", name, "not in the mix", after))
+            continue
+        was = _amount_and_section(old.amount, unit, old.is_addition)
+        if new_unit != unit or round(float(old.amount), 4) != round(
+            float(item_amount), 4
+        ):
+            changes.append(("moved", name, was, after))
+        elif bool(old.is_addition) != bool(item_is_addition):
+            changes.append((
+                "addition" if item_is_addition else "plain",
+                name,
+                was,
+                after,
+            ))
+    for material_id, old in before.items():
+        if material_id in seen:
+            continue
+        name = old.material_name or f"material {material_id}"
+        changes.append((
+            "removed",
+            name,
+            _amount_and_section(old.amount, unit, old.is_addition),
+            "removed",
+        ))
+    return changes
+
+
 def rows_changed_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
     """The rows a replace would change, in one sentence. '' when none.
 
-    The phone's rows replace the whole list, so a material the file leaves out
-    goes as well. Rows are compared by material, not by position, so a recipe
-    whose rows only moved is not reported as a change. A file that changes the
-    unit changes what every amount means, even when the numbers are the same,
-    so that is said first. Empty for a row that does not write over a copy
-    here.
+    The rows come from `row_changes`, the same comparison the window's change
+    table shows, so the sentence and the table cannot name different rows. A
+    file that changes the unit says that first, because it changes what every
+    amount means. Empty for a row that does not write over a copy here.
     """
     if row.recipe_id is None:
         return ""
@@ -1212,39 +1275,26 @@ def rows_changed_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
     if here is None:
         return ""
     unit = here.amount_unit or "percent"
-    # An older file sends no unit; the copy here keeps its own, so nothing
-    # changes meaning.
     new_unit = row.recipe.unit or unit
-    unit_changed = new_unit != unit
-    before = {item.material_id: item for item in here.items}
-    parts: list[str] = []
-    seen: set[int] = set()
-    for material_id, item_amount, item_is_addition in row.items:
-        seen.add(material_id)
-        material = models.get_material(conn, material_id)
-        item_name = material.name if material is not None else f"material {material_id}"
-        amount = _amount_label(item_amount, new_unit)
-        old = before.get(material_id)
-        if old is None:
-            parts.append(f"{item_name} {amount} (added)")
-            continue
-        if unit_changed or round(float(old.amount), 4) != round(float(item_amount), 4):
-            parts.append(
-                f"{item_name} {_amount_label(old.amount, unit)} \u2192 {amount}"
-            )
-        elif bool(old.is_addition) != bool(item_is_addition):
-            word = "marked as an addition" if item_is_addition else "no longer an addition"
-            parts.append(f"{item_name} {amount} ({word})")
-    for material_id, old in before.items():
-        if material_id in seen:
-            continue
-        parts.append(
-            f"{old.material_name} {_amount_label(old.amount, unit)} (removed)"
-        )
-    if not parts:
+    changes = row_changes(conn, row)
+    if not changes:
         return ""
+    parts: list[str] = []
+    for kind, name, old, new in changes:
+        if kind == "moved":
+            parts.append(f"{name} {old} \u2192 {new}")
+        elif kind == "added":
+            parts.append(f"{name} {_without_section(new)} (added)")
+        elif kind == "removed":
+            parts.append(f"{name} {_without_section(old)} (removed)")
+        else:
+            word = (
+                "marked as an addition" if kind == "addition"
+                else "no longer an addition"
+            )
+            parts.append(f"{name} {new} ({word})")
     lead = "Rows: "
-    if unit_changed:
+    if new_unit != unit:
         lead += (
             f"the unit changes from {unit} to {new_unit}, so every amount means "
             "something new: "
@@ -1269,12 +1319,12 @@ def planned_changes(
     """Every field and row an update would change, as (what, here, phone).
 
     The window shows this under the table, so an update can be read before it
-    is pressed. The fields come from the plan (`row.changes`). The rows are
-    compared by material against the copy here: the phone's list replaces the
-    whole mix, so a material it leaves out is removed, its new one is added,
-    and a new amount is a change. A unit change makes every amount mean
-    something new, so it is named first and each row is shown as replaced.
-    Empty unless the press would update a recipe already here.
+    is pressed. The fields come from the plan (`row.changes`), and the rows
+    come from `row_changes`, the same comparison the replace question's
+    sentence uses, so the table and the sentence cannot disagree. A unit
+    change makes every amount mean something new, so it is named first and
+    each row is shown as replaced. Empty unless the press would update a
+    recipe already here.
     """
     if row.effective_action != UPDATE or row.recipe_id is None:
         return []
@@ -1287,32 +1337,9 @@ def planned_changes(
     new_unit = row.recipe.unit or unit
     if new_unit != unit:
         changes.append(("Amount unit", _unit_word(unit), _unit_word(new_unit)))
-    before = {item.material_id: item for item in here.items}
-    seen: set[int] = set()
-    for material_id, item_amount, item_is_addition in row.items:
-        seen.add(material_id)
-        material = models.get_material(conn, material_id)
-        name = material.name if material is not None else f"material {material_id}"
-        after = _amount_and_section(item_amount, new_unit, item_is_addition)
-        old = before.get(material_id)
-        if old is None:
-            changes.append((name, "not in the mix", after))
-            continue
-        if new_unit != unit or round(float(old.amount), 4) != round(float(item_amount), 4):
-            changes.append(
-                (name, _amount_and_section(old.amount, unit, old.is_addition), after)
-            )
-        elif bool(old.is_addition) != bool(item_is_addition):
-            changes.append(
-                (name, _amount_and_section(old.amount, unit, old.is_addition), after)
-            )
-    for material_id, old in before.items():
-        if material_id in seen:
-            continue
-        name = old.material_name or f"material {material_id}"
-        changes.append(
-            (name, _amount_and_section(old.amount, unit, old.is_addition), "removed")
-        )
+    changes.extend(
+        (name, old, new) for _kind, name, old, new in row_changes(conn, row)
+    )
     return changes
 
 
@@ -1566,7 +1593,9 @@ def duplicate_rows_text(
     )
 
 
-def write_rows_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
+def write_rows_text(
+    conn: sqlite3.Connection, row: PlannedRow, short: bool = False
+) -> str:
     """The rows and the batch weight this import would write, line by line.
 
     Empty when the press writes nothing for this recipe: a copy already here,
@@ -1574,28 +1603,18 @@ def write_rows_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
     that is not ticked. A percent recipe names the batch, because an amount
     means nothing without it; a grams recipe's amounts are the weights, so it
     has no batch to name. The values are worked out the same way the write
-    works them out, so the lines and the recipe cannot disagree.
+    works them out, so the lines and the recipe cannot disagree. With `short`,
+    only the batch and the totals are named: the window uses that for an
+    update, whose change table already names every row that moves.
     """
     action = row.effective_action
     if action not in (ADD, COPY, UPDATE):
         return ""
     here = models.get_recipe(conn, row.recipe_id) if action == UPDATE else None
     unit = _write_unit(row, here)
-    lines: list[str] = []
-    for material_id, amount, is_addition in row.items:
-        material = models.get_material(conn, material_id)
-        name = material.name if material is not None else f"material {material_id}"
-        line = f"{name} {_amount_label(amount, unit)}"
-        if is_addition:
-            line += " (addition)"
-        lines.append(line)
-    if not lines:
-        return ""
-    count = len(lines)
-    noun = "row" if count == 1 else "rows"
-    if unit == "grams":
-        lead = f"Would write {count} {noun}, by weight:"
-    else:
+    weight: Optional[float] = None
+    batch_unit = ""
+    if unit != "grams":
         weight = _kept_weight(
             row.recipe.batch_weight, here.batch_weight if here is not None else None
         )
@@ -1603,11 +1622,7 @@ def write_rows_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
             row.recipe.batch_weight_unit,
             here.batch_weight_unit if here is not None else None,
         )
-        lead = (
-            f"Would write {count} {noun} at a batch of "
-            f"{float(weight):g} {batch_unit}:"
-        )
-    text = lead + "\n" + "\n".join(lines)
+    totals = ""
     if unit == "percent":
         # The same number the editor checks: the base rows should read 100.
         base = sum(
@@ -1620,9 +1635,36 @@ def write_rows_text(conn: sqlite3.Connection, row: PlannedRow) -> str:
             for _material_id, amount, is_addition in row.items
             if is_addition and float(amount) > 0
         )
-        text += f"\nThe base rows add up to {base:g} %."
+        totals = f"The base rows add up to {base:g} %."
         if additions:
-            text += f" The additions add {additions:g} % more."
+            totals += f" The additions add {additions:g} % more."
+    if short:
+        if weight is None:
+            return totals
+        head = f"At a batch of {float(weight):g} {batch_unit}."
+        return f"{head} {totals}" if totals else head
+    lines: list[str] = []
+    for material_id, amount, is_addition in row.items:
+        material = models.get_material(conn, material_id)
+        name = material.name if material is not None else f"material {material_id}"
+        line = f"{name} {_amount_label(amount, unit)}"
+        if is_addition:
+            line += " (addition)"
+        lines.append(line)
+    if not lines:
+        return ""
+    count = len(lines)
+    noun = "row" if count == 1 else "rows"
+    if weight is None:
+        lead = f"Would write {count} {noun}, by weight:"
+    else:
+        lead = (
+            f"Would write {count} {noun} at a batch of "
+            f"{float(weight):g} {batch_unit}:"
+        )
+    text = lead + "\n" + "\n".join(lines)
+    if totals:
+        text += "\n" + totals
     return text
 
 

@@ -895,18 +895,22 @@ Things to know:
   empty shows as `(empty)`. With no row selected, the line says "Choose a row
   above to see the name, cone, note, tags and batch size it would change." A recipe new to your library has
   nothing here to compare with, so its line says "Nothing in this row's note,
-  tags or batch size changes." Under that line, the window names the rows and
-  the batch weight the recipe would write, for example `Silica 25 %` and
-  `Cobalt Oxide 1 % (addition)` at a batch of `500 g`, so you can check the
-  amounts before the press. A grams recipe names its weights instead of a
+  tags or batch size changes." Under that line, a recipe the press would add
+  names the rows and the batch weight it would write, for example `Silica
+  25 %` and `Cobalt Oxide 1 % (addition)` at a batch of `500 g`, so you can
+  check the amounts before the press. A grams recipe names its weights instead of a
   batch. A percent recipe's preview also says what its base rows add up to,
   and how much the additions add on top. A recipe that writes nothing shows no
   rows: it is already here, left out by you, or kept as it is. An update adds a
-  small table under those lines, headed **What**, **Your copy** and **From the
+  small table under that line, headed **What**, **Your copy** and **From the
   phone**, that names every field and every material row the press would
   change, for example `Silica` `25 %` → `30 %`, a new row as `not in the mix` →
-  `2 %`, and a row the phone leaves out as `removed`. A longer table scrolls
-  in its own box.
+  `2 %`, and a row the phone leaves out as `removed`. The table and the
+  sentence in the **Replace?** question come from one comparison, so they
+  never name different rows. While the table shows, the line above it stays
+  empty, because the table names the fields, and the line under it names only
+  the batch and the totals, like `At a batch of 1000 g. The base rows add up
+  to 30 %. The additions add 1 % more.` A longer table scrolls in its own box.
 
 - The file says which material list it used. If it was the phone's built-in
   list, the window shows a warning above the table before you press **Bring

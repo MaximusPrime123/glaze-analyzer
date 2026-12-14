@@ -2022,6 +2022,10 @@ uses, so the lines and the recipe cannot disagree, and a hand-matched name is
 named by the material here. A grams recipe has no batch to name, so it says
 `by weight` and shows `25 g`. A recipe that writes nothing -- already here,
 left out by you, or kept as it is -- has no lines, so the space stays empty.
+With `short`, the call names only the batch and the totals (`At a batch of
+1000 g. The base rows add up to 30 %. The additions add 1 % more.`): an update
+uses that, because its change table already names every row that moves, so
+the pane does not say the same rows twice.
 
 Two names in one file can settle on one material: the file can send a name
 twice, or a user's pick can be a material the recipe already writes under its
@@ -2067,6 +2071,15 @@ what counts as balanced. A recipe that would be written with base rows off
 colorant adds on top. `write_rows_text` ends a percent preview with the total,
 as in `The base rows add up to 97 %. The additions add 2 % more.`, so the
 number is visible without opening the warning.
+
+Before an update is pressed, the window lists what it would change, and the
+sentence in the **Replace?** question names the same rows. Both read
+`row_changes`, one comparison of the phone's rows against the copy here, so
+the table and the sentence cannot name different rows: a material the file
+leaves out is `removed`, its new one is `added`, a new amount is `moved`, and
+a row that only changes its addition mark says so. `planned_changes` adds the
+fields from `row.changes` and the unit line to that list, and
+`rows_changed_text` words the same entries as a sentence.
 
 The warning alone left the user nowhere to go, so the selected row offers the
 same kind of fix as a repeated material. `scale_to_hundred` gives every base
@@ -2262,7 +2275,7 @@ photo). **Import a table...** reads a recipe out of a CSV or XLSX header row,
 reusing `core.material_import.read_table`, and lets the user re-pick the
 material and amount columns. The accessibility pass now also covers
 **Preferences** and the stock history window.
-All 4695 automated checks pass across 91 suites.
+All 4697 automated checks pass across 91 suites.
 
 ## Not built yet / known limitations
 

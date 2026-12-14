@@ -264,6 +264,14 @@ try:
         headings == ["What", "Your copy", "From the phone"],
         str(headings),
     )
+    check(
+        "the pane drops the lines the table repeats",
+        dialog2.changes_label.isHidden()
+        and dialog2.rows_label.text()
+        == "At a batch of 1000 g. The base rows add up to 30 %. "
+        "The additions add 1 % more.",
+        dialog2.rows_label.text(),
+    )
     dialog2.table.clearSelection()
     app.processEvents()
     check(
@@ -2196,15 +2204,19 @@ try:
         )
         tick_row(clash_view, 0)
         app.processEvents()
+        clash_rows = [
+            clash_view.change_table.item(line, 0).text()
+            for line in range(clash_view.change_table.rowCount())
+        ]
+        check(
+            "a tick lists the row it would change",
+            clash_rows == ["Silica"],
+            str(clash_rows),
+        )
         clash_text = clash_view.rows_label.text()
         check(
-            "a tick shows the rows it would write",
-            "Silica 20 %" in clash_text and "Silica 30 %" not in clash_text,
-            clash_text,
-        )
-        check(
             "and the batch the file sent",
-            "at a batch of 500 g:" in clash_text,
+            "At a batch of 500 g." in clash_text,
             clash_text,
         )
 

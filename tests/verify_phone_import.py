@@ -359,6 +359,15 @@ def run_plan_checks() -> None:
         changes.get("Whiting") == ("not in the mix", "2 %"),
         str(changes.get("Whiting")),
     )
+    sentence = phone_import.rows_changed_text(conn5, update_row)
+    listed = [change[1] for change in phone_import.row_changes(conn5, update_row)]
+    check(
+        "the sentence and the table name the same rows",
+        listed == ["Nepheline Syenite", "Whiting", "Silica"]
+        and all(f"{name} " in sentence for name in listed)
+        and [what for what in changes if what in listed] == listed,
+        sentence + " / " + str(listed),
+    )
     later_row = phone_import.plan_import(conn5, export)[0]
     check(
         "a row that writes nothing has no change list",
