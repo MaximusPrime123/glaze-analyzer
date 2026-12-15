@@ -150,6 +150,21 @@ def shown_names() -> list[str]:
     return [row_name(row) for row in range(screen.recipe_table.rowCount())]
 
 
+print("== screen readers get clear names ==")
+for label, widget, expected in (
+    ("recipe tick list", screen.recipe_table, "Recipes to tick for comparison"),
+    ("clay body tick list", screen.clay_body_list, "Clay bodies to tick for comparison"),
+    ("glaze materials table", screen.materials_table, "Glaze materials for the ticked recipes"),
+    ("prediction and last firing table", screen.table, "Predictions and last firing for the ticked recipes"),
+    ("clay body table", screen.clay_body_table, "Figures for the ticked clay bodies"),
+    ("glaze fit table", screen.fit_table, "Glaze fit on each clay body"),
+):
+    check(
+        f"the {label} announces a clear name",
+        widget.accessibleName() == expected,
+        widget.accessibleName(),
+    )
+
 print("== the list of every recipe, all boxes empty ==")
 check("the list holds every saved recipe", screen.recipe_table.rowCount() == 4, str(screen.recipe_table.rowCount()))
 check(

@@ -574,10 +574,12 @@ recipe.
 three recipes to see them side by side. The page remembers the ticked recipes
 and clay bodies, so they are still ticked when you open the app again. Their
 glaze materials come first, one column per recipe, with the amount of each
-material and a dash where a recipe does not use it. Below that: Si:Al, COE, cone, Stull region, durability risk,
-boron against target, plus a Stull chart and a durability triangle for each.
-A fourth tick is refused; untick one first. Use it when you have
-near-identical recipes and one behaved better.
+material and a dash where a recipe does not use it. Below that: Si:Al, COE,
+cone, Stull region, durability risk, boron against target, plus a Stull chart
+and a durability triangle for each. A fourth tick is refused; untick one
+first. Use it when you have near-identical recipes and one behaved better.
+A screen reader announces each tick list and table by its own name, so recipes
+and clay bodies are told apart.
 
 Under the predicted numbers sit five rows from each recipe's last firing:
 the date, the cone it reached, the clay body it was fired on, the surface

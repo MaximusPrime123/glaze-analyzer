@@ -2341,9 +2341,12 @@ ticked recipe and clay body ids under `session/comparison_recipe_ids` and
 `session/comparison_clay_body_ids`. Each tick is saved at once, and the page
 restores the boxes that still exist when it opens, so the same comparison is
 back after the app closes. A deleted recipe or clay body is dropped from the
-saved list.
+saved list. Each tick list and table on the page also carries a clear
+accessible name, such as "Recipes to tick for comparison", "Clay bodies to
+tick for comparison" and "Glaze fit on each clay body", so a screen reader can
+tell recipes and clay bodies apart.
 
-All 4858 automated checks pass across 92 suites.
+All 4864 automated checks pass across 92 suites.
 
 ## Not built yet / known limitations
 

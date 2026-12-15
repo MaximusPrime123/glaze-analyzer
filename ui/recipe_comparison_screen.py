@@ -216,6 +216,7 @@ class RecipeComparisonScreen(QScrollArea):
         layout.addLayout(batch_row)
 
         self.recipe_table = self._make_tick_list("Recipe", body)
+        self.recipe_table.setAccessibleName("Recipes to tick for comparison")
         self.recipe_table.itemChanged.connect(self._on_recipe_ticked)
         layout.addWidget(self.recipe_table)
 
@@ -227,6 +228,9 @@ class RecipeComparisonScreen(QScrollArea):
         self.materials_label.setVisible(False)
         layout.addWidget(self.materials_label)
         self.materials_table = QTableWidget(0, 0, body)
+        self.materials_table.setAccessibleName(
+            "Glaze materials for the ticked recipes"
+        )
         self.materials_table.horizontalHeader().setVisible(False)
         self.materials_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.materials_table.setWordWrap(True)
@@ -235,6 +239,9 @@ class RecipeComparisonScreen(QScrollArea):
         layout.addWidget(self.materials_table)
 
         self.table = QTableWidget(0, 0, body)
+        self.table.setAccessibleName(
+            "Predictions and last firing for the ticked recipes"
+        )
         self.table.horizontalHeader().setVisible(False)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         # Wrap, never elide: the recipe names and the summary sentences must
@@ -247,6 +254,7 @@ class RecipeComparisonScreen(QScrollArea):
         self.clay_body_label = QLabel("<b>Clay bodies</b>", body)
         layout.addWidget(self.clay_body_label)
         self.clay_body_list = self._make_tick_list("Clay body", body)
+        self.clay_body_list.setAccessibleName("Clay bodies to tick for comparison")
         self.clay_body_list.itemChanged.connect(self._on_clay_body_ticked)
         layout.addWidget(self.clay_body_list)
         # Always on show, so the refusal message swaps the text in place
@@ -256,6 +264,7 @@ class RecipeComparisonScreen(QScrollArea):
         layout.addWidget(self.clay_body_hint)
 
         self.clay_body_table = QTableWidget(0, 0, body)
+        self.clay_body_table.setAccessibleName("Figures for the ticked clay bodies")
         self.clay_body_table.horizontalHeader().setVisible(False)
         self.clay_body_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.clay_body_table.setWordWrap(True)
@@ -267,6 +276,7 @@ class RecipeComparisonScreen(QScrollArea):
         self.fit_label.setVisible(False)
         layout.addWidget(self.fit_label)
         self.fit_table = QTableWidget(0, 0, body)
+        self.fit_table.setAccessibleName("Glaze fit on each clay body")
         self.fit_table.horizontalHeader().setVisible(False)
         self.fit_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.fit_table.setWordWrap(True)
