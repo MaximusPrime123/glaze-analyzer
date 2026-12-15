@@ -125,28 +125,44 @@ def build_clay_body_rows(*bodies: Optional[ClayBody]) -> list[tuple[str, ...]]:
     return [("Cone range", *cone), ("COE (x10⁻⁷/°C)", *coe), ("Notes", *notes)]
 
 
-def build_firing_rows(*firings: Optional[FiringTest]) -> list[tuple[str, ...]]:
+def build_firing_rows(
+    *firings: Optional[FiringTest],
+    body_names: Optional[dict[int, str]] = None,
+) -> list[tuple[str, ...]]:
     """(label, one value per recipe) rows for each recipe's last firing.
 
     A recipe with no firing yet shows the placeholder in every cell, so the
     prediction rows above still line up with the outcome rows below. A firing
     with no defects recorded says "None", which reads as a clean tile rather
-    than a missing record.
+    than a missing record. `body_names` maps a clay body id to its name, so
+    the table can say which body the tile was fired on -- a defect is only
+    readable next to the body it happened on. A firing with no body recorded
+    says so in words, because that is the case where crazing cannot be read.
     """
+    names = body_names or {}
 
     def show(text: Optional[str]) -> str:
         return (text or "").strip() or NO_RECIPE_PLACEHOLDER
 
-    dates, cones, surfaces, defects = [], [], [], []
+    def fired_on(firing: Optional[FiringTest]) -> str:
+        if firing is None:
+            return NO_RECIPE_PLACEHOLDER
+        if firing.clay_body_id is None:
+            return "Not recorded"
+        return names.get(firing.clay_body_id) or "Not recorded"
+
+    dates, cones, bodies, surfaces, defects = [], [], [], [], []
     for firing in firings:
         if firing is None:
             dates.append(NO_RECIPE_PLACEHOLDER)
             cones.append(NO_RECIPE_PLACEHOLDER)
+            bodies.append(NO_RECIPE_PLACEHOLDER)
             surfaces.append(NO_RECIPE_PLACEHOLDER)
             defects.append(NO_RECIPE_PLACEHOLDER)
             continue
         dates.append(show(firing.date_fired))
         cones.append(show(firing.cone_fired))
+        bodies.append(fired_on(firing))
         surfaces.append(show(firing.surface_result))
         defects.append(
             ", ".join(d.strip() for d in firing.defects if d.strip()) or "None"
@@ -154,6 +170,7 @@ def build_firing_rows(*firings: Optional[FiringTest]) -> list[tuple[str, ...]]:
     return [
         ("Last firing", *dates),
         ("Cone fired", *cones),
+        ("Fired on", *bodies),
         ("Surface result", *surfaces),
         ("Defects", *defects),
     ]

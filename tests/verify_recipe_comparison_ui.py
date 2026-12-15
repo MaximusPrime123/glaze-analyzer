@@ -86,6 +86,16 @@ make_recipe(conn, "Clear Two", [("Gerstley Borate", 50), ("Silica", 25), ("EPK K
 make_recipe(conn, "Clear Three", [("Whiting", 25), ("Silica", 50), ("EPK Kaolin", 25)])
 make_recipe(conn, "Clear Four", [("Ferro Frit 3124", 40), ("Silica", 40), ("EPK Kaolin", 20)])
 recipes_by_name = {recipe.name: recipe.id for recipe in list_recipes(conn)}
+body_ids = {
+    clay_body.name: add_clay_body(conn, clay_body)
+    for clay_body in (
+        ClayBody(id=None, name="BMix 5", cone_range="cone 5-6", coe=62.0, notes="Plastic; white stoneware."),
+        ClayBody(id=None, name="Porcelain 6", cone_range="", coe=None, notes=""),
+        ClayBody(id=None, name="Raku Body", cone_range="cone 06-04", coe=78.0, notes="Coarse, open."),
+        ClayBody(id=None, name="Test Body D", cone_range="cone 10", coe=55.0, notes=""),
+    )
+}
+
 # The compare page shows each recipe's last firing. Clear Four and Clear Three
 # have one; Clear Two and Clear One have none, so their cells show a dash.
 add_firing_test(
@@ -95,6 +105,7 @@ add_firing_test(
         recipe_id=recipes_by_name["Clear Four"],
         date_fired="2026-04-02",
         cone_fired="cone 6",
+        clay_body_id=body_ids["BMix 5"],
         surface_result="Glossy",
         defects=["Crazing", "Pinholing"],
     ),
@@ -110,14 +121,6 @@ add_firing_test(
         defects=[],
     ),
 )
-
-for clay_body in (
-    ClayBody(id=None, name="BMix 5", cone_range="cone 5-6", coe=62.0, notes="Plastic; white stoneware."),
-    ClayBody(id=None, name="Porcelain 6", cone_range="", coe=None, notes=""),
-    ClayBody(id=None, name="Raku Body", cone_range="cone 06-04", coe=78.0, notes="Coarse, open."),
-    ClayBody(id=None, name="Test Body D", cone_range="cone 10", coe=55.0, notes=""),
-):
-    add_clay_body(conn, clay_body)
 
 screen = RecipeComparisonScreen(conn, MaterialsCache(conn))
 screen.show()
@@ -199,26 +202,36 @@ check(
     str(screen.table.verticalHeaderItem(0).text()),
 )
 check(
-    "the table has the name row, the six chemistry rows and four firing rows",
-    screen.table.rowCount() == 11,
+    "the table has the name row, the six chemistry rows and five firing rows",
+    screen.table.rowCount() == 12,
     str(screen.table.rowCount()),
 )
 check(
     "the firing rows sit under the prediction, labelled for what they say",
-    [screen.table.verticalHeaderItem(row).text() for row in range(7, 11)]
-    == ["Last firing", "Cone fired", "Surface result", "Defects"],
-    str([screen.table.verticalHeaderItem(row).text() for row in range(7, 11)]),
+    [screen.table.verticalHeaderItem(row).text() for row in range(7, 12)]
+    == ["Last firing", "Cone fired", "Fired on", "Surface result", "Defects"],
+    str([screen.table.verticalHeaderItem(row).text() for row in range(7, 12)]),
 )
 check(
-    "the last firing of the first recipe shows its date, cone, surface and defects",
-    [screen.table.item(row, 0).text() for row in range(7, 11)]
-    == ["2026-04-02", "cone 6", "Glossy", "Crazing, Pinholing"],
-    str([screen.table.item(row, 0).text() for row in range(7, 11)]),
+    "the last firing shows its date, cone, body, surface and defects",
+    [screen.table.item(row, 0).text() for row in range(7, 12)]
+    == ["2026-04-02", "cone 6", "BMix 5", "Glossy", "Crazing, Pinholing"],
+    str([screen.table.item(row, 0).text() for row in range(7, 12)]),
+)
+check(
+    "the clay body the tile was fired on shows beside it",
+    screen.table.item(9, 0).text() == "BMix 5",
+    screen.table.item(9, 0).text(),
+)
+check(
+    "a firing with no body recorded says Not recorded",
+    screen.table.item(9, 1).text() == "Not recorded",
+    screen.table.item(9, 1).text(),
 )
 check(
     "a firing with no defects says None rather than a dash",
-    screen.table.item(10, 1).text() == "None",
-    screen.table.item(10, 1).text(),
+    screen.table.item(11, 1).text() == "None",
+    screen.table.item(11, 1).text(),
 )
 check("the table wraps its text instead of eliding it", screen.table.wordWrap())
 check(
@@ -434,9 +447,9 @@ check(
 )
 check(
     "a recipe with no firing shows a dash in every firing row",
-    [screen.table.item(row, 2).text() for row in range(7, 11)]
-    == [NO_RECIPE_PLACEHOLDER] * 4,
-    str([screen.table.item(row, 2).text() for row in range(7, 11)]),
+    [screen.table.item(row, 2).text() for row in range(7, 12)]
+    == [NO_RECIPE_PLACEHOLDER] * 5,
+    str([screen.table.item(row, 2).text() for row in range(7, 12)]),
 )
 add_firing_test(
     conn,
@@ -454,8 +467,8 @@ app.processEvents()
 check(
     "a new firing shows in the table without a new tick",
     screen.table.item(7, 2).text() == "2026-05-01"
-    and screen.table.item(10, 2).text() == "Pinholes",
-    f"{screen.table.item(7, 2).text()} / {screen.table.item(10, 2).text()}",
+    and screen.table.item(11, 2).text() == "Pinholes",
+    f"{screen.table.item(7, 2).text()} / {screen.table.item(11, 2).text()}",
 )
 check("three chart columns show for three recipes", screen._stull_columns[2].isVisible())
 check("three ticks show a material column per recipe", screen.materials_table.columnCount() == 3)

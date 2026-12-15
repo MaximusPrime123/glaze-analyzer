@@ -17,9 +17,9 @@ A second tick list compares clay bodies, just under the glaze table. A clay
 body holds no materials, so it shows the figures you typed on the Clay
 Bodies tab -- cone range, COE and notes -- side by side instead.
 
-Under the predicted numbers, four rows report each recipe's last firing:
-its date, the cone it reached, the surface result and any defects. The
-firing data is the same the Recipe Log reads.
+Under the predicted numbers, five rows report each recipe's last firing:
+its date, the cone it reached, the clay body it was fired on, the surface
+result and any defects. The firing data is the same the Recipe Log reads.
 """
 
 from __future__ import annotations
@@ -512,7 +512,8 @@ class RecipeComparisonScreen(QScrollArea):
         recipes = [get_recipe(self._conn, recipe_id) for recipe_id in ids]
         self._fill_materials(recipes, names)
         rows = build_comparison_rows(*snaps) + build_firing_rows(
-            *(self._last_firing(recipe_id) for recipe_id in ids)
+            *(self._last_firing(recipe_id) for recipe_id in ids),
+            body_names={body.id: body.name for body in list_clay_bodies(self._conn)},
         )
         self.table.setColumnCount(len(ids))
         self._stretch_columns(self.table)
