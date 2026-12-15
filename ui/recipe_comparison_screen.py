@@ -8,10 +8,12 @@ computes the snapshots through the same core.chemistry functions) so this
 can never show a number that disagrees with what you'd see opening either
 recipe individually.
 
-The list starts with every box empty. Three recipes are the most that can
-be shown side by side; a fourth tick is refused and the hint says why. The
-table wraps its text instead of eliding it, and the charts sit two to a
-row so a third one is below the first, never off the side of the tab.
+The list starts with every box empty on first use. Later visits restore the
+ticked recipes and clay bodies from the saved settings, and each tick is
+saved at once. Three recipes are the most that can be shown side by side; a
+fourth tick is refused and the hint says why. The table wraps its text
+instead of eliding it, and the charts sit two to a row so a third one is
+below the first, never off the side of the tab.
 
 A second tick list compares clay bodies, just under the glaze table. A clay
 body holds no materials, so it shows the figures you typed on the Clay
@@ -78,6 +80,7 @@ from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.pdf_export import write_pdf
 from ui.pdf_preview import show_preview
+from ui.settings import MAX_COMPARISON_IDS, AppSettings
 from ui.recipe_editor_logic import row_weight_grams
 from ui.recipe_comparison_logic import (
     NO_RECIPE_PLACEHOLDER,
@@ -92,7 +95,7 @@ from ui.stull_chart_widget import StullChartWidget
 from ui.durability_triangle_widget import DurabilityTriangleWidget
 
 MIN_RECIPES = 2
-MAX_RECIPES = 3
+MAX_RECIPES = MAX_COMPARISON_IDS
 DEFAULT_BATCH_WEIGHT_G = 1000.0
 # Chart pictures are drawn twice the size they print, so the points stay
 # sharp in a PDF; the sheet shows each at 240 x 220.
@@ -144,10 +147,24 @@ def _table_height_needed(table: QTableWidget) -> int:
 
 
 class RecipeComparisonScreen(QScrollArea):
-    def __init__(self, conn, cache: MaterialsCache, parent: Optional[QWidget] = None):
+    def __init__(
+        self,
+        conn,
+        cache: MaterialsCache,
+        parent: Optional[QWidget] = None,
+        settings: Optional[AppSettings] = None,
+    ):
         super().__init__(parent)
         self._conn = conn
         self._cache = cache
+        # No settings means the ticks live only on this page (used by tests).
+        self._settings = settings
+        self._saved_recipe_ids: Optional[list[int]] = (
+            settings.comparison_recipe_ids() if settings is not None else None
+        )
+        self._saved_clay_body_ids: Optional[list[int]] = (
+            settings.comparison_clay_body_ids() if settings is not None else None
+        )
         self._names: dict[int, str] = {}
         # True while a tick list is being filled: a box set there is not a tick.
         self._filling = False
@@ -333,8 +350,13 @@ class RecipeComparisonScreen(QScrollArea):
         """
         recipes = list_recipes(self._conn)
         self._names = {recipe.id: recipe.name for recipe in recipes}
-        self._fill_tick_list(self.recipe_table, recipes, "recipe")
+        saved = self._saved_recipe_ids
+        self._saved_recipe_ids = None
+        self._fill_tick_list(
+            self.recipe_table, recipes, "recipe", saved_ids=saved
+        )
         self._fit_list_height(self.recipe_table)
+        self._save_recipe_ticks()
         self._refresh()
 
     def refresh_clay_body_list(self) -> None:
@@ -344,7 +366,12 @@ class RecipeComparisonScreen(QScrollArea):
         Bodies tab (main_window.py wires this up).
         """
         bodies = list_clay_bodies(self._conn)
-        self._fill_tick_list(self.clay_body_list, bodies, "clay body")
+        saved = self._saved_clay_body_ids
+        self._saved_clay_body_ids = None
+        self._fill_tick_list(
+            self.clay_body_list, bodies, "clay body", saved_ids=saved
+        )
+        self._save_clay_body_ticks()
         # With no clay bodies saved, the whole section stays out of the way.
         for widget in (self.clay_body_label, self.clay_body_list, self.clay_body_hint):
             widget.setVisible(bool(bodies))
@@ -379,9 +406,23 @@ class RecipeComparisonScreen(QScrollArea):
         )
         self.clay_body_hint.setFixedHeight(needed + 4)
 
-    def _fill_tick_list(self, table: QTableWidget, entries, kind: str) -> None:
-        """One tickable line per entry, keeping the boxes that are already on."""
-        chosen = set(self._chosen_ids(table))
+    def _fill_tick_list(
+        self,
+        table: QTableWidget,
+        entries,
+        kind: str,
+        saved_ids: Optional[list[int]] = None,
+    ) -> None:
+        """One tickable line per entry, keeping the boxes that are already on.
+
+        `saved_ids` is passed only on the first fill, so a saved choice comes
+        back. Later fills keep the boxes as they are now.
+        """
+        chosen = (
+            set(saved_ids)
+            if saved_ids is not None
+            else set(self._chosen_ids(table))
+        )
         self._filling = True
         try:
             table.setRowCount(len(entries))
@@ -605,6 +646,20 @@ class RecipeComparisonScreen(QScrollArea):
         hint.setVisible(True)
         return True
 
+    def _save_recipe_ticks(self) -> None:
+        """Remember the ticked recipes for the next visit."""
+        if self._settings is not None:
+            self._settings.set_comparison_recipe_ids(
+                self._chosen_ids(self.recipe_table)
+            )
+
+    def _save_clay_body_ticks(self) -> None:
+        """Remember the ticked clay bodies for the next visit."""
+        if self._settings is not None:
+            self._settings.set_comparison_clay_body_ids(
+                self._chosen_ids(self.clay_body_list)
+            )
+
     def _on_recipe_ticked(self, item: QTableWidgetItem) -> None:
         ignored = self._tick_ignored(
             item,
@@ -613,6 +668,7 @@ class RecipeComparisonScreen(QScrollArea):
             "Three recipes are the most you can compare. Untick one first.",
         )
         if not ignored:
+            self._save_recipe_ticks()
             self._refresh()
 
     def _on_clay_body_ticked(self, item: QTableWidgetItem) -> None:
@@ -624,6 +680,7 @@ class RecipeComparisonScreen(QScrollArea):
         )
         if ignored:
             return
+        self._save_clay_body_ticks()
         self._show_clay_body_hint()
         self._refresh_clay_bodies()
 

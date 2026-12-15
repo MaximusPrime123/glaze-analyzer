@@ -77,6 +77,8 @@ try:
     check("there is no last recipe yet", settings.last_recipe_id() is None, str(settings.last_recipe_id()))
     check("the first tab is the default tab", settings.last_tab() == 0, str(settings.last_tab()))
     check("there is no saved geometry yet", settings.geometry() is None, str(settings.geometry()))
+    check("no compare recipes are remembered yet", settings.comparison_recipe_ids() == [], str(settings.comparison_recipe_ids()))
+    check("no compare clay bodies are remembered yet", settings.comparison_clay_body_ids() == [], str(settings.comparison_clay_body_ids()))
 
     print("== values round-trip through the settings file ==")
     settings.set_last_recipe_id(42)
@@ -86,6 +88,8 @@ try:
     settings.set_backup_stale_days(14)
     settings.set_draft_autosave_seconds(5)
     settings.set_remember_last_recipe(False)
+    settings.set_comparison_recipe_ids([42, 7, 3])
+    settings.set_comparison_clay_body_ids([9, 4])
     settings.sync()
 
     reopened = AppSettings(fresh_settings())
@@ -96,6 +100,8 @@ try:
     check("staleness survives a reopen", reopened.backup_stale_days() == 14, str(reopened.backup_stale_days()))
     check("the autosave interval survives a reopen", reopened.draft_autosave_seconds() == 5, str(reopened.draft_autosave_seconds()))
     check("the remember toggle survives a reopen", reopened.remember_last_recipe() is False, "")
+    check("the ticked compare recipes survive a reopen", reopened.comparison_recipe_ids() == [42, 7, 3], str(reopened.comparison_recipe_ids()))
+    check("the ticked compare clay bodies survive a reopen", reopened.comparison_clay_body_ids() == [9, 4], str(reopened.comparison_clay_body_ids()))
     check(
         "the current unit is offered first",
         reopened.recent_default_units()[0] == "grams" and set(reopened.recent_default_units()) == {"percent", "grams"},
@@ -127,6 +133,24 @@ try:
     check("a string 'false' reads as off", reopened.remember_last_recipe() is False, "")
     reopened.settings.setValue("session/remember_last_recipe", "true")
     check("a string 'true' reads as on", reopened.remember_last_recipe() is True, "")
+    reopened.settings.setValue("session/comparison_recipe_ids", "abc, 5, -2, 5, 7, 9, 11")
+    check(
+        "a garbled compare list keeps only three good ids",
+        reopened.comparison_recipe_ids() == [5, 7, 9],
+        str(reopened.comparison_recipe_ids()),
+    )
+    reopened.settings.setValue("session/comparison_clay_body_ids", "4, bad, 0, 4")
+    check(
+        "a garbled clay body list keeps only its good id",
+        reopened.comparison_clay_body_ids() == [4],
+        str(reopened.comparison_clay_body_ids()),
+    )
+    reopened.set_comparison_recipe_ids([4, -1, "x", 4, 5, 6, 7])
+    check(
+        "the compare setter drops bad ids, repeats and extras",
+        reopened.comparison_recipe_ids() == [4, 5, 6],
+        str(reopened.comparison_recipe_ids()),
+    )
     reopened.set_default_amount_unit("kg")
     check("a setter refuses an unknown unit too", reopened.default_amount_unit() == "percent", reopened.default_amount_unit())
 
@@ -166,6 +190,8 @@ try:
     check("reset restores staleness", reopened.backup_stale_days() == BACKUP_STALE_DAYS, str(reopened.backup_stale_days()))
     check("reset restores the autosave interval", reopened.draft_autosave_seconds() == DEFAULT_DRAFT_AUTOSAVE_SECONDS, "")
     check("reset restores the remember toggle", reopened.remember_last_recipe() is True, "")
+    check("reset clears the compare recipes", reopened.comparison_recipe_ids() == [], str(reopened.comparison_recipe_ids()))
+    check("reset clears the compare clay bodies", reopened.comparison_clay_body_ids() == [], str(reopened.comparison_clay_body_ids()))
     check("reset drops the geometry", reopened.geometry() is None, "")
 
     print("== the preferences dialog edits and saves ==")

@@ -48,6 +48,8 @@ KEY_WINDOW_STATE = "window/state"
 KEY_LAST_RECIPE = "session/last_recipe_id"
 KEY_LAST_TAB = "session/last_tab"
 KEY_REMEMBER_LAST_RECIPE = "session/remember_last_recipe"
+KEY_COMPARISON_RECIPES = "session/comparison_recipe_ids"
+KEY_COMPARISON_CLAY_BODIES = "session/comparison_clay_body_ids"
 KEY_DEFAULT_UNIT = "editor/default_amount_unit"
 KEY_BACKUP_KEEP = "backup/keep"
 KEY_BACKUP_STALE_DAYS = "backup/stale_days"
@@ -59,6 +61,8 @@ OWNED_KEYS: tuple[str, ...] = (
     KEY_LAST_RECIPE,
     KEY_LAST_TAB,
     KEY_REMEMBER_LAST_RECIPE,
+    KEY_COMPARISON_RECIPES,
+    KEY_COMPARISON_CLAY_BODIES,
     KEY_DEFAULT_UNIT,
     KEY_BACKUP_KEEP,
     KEY_BACKUP_STALE_DAYS,
@@ -73,6 +77,8 @@ MIN_STALE_DAYS = 1
 MAX_STALE_DAYS = 365
 MIN_DRAFT_SECONDS = 1
 MAX_DRAFT_SECONDS = 60
+# The Compare Recipes page shows three entries side by side at most.
+MAX_COMPARISON_IDS = 3
 
 
 def _clamped_int(value, default: int, low: int, high: int) -> int:
@@ -81,6 +87,35 @@ def _clamped_int(value, default: int, low: int, high: int) -> int:
     except (TypeError, ValueError):
         return default
     return max(low, min(high, number))
+
+
+def _parse_id_list(value, limit: int = MAX_COMPARISON_IDS) -> list[int]:
+    """Read saved ids, keeping positive whole numbers only.
+
+    The saved string is comma-separated. A hand-edited file can hold words,
+    negative numbers or repeats, so those are dropped. The list keeps its
+    order and stops at the Compare Recipes page's limit.
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        parts = value.split(",")
+    elif isinstance(value, (list, tuple)):
+        parts = value
+    else:
+        return []
+    ids: list[int] = []
+    for part in parts:
+        try:
+            number = int(str(part).strip())
+        except (TypeError, ValueError):
+            continue
+        if number <= 0 or number in ids:
+            continue
+        ids.append(number)
+        if len(ids) >= limit:
+            break
+    return ids
 
 
 def _as_bytes(value) -> Optional[bytes]:
@@ -172,6 +207,28 @@ class AppSettings:
 
     def set_remember_last_recipe(self, remember: bool) -> None:
         self._settings.setValue(KEY_REMEMBER_LAST_RECIPE, bool(remember))
+
+    # -- compare recipes ticks -----------------------------------------------
+    def _write_ids(self, key: str, ids) -> None:
+        cleaned = _parse_id_list(ids)
+        if cleaned:
+            self._settings.setValue(key, ",".join(str(item) for item in cleaned))
+        else:
+            self._settings.remove(key)
+
+    def comparison_recipe_ids(self) -> list[int]:
+        """The recipes ticked on the Compare Recipes page, in saved order."""
+        return _parse_id_list(self._settings.value(KEY_COMPARISON_RECIPES))
+
+    def set_comparison_recipe_ids(self, ids) -> None:
+        self._write_ids(KEY_COMPARISON_RECIPES, ids)
+
+    def comparison_clay_body_ids(self) -> list[int]:
+        """The clay bodies ticked on the Compare Recipes page, in saved order."""
+        return _parse_id_list(self._settings.value(KEY_COMPARISON_CLAY_BODIES))
+
+    def set_comparison_clay_body_ids(self, ids) -> None:
+        self._write_ids(KEY_COMPARISON_CLAY_BODIES, ids)
 
     # -- editor defaults -----------------------------------------------------
     def default_amount_unit(self) -> str:

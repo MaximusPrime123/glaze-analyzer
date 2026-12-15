@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import base64
 import re
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -31,7 +32,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, QSettings, Qt
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtWidgets import QApplication
 
@@ -50,6 +51,7 @@ from core.models import (
 from ui.materials_cache import MaterialsCache
 from ui.recipe_comparison_logic import NO_RECIPE_PLACEHOLDER
 from ui.recipe_comparison_screen import RecipeComparisonScreen
+from ui.settings import AppSettings
 
 app = QApplication.instance() or QApplication([])
 
@@ -125,7 +127,17 @@ add_firing_test(
     ),
 )
 
-screen = RecipeComparisonScreen(conn, MaterialsCache(conn))
+_settings_tmp = tempfile.mkdtemp(prefix="glaze_compare_settings_")
+_settings_path = Path(_settings_tmp) / "settings.ini"
+
+
+def fresh_settings() -> AppSettings:
+    return AppSettings(
+        QSettings(str(_settings_path), QSettings.Format.IniFormat)
+    )
+
+
+screen = RecipeComparisonScreen(conn, MaterialsCache(conn), settings=fresh_settings())
 screen.show()
 app.processEvents()
 
@@ -714,6 +726,71 @@ check(
 )
 check("the refreshed table still compares those two", screen.table.columnCount() == 2)
 
+print("== ticks are remembered for the next visit ==")
+tick_body("BMix 5")
+check(
+    "each tick is saved for the next visit",
+    fresh_settings().comparison_recipe_ids()
+    == [recipes_by_name[second], recipes_by_name[third]]
+    and fresh_settings().comparison_clay_body_ids() == [body_ids["BMix 5"]],
+    f"{fresh_settings().comparison_recipe_ids()} / "
+    f"{fresh_settings().comparison_clay_body_ids()}",
+)
+restored = RecipeComparisonScreen(
+    conn, MaterialsCache(conn), settings=fresh_settings()
+)
+restored.show()
+app.processEvents()
+check(
+    "the recipes ticked last time come back in the table",
+    restored.table.columnCount() == 2
+    and [restored.table.item(0, column).text() for column in range(2)]
+    == [second, third],
+)
+check(
+    "the clay body ticked last time comes back in its table",
+    restored.clay_body_table.columnCount() == 1
+    and restored.clay_body_table.item(0, 0).text() == "BMix 5",
+)
+restored_second_row = next(
+    row
+    for row in range(restored.recipe_table.rowCount())
+    if restored.recipe_table.item(row, 1).text() == second
+)
+restored.recipe_table.item(restored_second_row, 0).setCheckState(
+    Qt.CheckState.Unchecked
+)
+app.processEvents()
+check(
+    "unticking a recipe saves the smaller choice",
+    fresh_settings().comparison_recipe_ids() == [recipes_by_name[third]],
+    str(fresh_settings().comparison_recipe_ids()),
+)
+restored.close()
+stale_settings = AppSettings(
+    QSettings(str(Path(_settings_tmp) / "stale.ini"), QSettings.Format.IniFormat)
+)
+stale_settings.set_comparison_recipe_ids([999999, recipes_by_name[first]])
+stale_settings.set_comparison_clay_body_ids([888888])
+stale_screen = RecipeComparisonScreen(
+    conn, MaterialsCache(conn), settings=stale_settings
+)
+stale_screen.show()
+app.processEvents()
+check(
+    "a deleted recipe or clay body is not ticked and leaves the saved list",
+    [
+        stale_screen.recipe_table.item(row, 1).text()
+        for row in range(stale_screen.recipe_table.rowCount())
+        if stale_screen.recipe_table.item(row, 0).checkState()
+        == Qt.CheckState.Checked
+    ]
+    == [first]
+    and stale_settings.comparison_recipe_ids() == [recipes_by_name[first]]
+    and stale_settings.comparison_clay_body_ids() == [],
+)
+stale_screen.close()
+shutil.rmtree(_settings_tmp, ignore_errors=True)
 screen.close()
 print()
 print(f"{len(passed)} passed, {len(failures)} failed")

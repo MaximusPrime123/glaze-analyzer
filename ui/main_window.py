@@ -378,7 +378,9 @@ class MainWindow(QMainWindow):
         # refreshes this tab with the rest (see _refresh_library_views).
         self.buckets_screen = BucketsScreen(self.conn, self)
 
-        self.recipe_comparison_screen = RecipeComparisonScreen(self.conn, self.cache, self)
+        self.recipe_comparison_screen = RecipeComparisonScreen(
+            self.conn, self.cache, self, settings=self.settings
+        )
         # A clay body added, edited or deleted elsewhere shows in the Compare
         # tab's clay body list without a restart.
         self.clay_bodies_screen.changed.connect(

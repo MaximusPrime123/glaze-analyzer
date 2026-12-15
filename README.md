@@ -2336,8 +2336,14 @@ for each ticked recipe after the tables: `ui.recipe_comparison_screen` paints
 the same chart widgets offscreen, embeds each as a PNG data URI through a new
 `ComparisonChart` entry in `core.export.comparison_sheet_html`, and gives each
 picture the recipe name above it and its caption below.
+**Compare Recipes remembers its ticks between visits.** `AppSettings` stores the
+ticked recipe and clay body ids under `session/comparison_recipe_ids` and
+`session/comparison_clay_body_ids`. Each tick is saved at once, and the page
+restores the boxes that still exist when it opens, so the same comparison is
+back after the app closes. A deleted recipe or clay body is dropped from the
+saved list.
 
-All 4844 automated checks pass across 92 suites.
+All 4858 automated checks pass across 92 suites.
 
 ## Not built yet / known limitations
 

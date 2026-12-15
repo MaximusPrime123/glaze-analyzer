@@ -571,9 +571,10 @@ and last firing result. Sort and scroll to scan the library. **Open** loads a
 recipe.
 
 **Compare Recipes tab** lists every saved recipe with a tick box. Tick two or
-three recipes to see them side by side. Their glaze materials come first, one
-column per recipe, with the amount of each material and a dash where a recipe
-does not use it. Below that: Si:Al, COE, cone, Stull region, durability risk,
+three recipes to see them side by side. The page remembers the ticked recipes
+and clay bodies, so they are still ticked when you open the app again. Their
+glaze materials come first, one column per recipe, with the amount of each
+material and a dash where a recipe does not use it. Below that: Si:Al, COE, cone, Stull region, durability risk,
 boron against target, plus a Stull chart and a durability triangle for each.
 A fourth tick is refused; untick one first. Use it when you have
 near-identical recipes and one behaved better.
