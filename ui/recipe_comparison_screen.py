@@ -32,16 +32,20 @@ amount; the exported sheet shows both, for example "40 % = 400 g".
 
 **Export…** saves every table on show -- glaze materials, the prediction and
 last firing, the clay bodies and the glaze fit -- as a PDF or a printable
-page, so the comparison can go to the bench or to a class.
+page, so the comparison can go to the bench or to a class. It also puts a
+Stull chart and a durability triangle for each recipe under the tables,
+drawn by the same chart widgets and embedded as images.
 """
 
 from __future__ import annotations
 
+import base64
 from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QEvent, QRect, Qt
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QRect, Qt
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
@@ -59,7 +63,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.export import ComparisonTable, comparison_sheet_html
+from core.export import ComparisonChart, ComparisonTable, comparison_sheet_html
 from core.models import (
     FiringTest,
     get_clay_body,
@@ -90,6 +94,10 @@ from ui.durability_triangle_widget import DurabilityTriangleWidget
 MIN_RECIPES = 2
 MAX_RECIPES = 3
 DEFAULT_BATCH_WEIGHT_G = 1000.0
+# Chart pictures are drawn twice the size they print, so the points stay
+# sharp in a PDF; the sheet shows each at 240 x 220.
+CHART_RENDER_WIDTH = 480
+CHART_RENDER_HEIGHT = 440
 
 
 def _grams_text(value: float) -> str:
@@ -97,6 +105,31 @@ def _grams_text(value: float) -> str:
     text = f"{value:,.2f}".rstrip("0").rstrip(".")
     return f"{text} g"
 
+
+def _chart_data_uri(chart_class, position) -> str:
+    """One chart drawn to a PNG, as a data URI for the printable sheet.
+
+    The chart is painted by its own widget, so the picture on the sheet
+    matches the chart on the screen. A missing position draws the widget's
+    own "No data" chart.
+    """
+    widget = chart_class()
+    try:
+        widget.resize(CHART_RENDER_WIDTH, CHART_RENDER_HEIGHT)
+        widget.set_position(position)
+        image = QImage(
+            CHART_RENDER_WIDTH, CHART_RENDER_HEIGHT, QImage.Format.Format_ARGB32
+        )
+        image.fill(QColor("white"))
+        widget.render(image)
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(buffer, "PNG")
+        encoded = base64.b64encode(bytes(buffer.data())).decode("ascii")
+    finally:
+        widget.close()
+        widget.deleteLater()
+    return f"data:image/png;base64,{encoded}"
 
 def _table_height_needed(table: QTableWidget) -> int:
     """The height that shows every row, with no inner scroll bar."""
@@ -138,7 +171,7 @@ class RecipeComparisonScreen(QScrollArea):
         title_row.addWidget(self.export_status)
         self.export_button = QPushButton("Export…", body)
         self.export_button.setToolTip(
-            "Save these tables as a PDF or a printable page for the bench"
+            "Save these tables and charts as a PDF or a printable page for the bench"
         )
         self.export_button.clicked.connect(self.export_comparison)
         title_row.addWidget(self.export_button)
@@ -417,8 +450,50 @@ class RecipeComparisonScreen(QScrollArea):
         recipes = [get_recipe(self._conn, recipe_id) for recipe_id in ids]
         self._fill_materials(recipes, names)
 
+    def _comparison_charts(self) -> list[ComparisonChart]:
+        """A Stull chart and a durability triangle for each ticked recipe.
+
+        The pictures come from the same widgets the page shows, and each
+        caption is the same summary the prediction table carries.
+        """
+        ids = self._chosen_ids(self.recipe_table)
+        if len(ids) < MIN_RECIPES:
+            return []
+        names = [self._names.get(recipe_id, "") for recipe_id in ids]
+        snaps = [self._snapshot_for_recipe_id(recipe_id) for recipe_id in ids]
+        rows = build_comparison_rows(*snaps)
+        return [
+            ComparisonChart(
+                title="Stull chart",
+                columns=names,
+                images=[
+                    (
+                        _chart_data_uri(
+                            StullChartWidget, snap.stull if snap else None
+                        ),
+                        rows[3][1 + index],
+                    )
+                    for index, snap in enumerate(snaps)
+                ],
+            ),
+            ComparisonChart(
+                title="Durability triangle",
+                columns=names,
+                images=[
+                    (
+                        _chart_data_uri(
+                            DurabilityTriangleWidget, snap.tri if snap else None
+                        ),
+                        rows[4][1 + index],
+                    )
+                    for index, snap in enumerate(snaps)
+                ],
+            ),
+        ]
+
     def comparison_html(self) -> str:
-        """The page as a printable sheet: every table that is on show."""
+        """The page as a printable sheet: every table that is on show, then
+        a Stull chart and a durability triangle for each ticked recipe."""
         tables = [
             snapshot
             for snapshot in (
@@ -437,7 +512,9 @@ class RecipeComparisonScreen(QScrollArea):
         batch = self.batch_weight_grams()
         if batch > 0:
             subtitle += f" \u00b7 scaled to {_grams_text(batch)}"
-        return comparison_sheet_html(tables, subtitle=subtitle)
+        return comparison_sheet_html(
+            tables, subtitle=subtitle, charts=self._comparison_charts()
+        )
 
     def export_comparison(self) -> None:
         """Save the comparison as a PDF or a printable page."""

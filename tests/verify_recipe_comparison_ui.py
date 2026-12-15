@@ -22,6 +22,8 @@ Exits non-zero on any failed check.
 
 from __future__ import annotations
 
+import base64
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -427,9 +429,9 @@ check(
 print("== the printable comparison ==")
 sheet = screen.comparison_html()
 check(
-    "the sheet has one section for each table on show",
-    sheet.count("<h2>") == 4,
-    str(sheet.count("<h2>")),
+    "the sheet has one table section for each table on show",
+    sheet.count("<table><thead>") == 4,
+    str(sheet.count("<table><thead>")),
 )
 check(
     "the sheet names every recipe being compared",
@@ -442,6 +444,57 @@ check(
 check(
     "the sheet carries the clay body and the COE numbers behind a verdict",
     "BMix 5" in sheet and "x10⁻⁷/°C" in sheet,
+)
+
+print("== the charts on the sheet ==")
+_sheet_images = re.findall(r"data:image/png;base64,([A-Za-z0-9+/=]+)", sheet)
+_captions = re.findall(r"<div class='caption'>(.*?)</div>", sheet)
+check(
+    "the sheet has a Stull chart section and a durability triangle section",
+    "<h2>Stull chart</h2>" in sheet and "<h2>Durability triangle</h2>" in sheet,
+)
+check(
+    "the sheet has six sections: four tables and two chart sections",
+    sheet.count("<h2>") == 6,
+    str(sheet.count("<h2>")),
+)
+check(
+    "two recipes get one Stull chart and one triangle each, embedded in the page",
+    len(_sheet_images) == 4 and "<table class='charts'>" in sheet,
+    str(len(_sheet_images)),
+)
+check(
+    "each embedded chart is a real PNG image",
+    all(base64.b64decode(image).startswith(b"\x89PNG\r\n\x1a\n") for image in _sheet_images),
+)
+check(
+    "the two recipes' Stull charts are different pictures",
+    _sheet_images[0] != _sheet_images[1],
+)
+check(
+    "the Stull chart and the triangle for one recipe are different pictures",
+    _sheet_images[0] != _sheet_images[2],
+)
+check(
+    "each chart has a caption under it",
+    len(_captions) == 4 and all(_captions),
+    str(len(_captions)),
+)
+check(
+    "the Stull caption gives the chart position and region",
+    "SiO2" in _captions[0] and "Al2O3" in _captions[0] and "UMF" in _captions[0],
+    _captions[0],
+)
+check(
+    "the durability caption gives the three percentages and the risk",
+    "Flux" in _captions[2] and "Alumina" in _captions[2] and "Silica" in _captions[2]
+    and "risk" in _captions[2],
+    _captions[2],
+)
+check(
+    "the charts sit after the tables on the sheet",
+    sheet.index("<h2>Stull chart</h2>")
+    > sheet.index("<h2>Glaze fit on each clay body</h2>"),
 )
 
 print("== the batch weight and the scaled grams on the sheet ==")
@@ -617,6 +670,11 @@ check(
     f"{screen.table.item(7, 2).text()} / {screen.table.item(11, 2).text()}",
 )
 check("three chart columns show for three recipes", screen._stull_columns[2].isVisible())
+check(
+    "three recipes get six charts on the sheet",
+    screen.comparison_html().count("data:image/png;base64,") == 6,
+    str(screen.comparison_html().count("data:image/png;base64,")),
+)
 check("three ticks show a material column per recipe", screen.materials_table.columnCount() == 3)
 check(
     "the third Chart column sits inside the page, not off its side",

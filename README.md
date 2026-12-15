@@ -2331,7 +2331,13 @@ page, and the glaze fit cells carry both COE numbers from their tooltips.
 A **Batch weight (g)** field, 1000 g at the start, scales each percent material
 for the sheet: a cell reads "40 % = 400 g" and the subtitle names the batch.
 The screen still shows the typed amount, and a recipe entered in grams keeps
-its own weight. All 4825 automated checks pass across 92 suites.
+its own weight. The sheet also carries a Stull chart and a durability triangle
+for each ticked recipe after the tables: `ui.recipe_comparison_screen` paints
+the same chart widgets offscreen, embeds each as a PNG data URI through a new
+`ComparisonChart` entry in `core.export.comparison_sheet_html`, and gives each
+picture the recipe name above it and its caption below.
+
+All 4844 automated checks pass across 92 suites.
 
 ## Not built yet / known limitations
 

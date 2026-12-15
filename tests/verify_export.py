@@ -18,7 +18,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from core.chemistry.umf import compute_umf
-from core.export import bench_sheet_html, bench_sheet_rows, base_grams, recipe_csv, total_grams
+from core.export import (
+    ComparisonChart,
+    ComparisonTable,
+    bench_sheet_html,
+    bench_sheet_rows,
+    base_grams,
+    comparison_sheet_html,
+    recipe_csv,
+    total_grams,
+)
 from core.layering import TOP_FIRST, LayeredChemistry, layer_shares
 from core.print_html import pad_cells
 from core.models import FiringTest, Material, Recipe, RecipeItem
@@ -352,6 +361,68 @@ def run() -> bool:
             0 < width <= letter_text_area_pt,
             f"{width:.1f}pt vs {letter_text_area_pt:.1f}pt",
         )
+
+    # ===================================================================
+    # comparison_sheet_html charts
+    # ===================================================================
+    print("== comparison_sheet_html charts ==")
+
+    tables = [
+        ComparisonTable(
+            title="Glaze materials",
+            columns=["Clear A", "Clear B"],
+            rows=[("Silica", "40 % = 400 g", "50 % = 500 g")],
+        )
+    ]
+    plain_sheet = comparison_sheet_html(tables, subtitle="2 recipes")
+    check(
+        "a sheet without charts embeds no picture and adds no chart section",
+        "<img" not in plain_sheet and "Stull chart" not in plain_sheet
+        and "class='charts'" not in plain_sheet,
+    )
+    charts = [
+        ComparisonChart(
+            title="Stull chart",
+            columns=["Clear <b>A</b>", "Clear B"],
+            images=[
+                ("data:image/png;base64,AAAA", "SiO2 3.50 <x>"),
+                ("data:image/png;base64,BBBB", "No data"),
+            ],
+        )
+    ]
+    chart_sheet = comparison_sheet_html(tables, subtitle="2 recipes", charts=charts)
+    check(
+        "a chart section has its own heading and chart table",
+        "<h2>Stull chart</h2>" in chart_sheet and "<table class='charts'>" in chart_sheet,
+    )
+    check(
+        "the chart columns use the recipe names, escaped",
+        "Clear &lt;b&gt;A&lt;/b&gt;" in chart_sheet and "<b>A</b>" not in chart_sheet,
+    )
+    check(
+        "each chart image is embedded in the page",
+        chart_sheet.count("<img") == 2
+        and "data:image/png;base64,AAAA" in chart_sheet
+        and "data:image/png;base64,BBBB" in chart_sheet,
+    )
+    check(
+        "each image has a print size that fits its column",
+        chart_sheet.count("width='240' height='220'") == 2,
+        str(chart_sheet.count("width='240' height='220'")),
+    )
+    check(
+        "the chart caption is escaped like the rest of the sheet",
+        "SiO2 3.50 &lt;x&gt;" in chart_sheet and "<x>" not in chart_sheet,
+    )
+    check(
+        "the sheet styles the chart captions",
+        ".caption" in chart_sheet and "class='caption'" in chart_sheet,
+    )
+    empty_chart = ComparisonChart(title="Stull chart", columns=[], images=[])
+    check(
+        "a chart with no pictures adds no section",
+        "Stull chart" not in comparison_sheet_html(tables, charts=[empty_chart]),
+    )
 
     # ===================================================================
     # Report

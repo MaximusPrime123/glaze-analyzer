@@ -604,10 +604,12 @@ already gives its weight, so it is left as it is.
 
 **Export…** at the top of the page saves every table on show as a PDF or a
 printable page: glaze materials, the prediction and last firing rows, the clay
-bodies and the glaze fit. The fit cells carry both COE numbers, as they do on
-hover. The file opens in print preview, so the same sheet you see can go to the
-bench or to a class. The page says **Saved** and the file name when it is
-written.
+bodies and the glaze fit. The sheet also puts a Stull chart and a durability
+triangle for each recipe under the tables, so a class handout shows the chart
+position beside the numbers. Each chart has the recipe name above it and its
+caption below. The fit cells carry both COE numbers, as they do on hover. The
+file opens in print preview, so the same sheet you see can go to the bench or
+to a class. The page says **Saved** and the file name when it is written.
 
 **Variants tab** shows one recipe and every recipe descended from it: line-blend
 and triaxial children, and anything you linked with **Set parent…**. Each row

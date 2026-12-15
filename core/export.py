@@ -445,10 +445,26 @@ class ComparisonTable:
     rows: list[tuple[str, ...]]  # (label, one cell per column)
 
 
+@dataclass(frozen=True)
+class ComparisonChart:
+    """One chart section on a comparison sheet: one picture per column,
+    under the column's heading, with a caption below the picture.
+
+    `images` holds one (source, caption) pair per column. A source is a data
+    URI, so the sheet stays one self-contained file with no image folder to
+    carry with it.
+    """
+
+    title: str
+    columns: list[str]
+    images: list[tuple[str, str]]
+
+
 def comparison_sheet_html(
     tables: list[ComparisonTable],
     subtitle: str = "",
     generated: Optional[str] = None,
+    charts: Optional[list[ComparisonChart]] = None,
 ) -> str:
     """A printable sheet of side-by-side tables, one section each.
 
@@ -457,6 +473,9 @@ def comparison_sheet_html(
     user-supplied string is escaped, and the document is self-contained (no
     external resources), so it prints from a browser or turns into a PDF with
     the same writer the other exports use.
+
+    `charts` adds picture sections after the tables, each picture embedded in
+    the page, so a handout carries the chart position beside the numbers.
     """
     sections = []
     for table in tables:
@@ -474,6 +493,25 @@ def comparison_sheet_html(
             f"<h2>{html.escape(table.title)}</h2>"
             f"<table><thead><tr><th class='label'></th>{head}</tr></thead>"
             f"<tbody>{body}</tbody></table>"
+        )
+    for chart in charts or []:
+        if not chart.images:
+            continue
+        head = "".join(
+            f"<th>{html.escape(str(name))}</th>"
+            for name, _ in zip(chart.columns, chart.images)
+        )
+        cells = "".join(
+            "<td class='chart'>"
+            f"<img src='{html.escape(str(source))}' width='240' height='220'>"
+            f"<div class='caption'>{html.escape(str(caption))}</div>"
+            "</td>"
+            for source, caption in chart.images
+        )
+        sections.append(
+            f"<h2>{html.escape(chart.title)}</h2>"
+            f"<table class='charts'><thead><tr>{head}</tr></thead>"
+            f"<tbody><tr>{cells}</tr></tbody></table>"
         )
 
     meta = " \u00b7 ".join(
@@ -494,6 +532,8 @@ def comparison_sheet_html(
   th, td {{ text-align: left; vertical-align: top; padding: 2pt 5pt; border-bottom: 1px solid #ddd; font-size: 9pt; }}
   th {{ border-bottom: 2px solid #888; font-size: 8pt; text-transform: uppercase; letter-spacing: .05em; }}
   td.label, th.label {{ width: 20%; color: #444; }}
+  .charts td.chart {{ text-align: center; vertical-align: top; padding: 3pt 5pt; border-bottom: none; }}
+  .caption {{ color: #444; font-size: 8pt; margin-top: 2pt; }}
   .meta {{ color: #555; font-size: 9pt; margin: 0 0 4pt; }}
   .note {{ color: #666; font-size: 8pt; margin: 8pt 0 0; }}
 </style>
