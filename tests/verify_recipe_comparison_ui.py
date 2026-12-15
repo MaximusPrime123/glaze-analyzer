@@ -335,6 +335,10 @@ check(
     "up to three" in screen.clay_body_hint.text() and screen.clay_body_hint.isVisible(),
     screen.clay_body_hint.text(),
 )
+check(
+    "the glaze fit table hides until a clay body is ticked",
+    not screen.fit_table.isVisible(),
+)
 tick_body("BMix 5")
 check("one tick gives one clay body column", screen.clay_body_table.columnCount() == 1, str(screen.clay_body_table.columnCount()))
 check(
@@ -387,6 +391,37 @@ check(
     "the body names row is bold, so it reads as a heading",
     screen.clay_body_table.item(0, 0).font().bold(),
 )
+print("== glaze fit against each clay body ==")
+check(
+    "two recipes and two bodies give a fit column per recipe",
+    screen.fit_table.columnCount() == 2 and screen.fit_table.isVisible(),
+    str(screen.fit_table.columnCount()),
+)
+check(
+    "the fit table names each body in a row, under a Recipe label",
+    [screen.fit_table.verticalHeaderItem(row).text() for row in range(3)]
+    == ["Recipe", "BMix 5", "Porcelain 6"],
+    str([screen.fit_table.verticalHeaderItem(row).text() for row in range(3)]),
+)
+check(
+    "the fit table heads its columns with the recipe names",
+    [screen.fit_table.item(0, column).text() for column in range(2)] == [first, second],
+)
+check(
+    "a glaze far below the body's COE reads as a high shivering risk",
+    screen.fit_table.item(1, 0).text() == "HIGH shivering risk",
+    screen.fit_table.item(1, 0).text(),
+)
+check(
+    "the fit cell's tooltip carries both COE numbers",
+    "x10⁻⁷/°C" in screen.fit_table.item(1, 0).toolTip(),
+    screen.fit_table.item(1, 0).toolTip(),
+)
+check(
+    "a body with no COE on file says so instead of a verdict",
+    screen.fit_table.item(2, 0).text() == "No body COE",
+    screen.fit_table.item(2, 0).text(),
+)
 check(
     "the clay body table sits under the glaze table and above the charts",
     screen.table.geometry().top()
@@ -432,6 +467,13 @@ check(
     == 3,
 )
 check("the refreshed clay body table still compares three", screen.clay_body_table.columnCount() == 3)
+for body_name in ("BMix 5", "Porcelain 6", "Raku Body"):
+    screen.clay_body_list.item(body_row(body_name), 0).setCheckState(Qt.CheckState.Unchecked)
+app.processEvents()
+check(
+    "the fit table hides again when no clay body is ticked",
+    not screen.fit_table.isVisible(),
+)
 
 print("== three recipes: a third column, a fourth refused ==")
 tick(2)

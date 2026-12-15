@@ -34,7 +34,10 @@ from core.chemistry.cone import ConeRecommendation
 from core.chemistry.stull import StullPosition
 from core.chemistry.durability_triangle import TrianglePosition
 from core.chemistry.boron_chart import BoronChartPosition
+from core.chemistry.compatibility import check_glaze_body_compatibility
 from ui.chemistry_formatting import (
+    format_compatibility_short,
+    format_compatibility_summary,
     format_si_al_ratio,
     format_coe_summary,
     format_cone_summary,
@@ -44,6 +47,15 @@ from ui.chemistry_formatting import (
 )
 
 NO_RECIPE_PLACEHOLDER = "—"
+
+
+@dataclass
+class FitVerdict:
+    """One cell of the glaze-on-body table: a few words, and the full
+    sentence for the tooltip."""
+
+    text: str
+    detail: str
 
 
 @dataclass
@@ -123,6 +135,52 @@ def build_clay_body_rows(*bodies: Optional[ClayBody]) -> list[tuple[str, ...]]:
         coe.append(f"{body.coe:g}" if body.coe is not None else NO_RECIPE_PLACEHOLDER)
         notes.append(show(body.notes))
     return [("Cone range", *cone), ("COE (x10⁻⁷/°C)", *coe), ("Notes", *notes)]
+
+
+def build_fit_rows(
+    bodies: list[ClayBody],
+    *snaps: Optional[RecipeChemSnapshot],
+) -> list[tuple[str, list[FitVerdict]]]:
+    """(body name, one verdict per recipe) rows: how each recipe's estimated
+    COE sits against each clay body.
+
+    The check is core.chemistry.compatibility's, the same one the Chemistry
+    tab's "Compare to clay body" picker calls, so the verdict here cannot
+    disagree with the one you see there. The body without a COE, and the
+    recipe with nothing computable, get words rather than a verdict.
+    """
+    rows: list[tuple[str, list[FitVerdict]]] = []
+    for body in bodies:
+        verdicts: list[FitVerdict] = []
+        for snap in snaps:
+            if snap is None:
+                verdicts.append(
+                    FitVerdict(
+                        text=NO_RECIPE_PLACEHOLDER,
+                        detail="This recipe has no chemistry to compare.",
+                    )
+                )
+                continue
+            result = check_glaze_body_compatibility(snap.coe.coe_x10_7_per_c, body.coe)
+            if body.coe is None:
+                verdicts.append(
+                    FitVerdict(
+                        text=format_compatibility_short(result),
+                        detail=(
+                            f"{body.name} has no COE on file, so there is nothing "
+                            "to compare. Add its COE on the Clay Bodies tab."
+                        ),
+                    )
+                )
+            else:
+                verdicts.append(
+                    FitVerdict(
+                        text=format_compatibility_short(result),
+                        detail=format_compatibility_summary(result),
+                    )
+                )
+        rows.append((body.name, verdicts))
+    return rows
 
 
 def build_firing_rows(

@@ -17,6 +17,11 @@ A second tick list compares clay bodies, just under the glaze table. A clay
 body holds no materials, so it shows the figures you typed on the Clay
 Bodies tab -- cone range, COE and notes -- side by side instead.
 
+Under the clay body table, a second table crosses each ticked recipe with
+each ticked body: the estimated glaze COE against the body's COE, and the
+crazing or shivering risk that follows. It calls the same check the
+Chemistry tab's "Compare to clay body" picker calls.
+
 Under the predicted numbers, five rows report each recipe's last firing:
 its date, the cone it reached, the clay body it was fired on, the surface
 result and any defects. The firing data is the same the Recipe Log reads.
@@ -55,6 +60,7 @@ from ui.recipe_comparison_logic import (
     build_clay_body_rows,
     build_comparison_rows,
     build_firing_rows,
+    build_fit_rows,
     compute_snapshot,
 )
 from ui.stull_chart_widget import StullChartWidget
@@ -140,6 +146,17 @@ class RecipeComparisonScreen(QScrollArea):
         self.clay_body_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.clay_body_table.setVisible(False)
         layout.addWidget(self.clay_body_table)
+
+        self.fit_label = QLabel("<b>Glaze fit on each clay body</b>", body)
+        self.fit_label.setVisible(False)
+        layout.addWidget(self.fit_label)
+        self.fit_table = QTableWidget(0, 0, body)
+        self.fit_table.horizontalHeader().setVisible(False)
+        self.fit_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.fit_table.setWordWrap(True)
+        self.fit_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.fit_table.setVisible(False)
+        layout.addWidget(self.fit_table)
 
         layout.addWidget(QLabel("<b>Stull chart</b>", body))
         stull_grid = QGridLayout()
@@ -365,6 +382,7 @@ class RecipeComparisonScreen(QScrollArea):
             table.setRowCount(0)
             table.setColumnCount(0)
             table.setVisible(False)
+            self._refresh_fit()
             return
         rows = build_clay_body_rows(*bodies)
         table.setColumnCount(len(bodies))
@@ -386,6 +404,52 @@ class RecipeComparisonScreen(QScrollArea):
                 cell.setToolTip(text)
                 table.setItem(line, column, cell)
         table.setVisible(True)
+        self._fit_table_height(table)
+        self._refresh_fit()
+
+    def _refresh_fit(self) -> None:
+        """Cross each ticked recipe with each ticked clay body.
+
+        Needs two recipes and one body to say anything, so it stays out of
+        the way until then.
+        """
+        ids = self._chosen_ids(self.recipe_table)
+        bodies = [
+            body
+            for body in (
+                get_clay_body(self._conn, clay_body_id)
+                for clay_body_id in self._chosen_ids(self.clay_body_list)
+            )
+            if body is not None
+        ]
+        table = self.fit_table
+        if len(ids) < MIN_RECIPES or not bodies:
+            table.setRowCount(0)
+            table.setColumnCount(0)
+            table.setVisible(False)
+            self.fit_label.setVisible(False)
+            return
+
+        rows = build_fit_rows(
+            bodies, *(self._snapshot_for_recipe_id(recipe_id) for recipe_id in ids)
+        )
+        table.setColumnCount(len(ids))
+        self._stretch_columns(table)
+        table.setRowCount(len(rows) + 1)
+        table.setVerticalHeaderLabels(["Recipe"] + [name for name, _ in rows])
+        for column, recipe_id in enumerate(ids):
+            name = self._names.get(recipe_id, "")
+            cell = QTableWidgetItem(name)
+            cell.setToolTip(name)
+            cell.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+            table.setItem(0, column, cell)
+        for line, (_, verdicts) in enumerate(rows, start=1):
+            for column, verdict in enumerate(verdicts):
+                cell = QTableWidgetItem(verdict.text)
+                cell.setToolTip(verdict.detail)
+                table.setItem(line, column, cell)
+        table.setVisible(True)
+        self.fit_label.setVisible(True)
         self._fit_table_height(table)
 
     def _snapshot_for_recipe_id(self, recipe_id: Optional[int]) -> Optional[RecipeChemSnapshot]:
@@ -490,12 +554,14 @@ class RecipeComparisonScreen(QScrollArea):
             getattr(self, "table", None),
             getattr(self, "materials_table", None),
             getattr(self, "clay_body_table", None),
+            getattr(self, "fit_table", None),
         ):
             if table is not None and table.isVisible():
                 self._fit_table_height(table)
 
     def _refresh(self) -> None:
         """Fill the table and the charts from the recipes whose boxes are on."""
+        self._refresh_fit()
         ids = self._chosen_ids(self.recipe_table)
         snaps = [self._snapshot_for_recipe_id(recipe_id) for recipe_id in ids]
         if len(ids) < MIN_RECIPES:

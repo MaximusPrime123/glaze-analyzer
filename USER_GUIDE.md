@@ -590,6 +590,12 @@ shows the figures you typed on the Clay Bodies tab: cone range, COE and
 notes. Tick up to three bodies in the **Clay bodies** list under the glaze
 table. Each body gets one column, and a dash marks a figure you left empty.
 
+Below that, **Glaze fit on each clay body** crosses each ticked recipe with
+each ticked body. A cell says **Compatible (low risk)**, a moderate or HIGH
+crazing risk, or a shivering risk. It calls the same check as the clay body
+picker on the Chemistry tab. Hover a cell to see both COE numbers and the
+difference. A body with no COE on file says so instead of a verdict.
+
 **Variants tab** shows one recipe and every recipe descended from it: line-blend
 and triaxial children, and anything you linked with **Set parent…**. Each row
 shows chemistry and the last firing, so a family of tests reads as one story.

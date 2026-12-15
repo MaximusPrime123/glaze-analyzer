@@ -102,6 +102,21 @@ def format_compatibility_summary(result: CompatibilityResult) -> str:
     )
 
 
+def format_compatibility_short(result: CompatibilityResult) -> str:
+    """A few words for a table cell where several are side by side.
+
+    `format_compatibility_summary` keeps the full sentence with both COE
+    numbers, so a cell can show this and put that sentence in a tooltip.
+    """
+    if result.body_coe is None:
+        return "No body COE"
+    if result.risk_zone == "low":
+        return "Compatible (low risk)"
+    direction = "crazing" if result.direction == "crazing" else "shivering"
+    severity = "HIGH" if result.risk_zone == "high" else "Moderate"
+    return f"{severity} {direction} risk"
+
+
 def format_triangle_summary(tri: TrianglePosition) -> str:
     if tri.flux_pct == 0 and tri.alumina_pct == 0 and tri.silica_pct == 0:
         return "Not enough data to place on the durability triangle."
