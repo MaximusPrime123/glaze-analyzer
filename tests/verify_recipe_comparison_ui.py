@@ -268,6 +268,11 @@ check(
     ),
 )
 check("no clay body table until a body is ticked", screen.clay_body_table.columnCount() == 0)
+check(
+    "the clay body hint says three is the limit before any tick",
+    "up to three" in screen.clay_body_hint.text() and screen.clay_body_hint.isVisible(),
+    screen.clay_body_hint.text(),
+)
 tick_body("BMix 5")
 check("one tick gives one clay body column", screen.clay_body_table.columnCount() == 1, str(screen.clay_body_table.columnCount()))
 check(
@@ -317,6 +322,10 @@ check(
 )
 check("the clay body table wraps its notes", screen.clay_body_table.wordWrap())
 check(
+    "the body names row is bold, so it reads as a heading",
+    screen.clay_body_table.item(0, 0).font().bold(),
+)
+check(
     "the clay body table sits under the glaze table and above the charts",
     screen.table.geometry().top()
     < screen.clay_body_table.geometry().top()
@@ -330,10 +339,16 @@ check(
     screen.clay_body_table.item(2, 2).text() == "78",
     screen.clay_body_table.item(2, 2).text(),
 )
+table_top = screen.clay_body_table.geometry().top()
 tick_body("Test Body D")
 check(
     "a fourth clay body tick is refused",
     screen.clay_body_list.item(body_row("Test Body D"), 0).checkState() == Qt.CheckState.Unchecked,
+)
+check(
+    "the refusal message does not push the table down",
+    screen.clay_body_table.geometry().top() == table_top,
+    f"{table_top} then {screen.clay_body_table.geometry().top()}",
 )
 check("a refused clay body keeps three columns", screen.clay_body_table.columnCount() == 3)
 check(

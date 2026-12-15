@@ -114,6 +114,8 @@ class RecipeComparisonScreen(QScrollArea):
         self.clay_body_list = self._make_tick_list("Clay body", body)
         self.clay_body_list.itemChanged.connect(self._on_clay_body_ticked)
         layout.addWidget(self.clay_body_list)
+        # Always on show, so the refusal message swaps the text in place
+        # instead of pushing the table below it down.
         self.clay_body_hint = QLabel("", body)
         self.clay_body_hint.setWordWrap(True)
         layout.addWidget(self.clay_body_hint)
@@ -215,10 +217,19 @@ class RecipeComparisonScreen(QScrollArea):
         bodies = list_clay_bodies(self._conn)
         self._fill_tick_list(self.clay_body_list, bodies, "clay body")
         # With no clay bodies saved, the whole section stays out of the way.
-        for widget in (self.clay_body_label, self.clay_body_list):
+        for widget in (self.clay_body_label, self.clay_body_list, self.clay_body_hint):
             widget.setVisible(bool(bodies))
+        self._show_clay_body_hint()
         self._fit_list_height(self.clay_body_list)
         self._refresh_clay_bodies()
+
+    def _show_clay_body_hint(self, over_limit: bool = False) -> None:
+        """Say the limit up front, and repeat it when a fourth tick is refused."""
+        self.clay_body_hint.setText(
+            "Three clay bodies are the most you can compare. Untick one first."
+            if over_limit
+            else "Tick up to three clay bodies to compare them."
+        )
 
     def _fill_tick_list(self, table: QTableWidget, entries, kind: str) -> None:
         """One tickable line per entry, keeping the boxes that are already on."""
@@ -309,7 +320,7 @@ class RecipeComparisonScreen(QScrollArea):
         )
         if ignored:
             return
-        self.clay_body_hint.setVisible(False)
+        self._show_clay_body_hint()
         self._refresh_clay_bodies()
 
     def _refresh_clay_bodies(self) -> None:
@@ -333,9 +344,13 @@ class RecipeComparisonScreen(QScrollArea):
         self._stretch_columns(table)
         table.setRowCount(len(rows) + 1)
         table.setVerticalHeaderLabels(["Clay body"] + [row[0] for row in rows])
+        # Bold, so the row of body names reads as the table's heading.
+        name_font = table.font()
+        name_font.setBold(True)
         for column, body in enumerate(bodies):
             cell = QTableWidgetItem(body.name)
             cell.setToolTip(body.name)
+            cell.setFont(name_font)
             cell.setTextAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
             table.setItem(0, column, cell)
         for line, values in enumerate(rows, start=1):
