@@ -1002,7 +1002,7 @@ algebraic round-trip: the predicted water amount, mixed back in,
 reproduces the target SG to floating-point precision),
 `tests/verify_compatibility.py` (22 checks -- crazing/shivering
 direction and threshold correctness), `tests/verify_recipe_comparison.py`
-(18 checks) with `tests/verify_recipe_comparison_ui.py` (88 checks) for
+(18 checks) with `tests/verify_recipe_comparison_ui.py` (96 checks) for
 the tick list, the two- and three-recipe tables, the clay body comparison
 (cone range, COE and notes side by side) and the refused fourth tick, `tests/verify_blends.py` (22 checks, including a collision
 case where the same material is a base ingredient in one parent recipe
@@ -2328,7 +2328,10 @@ to a PDF or a self-contained HTML page, through
 `core.export.comparison_sheet_html` and `ui.pdf_export.write_pdf`. The sheet is
 built from the widgets on screen, so a cell says on paper what it says on the
 page, and the glaze fit cells carry both COE numbers from their tooltips.
-All 4817 automated checks pass across 92 suites.
+A **Batch weight (g)** field, 1000 g at the start, scales each percent material
+for the sheet: a cell reads "40 % = 400 g" and the subtitle names the batch.
+The screen still shows the typed amount, and a recipe entered in grams keeps
+its own weight. All 4825 automated checks pass across 92 suites.
 
 ## Not built yet / known limitations
 

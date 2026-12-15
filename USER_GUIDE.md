@@ -596,6 +596,12 @@ crazing risk, or a shivering risk. It calls the same check as the clay body
 picker on the Chemistry tab. Hover a cell to see both COE numbers and the
 difference. A body with no COE on file says so instead of a verdict.
 
+**Batch weight (g)** sits under the heading. It sets the batch size for the
+export, 1000 g at the start. The page still shows each amount as you typed it.
+The exported sheet adds the grams to weigh for that batch, for example
+**40 % = 400 g**, and its subtitle names the batch. A recipe entered in grams
+already gives its weight, so it is left as it is.
+
 **Export…** at the top of the page saves every table on show as a PDF or a
 printable page: glaze materials, the prediction and last firing rows, the clay
 bodies and the glaze fit. The fit cells carry both COE numbers, as they do on

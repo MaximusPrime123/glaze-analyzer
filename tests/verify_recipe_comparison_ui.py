@@ -443,6 +443,48 @@ check(
     "the sheet carries the clay body and the COE numbers behind a verdict",
     "BMix 5" in sheet and "x10⁻⁷/°C" in sheet,
 )
+
+print("== the batch weight and the scaled grams on the sheet ==")
+check(
+    "the page has a batch weight field, set to 1000 g",
+    screen.batch_weight_spin.value() == 1000.0,
+    str(screen.batch_weight_spin.value()),
+)
+check(
+    "the screen still shows the typed percent, not the grams",
+    screen.materials_table.item(material_row("Ferro Frit 3124"), 0).text() == "40 %",
+    screen.materials_table.item(material_row("Ferro Frit 3124"), 0).text(),
+)
+check(
+    "the cell tooltip adds the grams for the batch",
+    screen.materials_table.item(material_row("Ferro Frit 3124"), 0).toolTip() == "40 % = 400 g",
+    screen.materials_table.item(material_row("Ferro Frit 3124"), 0).toolTip(),
+)
+check(
+    "the sheet shows the scaled grams for each percent amount",
+    "40 % = 400 g" in sheet and "50 % = 500 g" in sheet,
+)
+check(
+    "the sheet subtitle names the batch weight",
+    "scaled to 1,000 g" in sheet,
+)
+screen.batch_weight_spin.setValue(500.0)
+app.processEvents()
+half_sheet = screen.comparison_html()
+check(
+    "a 500 g batch halves the grams on the sheet",
+    "40 % = 200 g" in half_sheet and "50 % = 250 g" in half_sheet,
+)
+check(
+    "the old 1000 g grams are gone after the change",
+    "40 % = 400 g" not in half_sheet and "scaled to 500 g" in half_sheet,
+)
+screen.batch_weight_spin.setValue(1000.0)
+app.processEvents()
+check(
+    "setting the batch weight back restores the 1000 g grams",
+    "40 % = 400 g" in screen.comparison_html(),
+)
 _pdf_path = Path(tempfile.gettempdir()) / "comparison_check.pdf"
 from ui.pdf_export import write_pdf
 

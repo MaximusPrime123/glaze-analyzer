@@ -26,6 +26,10 @@ Under the predicted numbers, five rows report each recipe's last firing:
 its date, the cone it reached, the clay body it was fired on, the surface
 result and any defects. The firing data is the same the Recipe Log reads.
 
+A batch weight field, set to 1000 g, scales each percent amount in the
+materials table to the grams to weigh. The page still shows the typed
+amount; the exported sheet shows both, for example "40 % = 400 g".
+
 **Export…** saves every table on show -- glaze materials, the prediction and
 last firing, the clay bodies and the glaze fit -- as a PDF or a printable
 page, so the comparison can go to the bench or to a class.
@@ -37,8 +41,9 @@ from datetime import date
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import QEvent, QRect, Qt
 from PySide6.QtWidgets import (
+    QDoubleSpinBox,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -69,6 +74,7 @@ from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.pdf_export import write_pdf
 from ui.pdf_preview import show_preview
+from ui.recipe_editor_logic import row_weight_grams
 from ui.recipe_comparison_logic import (
     NO_RECIPE_PLACEHOLDER,
     RecipeChemSnapshot,
@@ -83,6 +89,13 @@ from ui.durability_triangle_widget import DurabilityTriangleWidget
 
 MIN_RECIPES = 2
 MAX_RECIPES = 3
+DEFAULT_BATCH_WEIGHT_G = 1000.0
+
+
+def _grams_text(value: float) -> str:
+    """Grams with no more than two decimals and a thousands comma."""
+    text = f"{value:,.2f}".rstrip("0").rstrip(".")
+    return f"{text} g"
 
 
 def _table_height_needed(table: QTableWidget) -> int:
@@ -130,6 +143,27 @@ class RecipeComparisonScreen(QScrollArea):
         self.export_button.clicked.connect(self.export_comparison)
         title_row.addWidget(self.export_button)
         layout.addLayout(title_row)
+
+        batch_row = QHBoxLayout()
+        batch_row.addWidget(QLabel("Batch weight (g)", body))
+        self.batch_weight_spin = QDoubleSpinBox(body)
+        self.batch_weight_spin.setRange(0.0, 1_000_000.0)
+        self.batch_weight_spin.setDecimals(1)
+        self.batch_weight_spin.setValue(DEFAULT_BATCH_WEIGHT_G)
+        self.batch_weight_spin.setAccessibleName("Batch weight in grams")
+        self.batch_weight_spin.setToolTip(
+            "The exported sheet shows the grams to weigh for this batch"
+        )
+        self.batch_weight_spin.valueChanged.connect(self._on_batch_weight_changed)
+        batch_row.addWidget(self.batch_weight_spin)
+        self.batch_weight_hint = QLabel(
+            "The exported sheet shows grams to weigh for this batch.", body
+        )
+        self.batch_weight_hint.setWordWrap(True)
+        self.batch_weight_hint.setStyleSheet("color: #666;")
+        batch_row.addWidget(self.batch_weight_hint)
+        batch_row.addStretch(1)
+        layout.addLayout(batch_row)
 
         self.recipe_table = self._make_tick_list("Recipe", body)
         self.recipe_table.itemChanged.connect(self._on_recipe_ticked)
@@ -282,6 +316,7 @@ class RecipeComparisonScreen(QScrollArea):
         for widget in (self.clay_body_label, self.clay_body_list, self.clay_body_hint):
             widget.setVisible(bool(bodies))
         self._show_clay_body_hint()
+        self._fit_clay_body_hint()
         self._fit_list_height(self.clay_body_list)
         self._refresh_clay_bodies()
 
@@ -292,6 +327,24 @@ class RecipeComparisonScreen(QScrollArea):
             if over_limit
             else "Tick up to three clay bodies to compare them."
         )
+
+    def _fit_clay_body_hint(self) -> None:
+        """Hold enough lines for the longer hint text, so swapping the text
+        on a refused fourth tick never moves the table below it down."""
+        width = self.clay_body_hint.width()
+        if width <= 0:
+            width = self.viewport().width()
+        metrics = self.clay_body_hint.fontMetrics()
+        needed = max(
+            metrics.boundingRect(
+                QRect(0, 0, width, 10000), Qt.TextFlag.TextWordWrap, text
+            ).height()
+            for text in (
+                "Tick up to three clay bodies to compare them.",
+                "Three clay bodies are the most you can compare. Untick one first.",
+            )
+        )
+        self.clay_body_hint.setFixedHeight(needed + 4)
 
     def _fill_tick_list(self, table: QTableWidget, entries, kind: str) -> None:
         """One tickable line per entry, keeping the boxes that are already on."""
@@ -351,6 +404,19 @@ class RecipeComparisonScreen(QScrollArea):
             rows.append((label.text() if label is not None else "", *cells))
         return ComparisonTable(title=title, columns=columns, rows=rows)
 
+    def batch_weight_grams(self) -> float:
+        """The batch weight the exported sheet scales its grams to."""
+        return float(self.batch_weight_spin.value())
+
+    def _on_batch_weight_changed(self) -> None:
+        """Refill the materials table with the new grams in its tooltips."""
+        ids = self._chosen_ids(self.recipe_table)
+        if len(ids) < MIN_RECIPES:
+            return
+        names = [self._names.get(recipe_id, "") for recipe_id in ids]
+        recipes = [get_recipe(self._conn, recipe_id) for recipe_id in ids]
+        self._fill_materials(recipes, names)
+
     def comparison_html(self) -> str:
         """The page as a printable sheet: every table that is on show."""
         tables = [
@@ -368,6 +434,9 @@ class RecipeComparisonScreen(QScrollArea):
         subtitle = f"{recipes} recipes"
         if bodies:
             subtitle += f" and {bodies} clay bod{'y' if bodies == 1 else 'ies'}"
+        batch = self.batch_weight_grams()
+        if batch > 0:
+            subtitle += f" \u00b7 scaled to {_grams_text(batch)}"
         return comparison_sheet_html(tables, subtitle=subtitle)
 
     def export_comparison(self) -> None:
@@ -591,8 +660,15 @@ class RecipeComparisonScreen(QScrollArea):
         self.hint_label.setVisible(bool(text))
 
     def _fill_materials(self, recipes, names: list[str]) -> None:
-        """The same material list for every recipe, one amount column each."""
+        """The same material list for every recipe, one amount column each.
+
+        Each cell's tooltip adds the grams to weigh for the batch weight, so
+        the exported sheet can carry both the typed amount and the grams.
+        A recipe entered in grams already shows its weight, so it gets no
+        extra figure.
+        """
         materials = self._cache.as_dict()
+        batch = self.batch_weight_grams()
         order: list[str] = []
         columns: list[dict[str, str]] = []
         for recipe in recipes:
@@ -603,8 +679,14 @@ class RecipeComparisonScreen(QScrollArea):
                     continue
                 if material.name not in order:
                     order.append(material.name)
-                unit = "%" if item.amount_unit == "percent" else "g"
-                cells[material.name] = f"{item.amount:g} {unit}"
+                is_percent = item.amount_unit == "percent"
+                unit = "%" if is_percent else "g"
+                text = f"{item.amount:g} {unit}"
+                if is_percent and batch > 0:
+                    grams = row_weight_grams(item.amount, item.amount_unit, batch)
+                    cells[material.name] = f"{text} = {_grams_text(grams)}"
+                else:
+                    cells[material.name] = text
             columns.append(cells)
 
         table = self.materials_table
@@ -620,7 +702,7 @@ class RecipeComparisonScreen(QScrollArea):
         for row, material_name in enumerate(order, start=1):
             for column, cells in enumerate(columns):
                 text = cells.get(material_name, NO_RECIPE_PLACEHOLDER)
-                cell = QTableWidgetItem(text)
+                cell = QTableWidgetItem(text.split(" = ")[0])
                 cell.setToolTip(text)
                 table.setItem(row, column, cell)
         table.setVisible(True)
@@ -645,11 +727,15 @@ class RecipeComparisonScreen(QScrollArea):
 
     def _fit_table_height(self, table: QTableWidget) -> None:
         """Give the table the height its rows need, so the page's scroll bar
-        is the only one in view."""
+        is the only one in view. Move the pages below it into place at once,
+        so a later tick that changes no height cannot shift them."""
         table.resizeRowsToContents()
         needed = _table_height_needed(table)
         if table.height() != needed:
             table.setFixedHeight(needed)
+            body_layout = self.widget().layout()
+            if body_layout is not None:
+                body_layout.activate()
 
     def eventFilter(self, watched, event) -> bool:
         """A wheel turn over a chart scrolls the page, like it does elsewhere."""
@@ -661,6 +747,7 @@ class RecipeComparisonScreen(QScrollArea):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
+        self._fit_clay_body_hint()
         for tick_list in (getattr(self, "recipe_table", None), getattr(self, "clay_body_list", None)):
             if tick_list is not None:
                 self._fit_list_height(tick_list)
@@ -672,6 +759,11 @@ class RecipeComparisonScreen(QScrollArea):
         ):
             if table is not None and table.isVisible():
                 self._fit_table_height(table)
+        # Put the pages below the tables in their new places now, so a later
+        # tick that changes nothing tall does not shift them.
+        body_layout = self.widget().layout()
+        if body_layout is not None:
+            body_layout.activate()
 
     def _refresh(self) -> None:
         """Fill the table and the charts from the recipes whose boxes are on."""
