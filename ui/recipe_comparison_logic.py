@@ -2,7 +2,8 @@
 Pure logic for the Recipe Comparison screen: computes a full chemistry
 snapshot for one recipe's (Material, amount) items and assembles the
 comparison table's rows. Also assembles the clay body rows (cone range,
-COE, notes), which need no chemistry: a clay body has no ingredient rows.
+COE, notes), which need no chemistry: a clay body has no ingredient rows,
+and the firing rows, which report what the last firing actually did.
 No Qt imports -- fully unit-testable.
 
 Deliberately reuses core.chemistry's existing functions and ui.
@@ -18,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from core.models import ClayBody, Material
+from core.models import ClayBody, FiringTest, Material
 from core.chemistry import (
     compute_umf,
     estimate_coe,
@@ -122,3 +123,37 @@ def build_clay_body_rows(*bodies: Optional[ClayBody]) -> list[tuple[str, ...]]:
         coe.append(f"{body.coe:g}" if body.coe is not None else NO_RECIPE_PLACEHOLDER)
         notes.append(show(body.notes))
     return [("Cone range", *cone), ("COE (x10⁻⁷/°C)", *coe), ("Notes", *notes)]
+
+
+def build_firing_rows(*firings: Optional[FiringTest]) -> list[tuple[str, ...]]:
+    """(label, one value per recipe) rows for each recipe's last firing.
+
+    A recipe with no firing yet shows the placeholder in every cell, so the
+    prediction rows above still line up with the outcome rows below. A firing
+    with no defects recorded says "None", which reads as a clean tile rather
+    than a missing record.
+    """
+
+    def show(text: Optional[str]) -> str:
+        return (text or "").strip() or NO_RECIPE_PLACEHOLDER
+
+    dates, cones, surfaces, defects = [], [], [], []
+    for firing in firings:
+        if firing is None:
+            dates.append(NO_RECIPE_PLACEHOLDER)
+            cones.append(NO_RECIPE_PLACEHOLDER)
+            surfaces.append(NO_RECIPE_PLACEHOLDER)
+            defects.append(NO_RECIPE_PLACEHOLDER)
+            continue
+        dates.append(show(firing.date_fired))
+        cones.append(show(firing.cone_fired))
+        surfaces.append(show(firing.surface_result))
+        defects.append(
+            ", ".join(d.strip() for d in firing.defects if d.strip()) or "None"
+        )
+    return [
+        ("Last firing", *dates),
+        ("Cone fired", *cones),
+        ("Surface result", *surfaces),
+        ("Defects", *defects),
+    ]

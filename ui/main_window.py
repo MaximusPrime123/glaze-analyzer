@@ -384,6 +384,11 @@ class MainWindow(QMainWindow):
         self.clay_bodies_screen.changed.connect(
             self.recipe_comparison_screen.refresh_clay_body_list
         )
+        # A firing test added, edited or deleted changes the outcome rows the
+        # Compare tab shows beside the prediction.
+        self.firing_history_panel.firingTestsChanged.connect(
+            self.recipe_comparison_screen.refresh
+        )
 
         self.kiln_log_screen = KilnLogScreen(self.conn, self)
         self.kiln_log_screen.recipeOpenRequested.connect(self.open_recipe_by_id)

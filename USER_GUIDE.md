@@ -578,6 +578,11 @@ boron against target, plus a Stull chart and a durability triangle for each.
 A fourth tick is refused; untick one first. Use it when you have
 near-identical recipes and one behaved better.
 
+Under the predicted numbers sit four rows from each recipe's last firing:
+the date, the cone it reached, the surface result and any defects. That puts
+what actually happened beside the prediction. A firing with no defects says
+**None**; a recipe with no firing shows a dash in all four rows.
+
 The same page compares clay bodies. A clay body holds no materials, so it
 shows the figures you typed on the Clay Bodies tab: cone range, COE and
 notes. Tick up to three bodies in the **Clay bodies** list under the glaze

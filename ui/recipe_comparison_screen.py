@@ -16,6 +16,10 @@ row so a third one is below the first, never off the side of the tab.
 A second tick list compares clay bodies, just under the glaze table. A clay
 body holds no materials, so it shows the figures you typed on the Clay
 Bodies tab -- cone range, COE and notes -- side by side instead.
+
+Under the predicted numbers, four rows report each recipe's last firing:
+its date, the cone it reached, the surface result and any defects. The
+firing data is the same the Recipe Log reads.
 """
 
 from __future__ import annotations
@@ -35,13 +39,22 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.models import get_clay_body, get_recipe, list_clay_bodies, list_recipes, Material
+from core.models import (
+    FiringTest,
+    get_clay_body,
+    get_recipe,
+    list_clay_bodies,
+    list_firing_tests,
+    list_recipes,
+    Material,
+)
 from ui.materials_cache import MaterialsCache
 from ui.recipe_comparison_logic import (
     NO_RECIPE_PLACEHOLDER,
     RecipeChemSnapshot,
     build_clay_body_rows,
     build_comparison_rows,
+    build_firing_rows,
     compute_snapshot,
 )
 from ui.stull_chart_widget import StullChartWidget
@@ -262,6 +275,20 @@ class RecipeComparisonScreen(QScrollArea):
         have their real heights."""
         table.resizeRowsToContents()
         table.setFixedHeight(max(90, min(170, _table_height_needed(table))))
+
+    def refresh(self) -> None:
+        """Rebuild the comparison from the current ticks.
+
+        Called when a firing test is added, edited or deleted elsewhere, so
+        the outcome rows stay true without needing a new tick.
+        """
+        self._refresh()
+
+    def _last_firing(self, recipe_id: int) -> Optional[FiringTest]:
+        """The recipe's most recent firing test, or None (same order as the
+        Recipe Log reads)."""
+        firings = list_firing_tests(self._conn, recipe_id)
+        return firings[0] if firings else None
 
     def _chosen_ids(self, table: QTableWidget) -> list[int]:
         """The entries whose boxes are ticked, in list order."""
@@ -484,7 +511,9 @@ class RecipeComparisonScreen(QScrollArea):
         names = [self._names.get(recipe_id, "") for recipe_id in ids]
         recipes = [get_recipe(self._conn, recipe_id) for recipe_id in ids]
         self._fill_materials(recipes, names)
-        rows = build_comparison_rows(*snaps)
+        rows = build_comparison_rows(*snaps) + build_firing_rows(
+            *(self._last_firing(recipe_id) for recipe_id in ids)
+        )
         self.table.setColumnCount(len(ids))
         self._stretch_columns(self.table)
         self.table.setRowCount(len(rows) + 1)

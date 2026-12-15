@@ -36,7 +36,9 @@ from support import seeded_conn
 
 from core.models import (
     ClayBody,
+    FiringTest,
     add_clay_body,
+    add_firing_test,
     Recipe,
     get_material_by_name,
     list_recipes,
@@ -83,6 +85,32 @@ make_recipe(conn, "Clear One", [
 make_recipe(conn, "Clear Two", [("Gerstley Borate", 50), ("Silica", 25), ("EPK Kaolin", 25)])
 make_recipe(conn, "Clear Three", [("Whiting", 25), ("Silica", 50), ("EPK Kaolin", 25)])
 make_recipe(conn, "Clear Four", [("Ferro Frit 3124", 40), ("Silica", 40), ("EPK Kaolin", 20)])
+recipes_by_name = {recipe.name: recipe.id for recipe in list_recipes(conn)}
+# The compare page shows each recipe's last firing. Clear Four and Clear Three
+# have one; Clear Two and Clear One have none, so their cells show a dash.
+add_firing_test(
+    conn,
+    FiringTest(
+        id=None,
+        recipe_id=recipes_by_name["Clear Four"],
+        date_fired="2026-04-02",
+        cone_fired="cone 6",
+        surface_result="Glossy",
+        defects=["Crazing", "Pinholing"],
+    ),
+)
+add_firing_test(
+    conn,
+    FiringTest(
+        id=None,
+        recipe_id=recipes_by_name["Clear Three"],
+        date_fired="2026-03-15",
+        cone_fired="cone 6",
+        surface_result="Matte",
+        defects=[],
+    ),
+)
+
 for clay_body in (
     ClayBody(id=None, name="BMix 5", cone_range="cone 5-6", coe=62.0, notes="Plastic; white stoneware."),
     ClayBody(id=None, name="Porcelain 6", cone_range="", coe=None, notes=""),
@@ -170,7 +198,28 @@ check(
     screen.table.verticalHeaderItem(0).text() == "Recipe",
     str(screen.table.verticalHeaderItem(0).text()),
 )
-check("the table has the name row and the six chemistry rows", screen.table.rowCount() == 7, str(screen.table.rowCount()))
+check(
+    "the table has the name row, the six chemistry rows and four firing rows",
+    screen.table.rowCount() == 11,
+    str(screen.table.rowCount()),
+)
+check(
+    "the firing rows sit under the prediction, labelled for what they say",
+    [screen.table.verticalHeaderItem(row).text() for row in range(7, 11)]
+    == ["Last firing", "Cone fired", "Surface result", "Defects"],
+    str([screen.table.verticalHeaderItem(row).text() for row in range(7, 11)]),
+)
+check(
+    "the last firing of the first recipe shows its date, cone, surface and defects",
+    [screen.table.item(row, 0).text() for row in range(7, 11)]
+    == ["2026-04-02", "cone 6", "Glossy", "Crazing, Pinholing"],
+    str([screen.table.item(row, 0).text() for row in range(7, 11)]),
+)
+check(
+    "a firing with no defects says None rather than a dash",
+    screen.table.item(10, 1).text() == "None",
+    screen.table.item(10, 1).text(),
+)
 check("the table wraps its text instead of eliding it", screen.table.wordWrap())
 check(
     "both columns hold real values, not the placeholder",
@@ -382,6 +431,31 @@ check(
 check(
     "the third column holds a real value",
     screen.table.item(1, 2).text() != NO_RECIPE_PLACEHOLDER,
+)
+check(
+    "a recipe with no firing shows a dash in every firing row",
+    [screen.table.item(row, 2).text() for row in range(7, 11)]
+    == [NO_RECIPE_PLACEHOLDER] * 4,
+    str([screen.table.item(row, 2).text() for row in range(7, 11)]),
+)
+add_firing_test(
+    conn,
+    FiringTest(
+        id=None,
+        recipe_id=recipes_by_name["Clear Two"],
+        date_fired="2026-05-01",
+        cone_fired="cone 5",
+        surface_result="Satin",
+        defects=["Pinholes"],
+    ),
+)
+screen.refresh()
+app.processEvents()
+check(
+    "a new firing shows in the table without a new tick",
+    screen.table.item(7, 2).text() == "2026-05-01"
+    and screen.table.item(10, 2).text() == "Pinholes",
+    f"{screen.table.item(7, 2).text()} / {screen.table.item(10, 2).text()}",
 )
 check("three chart columns show for three recipes", screen._stull_columns[2].isVisible())
 check("three ticks show a material column per recipe", screen.materials_table.columnCount() == 3)
