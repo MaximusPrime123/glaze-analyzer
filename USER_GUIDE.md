@@ -596,6 +596,13 @@ crazing risk, or a shivering risk. It calls the same check as the clay body
 picker on the Chemistry tab. Hover a cell to see both COE numbers and the
 difference. A body with no COE on file says so instead of a verdict.
 
+**Export…** at the top of the page saves every table on show as a PDF or a
+printable page: glaze materials, the prediction and last firing rows, the clay
+bodies and the glaze fit. The fit cells carry both COE numbers, as they do on
+hover. The file opens in print preview, so the same sheet you see can go to the
+bench or to a class. The page says **Saved** and the file name when it is
+written.
+
 **Variants tab** shows one recipe and every recipe descended from it: line-blend
 and triaxial children, and anything you linked with **Set parent…**. Each row
 shows chemistry and the last firing, so a family of tests reads as one story.

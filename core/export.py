@@ -435,6 +435,78 @@ def recipe_csv(rows: list[BenchSheetRow]) -> str:
 # ---------------------------------------------------------------------
 
 
+@dataclass(frozen=True)
+class ComparisonTable:
+    """One table on a comparison sheet: a label column, then one column for
+    each thing being compared."""
+
+    title: str
+    columns: list[str]
+    rows: list[tuple[str, ...]]  # (label, one cell per column)
+
+
+def comparison_sheet_html(
+    tables: list[ComparisonTable],
+    subtitle: str = "",
+    generated: Optional[str] = None,
+) -> str:
+    """A printable sheet of side-by-side tables, one section each.
+
+    The caller builds the tables from what the Compare Recipes page is
+    showing, so the sheet says the same thing as the screen. Every
+    user-supplied string is escaped, and the document is self-contained (no
+    external resources), so it prints from a browser or turns into a PDF with
+    the same writer the other exports use.
+    """
+    sections = []
+    for table in tables:
+        if not table.rows:
+            continue
+        head = "".join(f"<th>{html.escape(str(name))}</th>" for name in table.columns)
+        body = "".join(
+            "<tr>"
+            f"<td class='label'>{html.escape(str(row[0]))}</td>"
+            + "".join(f"<td>{html.escape(str(cell))}</td>" for cell in row[1:])
+            + "</tr>"
+            for row in table.rows
+        )
+        sections.append(
+            f"<h2>{html.escape(table.title)}</h2>"
+            f"<table><thead><tr><th class='label'></th>{head}</tr></thead>"
+            f"<tbody>{body}</tbody></table>"
+        )
+
+    meta = " \u00b7 ".join(
+        part for part in (html.escape(subtitle), html.escape(generated or date.today().isoformat())) if part
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glaze comparison</title>
+<style>
+  /* pt sizes, no border-collapse: Qt's HTML subset has no rem and no room
+     for collapsed cells, same as the bench sheet. */
+  body {{ font-family: Georgia, "Times New Roman", serif; color: #222; margin: 0 auto; max-width: 700pt; }}
+  h1 {{ font-size: 17pt; margin: 0 0 2pt; }}
+  h2 {{ font-size: 9.5pt; text-transform: uppercase; letter-spacing: .08em; margin: 9pt 0 3pt; color: #555; }}
+  table {{ width: 100%; border-spacing: 0; }}
+  th, td {{ text-align: left; vertical-align: top; padding: 2pt 5pt; border-bottom: 1px solid #ddd; font-size: 9pt; }}
+  th {{ border-bottom: 2px solid #888; font-size: 8pt; text-transform: uppercase; letter-spacing: .05em; }}
+  td.label, th.label {{ width: 20%; color: #444; }}
+  .meta {{ color: #555; font-size: 9pt; margin: 0 0 4pt; }}
+  .note {{ color: #666; font-size: 8pt; margin: 8pt 0 0; }}
+</style>
+</head>
+<body>
+<h1>Glaze comparison</h1>
+<p class="meta">{meta}</p>
+{''.join(sections)}
+<p class="note">Glaze COE figures are estimates, and the crazing or shivering risks are a heads-up, not a certification. Confirm with a fired test.</p>
+</body>
+</html>"""
+
+
 def _grams(value: float | None) -> str:
     return "\u2014" if value is None else f"{value:,.0f} g"
 

@@ -25,18 +25,28 @@ Chemistry tab's "Compare to clay body" picker calls.
 Under the predicted numbers, five rows report each recipe's last firing:
 its date, the cone it reached, the clay body it was fired on, the surface
 result and any defects. The firing data is the same the Recipe Log reads.
+
+**Export…** saves every table on show -- glaze materials, the prediction and
+last firing, the clay bodies and the glaze fit -- as a PDF or a printable
+page, so the comparison can go to the bench or to a class.
 """
 
 from __future__ import annotations
 
+from datetime import date
+from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import (
+    QFileDialog,
     QFrame,
     QGridLayout,
+    QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMessageBox,
+    QPushButton,
     QScrollArea,
     QTableWidget,
     QTableWidgetItem,
@@ -44,6 +54,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.export import ComparisonTable, comparison_sheet_html
 from core.models import (
     FiringTest,
     get_clay_body,
@@ -53,7 +64,11 @@ from core.models import (
     list_recipes,
     Material,
 )
+from core.recipe_files import data_dir
+from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
+from ui.pdf_export import write_pdf
+from ui.pdf_preview import show_preview
 from ui.recipe_comparison_logic import (
     NO_RECIPE_PLACEHOLDER,
     RecipeChemSnapshot,
@@ -97,7 +112,24 @@ class RecipeComparisonScreen(QScrollArea):
         self.setWidget(body)
 
         layout = QVBoxLayout(body)
-        layout.addWidget(QLabel("<b>Tick two or three recipes</b>", body))
+        # The heading wraps and the button is short, so this row never needs
+        # more width than the narrowest tab and never forces a sideways scroll.
+        title_row = QHBoxLayout()
+        title = QLabel("<b>Tick two or three recipes</b>", body)
+        title.setWordWrap(True)
+        title_row.addWidget(title)
+        title_row.addStretch(1)
+        self.export_status = QLabel("", body)
+        self.export_status.setStyleSheet("color: #666;")
+        self.export_status.setWordWrap(True)
+        title_row.addWidget(self.export_status)
+        self.export_button = QPushButton("Export…", body)
+        self.export_button.setToolTip(
+            "Save these tables as a PDF or a printable page for the bench"
+        )
+        self.export_button.clicked.connect(self.export_comparison)
+        title_row.addWidget(self.export_button)
+        layout.addLayout(title_row)
 
         self.recipe_table = self._make_tick_list("Recipe", body)
         self.recipe_table.itemChanged.connect(self._on_recipe_ticked)
@@ -292,6 +324,88 @@ class RecipeComparisonScreen(QScrollArea):
         have their real heights."""
         table.resizeRowsToContents()
         table.setFixedHeight(max(90, min(170, _table_height_needed(table))))
+
+    def _table_snapshot(
+        self, table: QTableWidget, title: str
+    ) -> Optional[ComparisonTable]:
+        """One table as it is showing, for the printed sheet.
+
+        A cell's tooltip is used when it says more than the cell itself: the
+        glaze fit cells keep both COE numbers there, and the sheet should
+        carry them.
+        """
+        if not table.isVisible() or table.columnCount() == 0 or table.rowCount() < 2:
+            return None
+        columns = [
+            table.item(0, column).text() for column in range(table.columnCount())
+        ]
+        rows: list[tuple[str, ...]] = []
+        for row in range(1, table.rowCount()):
+            label = table.verticalHeaderItem(row)
+            cells = []
+            for column in range(table.columnCount()):
+                item = table.item(row, column)
+                text = item.text() if item is not None else ""
+                detail = item.toolTip() if item is not None else ""
+                cells.append(detail if detail and detail != text else text)
+            rows.append((label.text() if label is not None else "", *cells))
+        return ComparisonTable(title=title, columns=columns, rows=rows)
+
+    def comparison_html(self) -> str:
+        """The page as a printable sheet: every table that is on show."""
+        tables = [
+            snapshot
+            for snapshot in (
+                self._table_snapshot(self.materials_table, "Glaze materials"),
+                self._table_snapshot(self.table, "Prediction and last firing"),
+                self._table_snapshot(self.clay_body_table, "Clay bodies"),
+                self._table_snapshot(self.fit_table, "Glaze fit on each clay body"),
+            )
+            if snapshot is not None
+        ]
+        recipes = len(self._chosen_ids(self.recipe_table))
+        bodies = len(self._chosen_ids(self.clay_body_list))
+        subtitle = f"{recipes} recipes"
+        if bodies:
+            subtitle += f" and {bodies} clay bod{'y' if bodies == 1 else 'ies'}"
+        return comparison_sheet_html(tables, subtitle=subtitle)
+
+    def export_comparison(self) -> None:
+        """Save the comparison as a PDF or a printable page."""
+        if len(self._chosen_ids(self.recipe_table)) < MIN_RECIPES:
+            QMessageBox.information(
+                self, "Nothing to export", "Tick two or three recipes to compare first."
+            )
+            return
+        suggested = data_dir(self._conn) / f"comparison {date.today().isoformat()}.pdf"
+        chosen, selected_filter = QFileDialog.getSaveFileName(
+            self,
+            "Export comparison",
+            str(suggested),
+            "PDF (*.pdf);;Printable page (*.html)",
+        )
+        if not chosen:
+            return
+        page = self.comparison_html()
+        wants_pdf = str(chosen).lower().endswith(".pdf") or "pdf" in (
+            selected_filter or ""
+        ).lower()
+        try:
+            if wants_pdf:
+                write_pdf(
+                    page,
+                    chosen,
+                    landscape=True,
+                    footer="Glaze comparison",
+                    title="Glaze comparison",
+                )
+                show_preview(self, chosen, "Comparison preview")
+            else:
+                Path(chosen).write_text(page, encoding="utf-8")
+        except (OSError, RuntimeError) as exc:
+            report_write_failure(self, "Couldn't write the comparison", exc)
+            return
+        self.export_status.setText(f"Saved {Path(chosen).name}")
 
     def refresh(self) -> None:
         """Rebuild the comparison from the current ticks.

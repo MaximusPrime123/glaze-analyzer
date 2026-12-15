@@ -23,6 +23,7 @@ Exits non-zero on any failed check.
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -422,6 +423,67 @@ check(
     screen.fit_table.item(2, 0).text() == "No body COE",
     screen.fit_table.item(2, 0).text(),
 )
+
+print("== the printable comparison ==")
+sheet = screen.comparison_html()
+check(
+    "the sheet has one section for each table on show",
+    sheet.count("<h2>") == 4,
+    str(sheet.count("<h2>")),
+)
+check(
+    "the sheet names every recipe being compared",
+    first in sheet and second in sheet,
+)
+check(
+    "the sheet carries the last firing rows",
+    "Last firing" in sheet and "Crazing, Pinholing" in sheet,
+)
+check(
+    "the sheet carries the clay body and the COE numbers behind a verdict",
+    "BMix 5" in sheet and "x10⁻⁷/°C" in sheet,
+)
+_pdf_path = Path(tempfile.gettempdir()) / "comparison_check.pdf"
+from ui.pdf_export import write_pdf
+
+write_pdf(
+    sheet,
+    _pdf_path,
+    landscape=True,
+    footer="Glaze comparison",
+    title="Glaze comparison",
+)
+check(
+    "the comparison writes a real PDF file",
+    _pdf_path.is_file() and _pdf_path.stat().st_size > 1000,
+    str(_pdf_path.stat().st_size if _pdf_path.is_file() else 0),
+)
+_pdf_path.unlink(missing_ok=True)
+
+print("== the export button writes the file it is given ==")
+from PySide6.QtWidgets import QFileDialog
+
+_flow_path = Path(tempfile.gettempdir()) / "comparison_flow.pdf"
+_flow_path.unlink(missing_ok=True)
+_original_save = QFileDialog.getSaveFileName
+QFileDialog.getSaveFileName = staticmethod(
+    lambda *args, **kwargs: (str(_flow_path), "PDF (*.pdf)")
+)
+try:
+    screen.export_comparison()
+finally:
+    QFileDialog.getSaveFileName = _original_save
+check(
+    "the export button writes the file it is given",
+    _flow_path.is_file() and _flow_path.stat().st_size > 1000,
+    str(_flow_path.stat().st_size if _flow_path.is_file() else 0),
+)
+check(
+    "the page says where the comparison went",
+    screen.export_status.text() == f"Saved {_flow_path.name}",
+    screen.export_status.text(),
+)
+_flow_path.unlink(missing_ok=True)
 check(
     "the clay body table sits under the glaze table and above the charts",
     screen.table.geometry().top()
