@@ -41,6 +41,8 @@ back by accident (see may_delete_source).
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import re
 import shutil
@@ -50,7 +52,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Optional
 
-from core import models
+from core import models, recipe_files
 
 FORMAT = "glaze-phone-recipes"
 VERSION = 1
@@ -101,6 +103,21 @@ ACTION_TEXT = {
 
 
 @dataclass
+class PhoneFiring:
+    """One firing result and its photo, as the phone wrote it."""
+
+    phone_id: str
+    date: str = ""
+    cone: str = ""
+    atmosphere: str = ""
+    surface: str = ""
+    defects: list[str] = field(default_factory=list)
+    notes: str = ""
+    photo_name: str = ""
+    photo_data: str = ""  # base64, with no data: prefix
+
+
+@dataclass
 class PhoneRecipe:
     """One recipe as the phone wrote it."""
 
@@ -119,6 +136,7 @@ class PhoneRecipe:
     tags: Optional[str] = None
     batch_weight: Optional[float] = None
     batch_weight_unit: Optional[str] = None
+    firings: list[PhoneFiring] = field(default_factory=list)
 
 
 @dataclass
@@ -221,6 +239,9 @@ class ImportSummary:
     notes_changed: int = 0
     tags_changed: int = 0
     batch_changed: int = 0
+    # Firing results brought in with this file, and ones already here.
+    firings_added: int = 0
+    firings_existing: int = 0
     unmatched: list[str] = field(default_factory=list)
 
     @property
@@ -268,6 +289,9 @@ class ImportSummary:
             # history line puts the same words after a dash, where they stay
             # lower case.
             text += " " + fields[:1].upper() + fields[1:] + "."
+        firing_parts = _firing_parts(self.firings_added, self.firings_existing)
+        if firing_parts:
+            text += " Firing results: " + ", ".join(firing_parts) + "."
         if self.unmatched:
             names = sorted(set(self.unmatched))
             text += " Not in your library: " + ", ".join(names) + "."
@@ -275,7 +299,7 @@ class ImportSummary:
 
     @property
     def changed(self) -> bool:
-        return bool(self.added or self.copied or self.updated)
+        return bool(self.added or self.copied or self.updated or self.firings_added)
 
 
 # ---------------------------------------------------------------------
@@ -341,6 +365,49 @@ def _batch_unit(value: object) -> Optional[str]:
     return text if text in BATCH_UNITS else None
 
 
+def _clean_firing(raw: object) -> Optional[PhoneFiring]:
+    """One firing record from the phone. Records without an id are dropped so
+    a second import cannot make a duplicate."""
+    if not isinstance(raw, dict):
+        return None
+    phone_firing_id = str(raw.get("id") or "").strip()
+    if not phone_firing_id:
+        return None
+    defects_raw = raw.get("defects")
+    if isinstance(defects_raw, list):
+        parts = defects_raw
+    else:
+        parts = re.split(r"[,\r\n]+", str(defects_raw or ""))
+    defects: list[str] = []
+    seen: set[str] = set()
+    for part in parts:
+        text = str(part or "").strip()
+        key = text.lower()
+        if text and key not in seen:
+            seen.add(key)
+            defects.append(text)
+    photo_name = ""
+    photo_data = ""
+    photo = raw.get("photo")
+    if isinstance(photo, dict):
+        photo_name = str(photo.get("name") or "").strip()
+        data = str(photo.get("data") or "").strip()
+        if data.startswith("data:") and "," in data:
+            data = data.split(",", 1)[1]
+        photo_data = re.sub(r"\s+", "", data)
+    return PhoneFiring(
+        phone_id=phone_firing_id,
+        date=str(raw.get("date") or "").strip(),
+        cone=str(raw.get("cone") or "").strip(),
+        atmosphere=str(raw.get("atmosphere") or "").strip(),
+        surface=str(raw.get("surface") or "").strip(),
+        defects=defects,
+        notes=str(raw.get("notes") or "").strip(),
+        photo_name=photo_name,
+        photo_data=photo_data,
+    )
+
+
 def parse_export(text: str, path: Optional[Path] = None) -> PhoneExport:
     """Read the file's text. Raises ValueError with a sentence the user can act on."""
     try:
@@ -370,6 +437,14 @@ def parse_export(text: str, path: Optional[Path] = None) -> PhoneExport:
         if not isinstance(entry, dict):
             continue
         items = [item for item in (_clean_item(raw) for raw in entry.get("items") or []) if item]
+        raw_firings = entry.get("firings")
+        firings = [
+            firing
+            for firing in (
+                _clean_firing(raw) for raw in (raw_firings if isinstance(raw_firings, list) else [])
+            )
+            if firing
+        ]
         recipes.append(
             PhoneRecipe(
                 phone_id=str(entry.get("id") or "").strip() or f"unnamed-{len(recipes)}",
@@ -382,6 +457,7 @@ def parse_export(text: str, path: Optional[Path] = None) -> PhoneExport:
                 tags=_text_field(entry, "tags"),
                 batch_weight=_weight(entry.get("batchWeight")),
                 batch_weight_unit=_batch_unit(entry.get("batchWeightUnit")),
+                firings=firings,
             )
         )
     return PhoneExport(
@@ -1104,6 +1180,10 @@ def _write_rows(
                     row.recipe.saved_at,
                     _signature_of(here) if here is not None else "",
                 )
+                if action == SAME:
+                    # A recipe that did not change can still carry new firing
+                    # results and photos from the phone.
+                    _write_firings(conn, row.recipe_id, row.recipe, summary)
             if action == OLD:
                 summary.older += 1
             elif action == SAME:
@@ -1181,6 +1261,7 @@ def _write_rows(
             row.recipe.saved_at,
             _signature_of(written) if written is not None else "",
         )
+        _write_firings(conn, recipe_id, row.recipe, summary)
         if action == UPDATE:
             summary.updated += 1
         elif action == COPY:
@@ -1189,6 +1270,68 @@ def _write_rows(
             summary.added += 1
 
     record_import(conn, export, summary)
+
+
+def _photo_bytes(firing: PhoneFiring) -> bytes:
+    """The photo's bytes. Bad base64 gives b'' so the firing still imports."""
+    data = (firing.photo_data or "").strip()
+    if not data:
+        return b""
+    try:
+        return base64.b64decode(data, validate=True)
+    except (ValueError, binascii.Error, TypeError):
+        return b""
+
+
+def _write_firings(
+    conn: sqlite3.Connection,
+    recipe_id: int,
+    recipe: PhoneRecipe,
+    summary: ImportSummary,
+) -> None:
+    """Write this recipe's new firing results inside the caller's transaction.
+
+    A phone firing id already in phone_firings is left alone, so importing the
+    same file twice never adds a second firing test or photo.
+    """
+    for firing in recipe.firings:
+        existing = conn.execute(
+            "SELECT firing_test_id FROM phone_firings WHERE phone_id = ?",
+            (firing.phone_id,),
+        ).fetchone()
+        if existing is not None:
+            summary.firings_existing += 1
+            continue
+        photo_paths: list[str] = []
+        data = _photo_bytes(firing)
+        if data:
+            photo_paths.append(
+                recipe_files.store_photo_bytes(
+                    conn,
+                    recipe_id,
+                    firing.photo_name or "firing-photo.jpg",
+                    data,
+                )
+            )
+        firing_test = models.FiringTest(
+            id=None,
+            recipe_id=recipe_id,
+            date_fired=firing.date or None,
+            cone_fired=firing.cone or None,
+            atmosphere=firing.atmosphere,
+            surface_result=firing.surface,
+            defects=list(firing.defects),
+            notes=firing.notes,
+            photo_paths=photo_paths,
+            recipe_revision_id=models.latest_recipe_revision_id(conn, recipe_id),
+        )
+        firing_test_id = models._insert_firing_test(conn, firing_test)
+        conn.execute(
+            "INSERT INTO phone_firings (phone_id, firing_test_id, recipe_id) "
+            "VALUES (?, ?, ?)",
+            (firing.phone_id, firing_test_id, recipe_id),
+        )
+        summary.firings_added += 1
 
 
 def _amount_label(amount: float, unit: str) -> str:
@@ -1789,6 +1932,17 @@ def _field_phrase(names: list[str]) -> str:
     return joined + " changed"
 
 
+def _firing_parts(added: int = 0, existing: int = 0) -> list[str]:
+    parts = []
+    if added:
+        parts.append(f"{added} firing result" + ("" if added == 1 else "s") + " added")
+    if existing:
+        parts.append(
+            f"{existing} firing result" + ("" if existing == 1 else "s") + " already here"
+        )
+    return parts
+
+
 def change_text(
     added: int = 0,
     copied: int = 0,
@@ -1798,6 +1952,8 @@ def change_text(
     older: int = 0,
     conflicts: int = 0,
     left_out: int = 0,
+    firings_added: int = 0,
+    firings_existing: int = 0,
 ) -> str:
     """What an import changed, in the words the window shows."""
     parts = []
@@ -1819,6 +1975,7 @@ def change_text(
         # The file held more recipes than it brought in, and the line says
         # why, so a short import does not read as a fault.
         parts.append(f"{left_out} left out by you")
+    parts.extend(_firing_parts(firings_added, firings_existing))
     return ", ".join(parts) if parts else "nothing to do"
 
 
@@ -1829,8 +1986,9 @@ def record_import(
     conn.execute(
         "INSERT INTO phone_import_runs (file_name, made, added, copied, updated, "
         "same, skipped, older, conflicts, left_out, unmatched, name_changed, "
-        "cone_changed, notes_changed, tags_changed, batch_changed) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "cone_changed, notes_changed, tags_changed, batch_changed, "
+        "firings_added, firings_existing) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             export.path.name if export.path is not None else "",
             export.made,
@@ -1848,6 +2006,8 @@ def record_import(
             summary.notes_changed,
             summary.tags_changed,
             summary.batch_changed,
+            summary.firings_added,
+            summary.firings_existing,
         ),
     )
 
@@ -2168,6 +2328,8 @@ def history_entries(conn: sqlite3.Connection, limit: int = 5) -> list[dict]:
             older=row["older"],
             conflicts=row["conflicts"],
             left_out=row["left_out"],
+            firings_added=row["firings_added"],
+            firings_existing=row["firings_existing"],
         )
         fields = []
         if row["name_changed"]:

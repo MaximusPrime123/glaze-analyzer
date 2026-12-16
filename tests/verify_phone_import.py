@@ -13,6 +13,7 @@ Run: python tests/verify_phone_import.py
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sqlite3
@@ -24,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from core import models, phone_import, undo_journal
+from core import models, phone_import, recipe_files, undo_journal
 from core.database import SCHEMA_VERSION, get_connection, schema_version
 from core.models import Recipe
 from ui import unit_conversion
@@ -3704,6 +3705,210 @@ def run_saved_match_checks() -> None:
     )
 
 
+def run_firing_checks() -> None:
+    print("== firing results and photos from the phone ==")
+    conn = seeded_conn("phone_firings")
+    tables = {row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    check("a fresh database has a phone_firings table", "phone_firings" in tables, str(sorted(tables)))
+    check("the schema version covers phone firings", SCHEMA_VERSION >= 18, str(SCHEMA_VERSION))
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(phone_import_runs)")}
+    check(
+        "the import history can count firing results",
+        "firings_added" in columns and "firings_existing" in columns,
+        str(sorted(columns)),
+    )
+
+    photo_bytes = b"\x89PNG\r\n\x1a\nfake photo bytes"
+    encoded = base64.b64encode(photo_bytes).decode("ascii")
+
+    def firing_file(recipe_id: str = "fire-phone-1", saved_at: int = 5000) -> dict:
+        return {
+            "format": "glaze-phone-recipes",
+            "version": 1,
+            "made": "2026-12-16",
+            "materials": "database",
+            "recipes": [
+                {
+                    "id": recipe_id,
+                    "name": "Kiln Blue",
+                    "cone": "cone 6",
+                    "savedAt": saved_at,
+                    "items": [{"name": "Silica", "amount": 100}],
+                    "firings": [
+                        {
+                            "id": "firing-1",
+                            "date": "2026-12-15",
+                            "cone": "cone 6",
+                            "atmosphere": "Oxidation",
+                            "surface": "Glossy",
+                            "defects": ["Crazing", "crazing", "Pinholing"],
+                            "notes": "Fired on the top shelf",
+                            "savedAt": 6000,
+                            "photo": {
+                                "name": "tile at kiln.png",
+                                "data": encoded,
+                            },
+                        }
+                    ],
+                }
+            ],
+        }
+
+    old = phone_import.parse_export(text_of(PHONE_FILE))
+    check("an older file has no firing results", old.recipes[0].firings == [], str(old.recipes[0].firings))
+
+    parsed = phone_import.parse_export(text_of(firing_file()))
+    firing = parsed.recipes[0].firings[0]
+    check(
+        "the firing result is read with its fields",
+        firing.phone_id == "firing-1"
+        and firing.date == "2026-12-15"
+        and firing.cone == "cone 6"
+        and firing.atmosphere == "Oxidation"
+        and firing.surface == "Glossy"
+        and firing.notes == "Fired on the top shelf",
+        str(firing),
+    )
+    check(
+        "defects are cleaned and repeated ones dropped",
+        firing.defects == ["Crazing", "Pinholing"],
+        str(firing.defects),
+    )
+    check(
+        "the photo keeps its name and data",
+        firing.photo_name == "tile at kiln.png" and firing.photo_data == encoded,
+        firing.photo_name,
+    )
+
+    summary = phone_import.apply_import(conn, parsed)
+    check("a recipe with a firing result is added", summary.added == 1, summary.message)
+    check("the firing result is counted", summary.firings_added == 1, summary.message)
+    check("the import is marked as a change", summary.changed is True, summary.message)
+    check(
+        "the summary names the firing result",
+        "Firing results: 1 firing result added." in summary.message,
+        summary.message,
+    )
+    recipe_id = conn.execute("SELECT id FROM recipes WHERE name = 'Kiln Blue'").fetchone()["id"]
+    firing_tests = models.list_firing_tests(conn, recipe_id)
+    check("one firing test is in the library", len(firing_tests) == 1, str(firing_tests))
+    saved_firing = firing_tests[0]
+    check(
+        "the firing test keeps the phone's result",
+        saved_firing.date_fired == "2026-12-15"
+        and saved_firing.cone_fired == "cone 6"
+        and saved_firing.atmosphere == "Oxidation"
+        and saved_firing.surface_result == "Glossy"
+        and saved_firing.defects == ["Crazing", "Pinholing"]
+        and saved_firing.notes == "Fired on the top shelf",
+        str(saved_firing),
+    )
+    check(
+        "the photo is stored in the recipe folder",
+        len(saved_firing.photo_paths) == 1
+        and recipe_files.resolve_photo_path(conn, saved_firing.photo_paths[0]).read_bytes() == photo_bytes,
+        str(saved_firing.photo_paths),
+    )
+    mapping = conn.execute(
+        "SELECT firing_test_id, recipe_id FROM phone_firings WHERE phone_id = 'firing-1'"
+    ).fetchone()
+    check(
+        "the phone firing id points at the firing test",
+        mapping is not None
+        and mapping["firing_test_id"] == saved_firing.id
+        and mapping["recipe_id"] == recipe_id,
+        str(dict(mapping) if mapping is not None else None),
+    )
+    history = phone_import.history_entries(conn)[0]["what_changed"]
+    check(
+        "the history line says a firing result came in",
+        "1 firing result added" in history,
+        history,
+    )
+
+    again = phone_import.apply_import(conn, phone_import.parse_export(text_of(firing_file(saved_at=6000))))
+    check(
+        "a second import adds no second firing result",
+        again.same == 1
+        and again.firings_added == 0
+        and again.firings_existing == 1
+        and again.changed is False,
+        again.message,
+    )
+    check(
+        "there is still one firing test and one photo",
+        len(models.list_firing_tests(conn, recipe_id)) == 1
+        and len(saved_firing.photo_paths) == 1,
+        again.message,
+    )
+    photos_on_disk = list(recipe_files.recipe_folder(conn, recipe_id).iterdir())
+    check("the photo is not copied twice", len(photos_on_disk) == 1, str(photos_on_disk))
+
+    print("== a new firing result on a recipe that did not change ==")
+    same_conn = seeded_conn("phone_firings_same")
+    silica = models.get_material_by_name(same_conn, "Silica")
+    existing_id = models.save_recipe(
+        same_conn,
+        Recipe(id=None, name="Kiln Blue", target_cone="cone 6"),
+        [(silica.id, 100.0, "percent", False)],
+    )
+    same_file = firing_file("fire-same-1", saved_at=5000)
+    same_file["recipes"][0]["firings"].append(
+        {
+            "id": "firing-2",
+            "date": "2026-12-16",
+            "cone": "cone 6",
+            "surface": "Matte",
+            "defects": "Crazing",
+            "notes": "Second tile",
+        }
+    )
+    same_rows = phone_import.plan_import(same_conn, phone_import.parse_export(text_of(same_file)))
+    check("the unchanged recipe is still planned as the same", same_rows[0].action == phone_import.SAME, same_rows[0].action)
+    same_summary = phone_import.apply_import(same_conn, phone_import.parse_export(text_of(same_file)))
+    check(
+        "the firing results come in for the unchanged recipe",
+        same_summary.same == 1 and same_summary.firings_added == 2,
+        same_summary.message,
+    )
+    check(
+        "both firing results sit on the desktop recipe",
+        len(models.list_firing_tests(same_conn, existing_id)) == 2,
+        str(models.list_firing_tests(same_conn, existing_id)),
+    )
+    second = models.list_firing_tests(same_conn, existing_id)[0]
+    check(
+        "a firing result with no photo still comes in",
+        second.date_fired == "2026-12-16"
+        and second.defects == ["Crazing"]
+        and second.photo_paths == [],
+        str(second),
+    )
+    repeat_file = firing_file("fire-same-1", saved_at=6000)
+    repeat_file["recipes"][0]["firings"].append(same_file["recipes"][0]["firings"][1])
+    repeat = phone_import.apply_import(same_conn, phone_import.parse_export(text_of(repeat_file)))
+    check(
+        "importing the new firing results again adds nothing",
+        repeat.firings_added == 0 and repeat.firings_existing == 2 and repeat.changed is False,
+        repeat.message,
+    )
+
+    print("== a bad photo does not lose the firing result ==")
+    bad_file = firing_file("fire-bad-1")
+    bad_file["recipes"][0]["firings"][0]["photo"]["data"] = "not base64 !!!"
+    bad_conn = seeded_conn("phone_firings_bad")
+    bad_summary = phone_import.apply_import(bad_conn, phone_import.parse_export(text_of(bad_file)))
+    bad_recipe = bad_conn.execute("SELECT id FROM recipes WHERE name = 'Kiln Blue'").fetchone()["id"]
+    bad_tests = models.list_firing_tests(bad_conn, bad_recipe)
+    check(
+        "the firing result is kept without the bad photo",
+        bad_summary.firings_added == 1
+        and len(bad_tests) == 1
+        and bad_tests[0].photo_paths == [],
+        bad_summary.message,
+    )
+
+
 def main() -> int:
     run_schema_checks()
     run_reading_checks()
@@ -3741,6 +3946,7 @@ def main() -> int:
     run_history_field_checks()
     run_undo_carried_checks()
     run_unit_end_to_end_checks()
+    run_firing_checks()
     run_contract_checks()
     print()
     for failure in failures:

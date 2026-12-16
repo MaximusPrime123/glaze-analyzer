@@ -14,6 +14,7 @@ BLOB in the database, per the Phase 5 brief.
 
 from __future__ import annotations
 
+import re
 import shutil
 import sqlite3
 from dataclasses import dataclass
@@ -58,6 +59,35 @@ def store_photo(conn: sqlite3.Connection, recipe_id: int, source_path: str | Pat
     # stored path portable if the data folder is ever moved to a
     # non-Windows machine; pathlib accepts forward slashes fine on
     # Windows too, so resolve_photo_path() below doesn't need to care.
+    return dest.relative_to(_data_dir(conn)).as_posix()
+
+
+def store_photo_bytes(
+    conn: sqlite3.Connection,
+    recipe_id: int,
+    filename: str,
+    data: bytes,
+) -> str:
+    """Write photo bytes into this recipe's own folder, with a safe file name.
+
+    Used when a photo arrives inside a file instead of from a path on disk.
+    Returns the path relative to the database's own directory, the same as
+    store_photo, and never overwrites an existing file.
+    """
+    folder = recipe_folder(conn, recipe_id)
+    folder.mkdir(parents=True, exist_ok=True)
+    raw = Path(str(filename or "")).name.strip() or "phone-photo.jpg"
+    stem = Path(raw).stem or "phone-photo"
+    suffix = Path(raw).suffix.lower()
+    if suffix not in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
+        suffix = ".jpg"
+    stem = re.sub(r"[^A-Za-z0-9._-]+", "-", stem).strip(".-") or "phone-photo"
+    dest = folder / f"{stem}{suffix}"
+    counter = 1
+    while dest.exists():
+        dest = folder / f"{stem} ({counter}){suffix}"
+        counter += 1
+    dest.write_bytes(data)
     return dest.relative_to(_data_dir(conn)).as_posix()
 
 

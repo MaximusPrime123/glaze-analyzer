@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 17
+SCHEMA_VERSION = 18
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -186,6 +186,9 @@ CREATE TABLE IF NOT EXISTS phone_import_runs (
     notes_changed       INTEGER NOT NULL DEFAULT 0,
     tags_changed        INTEGER NOT NULL DEFAULT 0,
     batch_changed       INTEGER NOT NULL DEFAULT 0,
+    -- Firing results and photos brought in with this file (schema 18).
+    firings_added       INTEGER NOT NULL DEFAULT 0,
+    firings_existing    INTEGER NOT NULL DEFAULT 0,
     -- Which undo point covers this import, and whether it was rolled back.
     -- The journal does not snapshot this table, so the line would otherwise
     -- keep claiming recipes an undo has taken away.
@@ -248,6 +251,20 @@ CREATE TABLE IF NOT EXISTS firing_tests (
 );
 
 CREATE INDEX IF NOT EXISTS idx_firing_tests_recipe ON firing_tests(recipe_id);
+
+-- ---------------------------------------------------------------------
+-- Phone firings: which firing test each firing result from the phone app
+-- became, so importing the same file twice does not add a second copy. The
+-- id comes from the phone (see core/phone_import.py).
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS phone_firings (
+    phone_id            TEXT PRIMARY KEY,
+    firing_test_id      INTEGER NOT NULL REFERENCES firing_tests(id) ON DELETE CASCADE,
+    recipe_id           INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    imported_at         TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_phone_firings_recipe ON phone_firings(recipe_id);
 
 -- ---------------------------------------------------------------------
 -- Suppliers: who the studio buys materials from. One preferred supplier
@@ -538,6 +555,9 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "batch_changed": "batch_changed INTEGER NOT NULL DEFAULT 0",
         # Recipes the user unticked in the window (schema 14).
         "left_out": "left_out INTEGER NOT NULL DEFAULT 0",
+        # Firing results and photos brought in with a phone file (schema 18).
+        "firings_added": "firings_added INTEGER NOT NULL DEFAULT 0",
+        "firings_existing": "firings_existing INTEGER NOT NULL DEFAULT 0",
     })
     _add_missing_columns(conn, "inventory", {
         "supplier_id": "supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",

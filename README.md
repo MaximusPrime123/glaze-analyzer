@@ -1913,6 +1913,18 @@ phone cleared it; a batch weight that is not a number, or a unit this program
 does not offer (`g`, `kg`, `lb`, `oz`), is ignored and the copy here keeps its
 own.
 
+A recipe can also carry **firing results** from the phone, each with a date,
+cone fired, atmosphere, surface result, defects, notes and an optional photo.
+The desktop writes each new one as a firing test on the recipe and stores its
+photo in the recipe's own folder (`recipe_files.store_photo_bytes`). Schema
+18 adds `phone_firings` to remember which phone firing result became which
+firing test, so importing the same file again adds no duplicate firing or
+photo; the import summary and history report how many firing results were
+added or already here. New firing results also come in when the recipe rows
+are unchanged (`same`), so firing records added on the phone after the recipe
+was last saved are not lost. A photo with bad base64 data is left out, but the
+firing result still comes in.
+
 Before a good import removes the file, a copy is written into
 `data/phone_imports` next to the database (a name that is taken gets a `(2)`
 suffix), and the message after the import names it. **Choose the phone files…**

@@ -905,7 +905,9 @@ def remove_recipe_item(conn: sqlite3.Connection, recipe_id: int, material_id: in
 # Firing tests repository (Phase 5)
 # =======================================================================
 
-def add_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> int:
+def _insert_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> int:
+    """Insert one firing test row WITHOUT committing -- the caller owns the
+    transaction (see _transaction). `add_firing_test` is the public wrapper."""
     cur = conn.execute(
         """
         INSERT INTO firing_tests
@@ -939,8 +941,13 @@ def add_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> int:
             json.dumps(ft.schedule),
         ),
     )
-    conn.commit()
     return cur.lastrowid
+
+
+def add_firing_test(conn: sqlite3.Connection, ft: FiringTest) -> int:
+    firing_test_id = _insert_firing_test(conn, ft)
+    conn.commit()
+    return firing_test_id
 
 
 def get_firing_test(conn: sqlite3.Connection, firing_test_id: int) -> Optional[FiringTest]:
