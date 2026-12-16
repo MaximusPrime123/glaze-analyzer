@@ -197,7 +197,7 @@ Twelve tabs, in this order:
 | Recipe Log | Every saved recipe, as a table |
 | Compare Recipes | Two or three recipes side by side |
 | Variants | One recipe and its whole family |
-| Glaze Lookbook | Search glazes, see their recipes and photos, and add photos with notes |
+| Glaze Lookbook | Search glazes, see recipes and photos, add photos with notes, and edit or remove uploads |
 
 The window remembers which tab you used last, and, if the preference is on,
 which recipe you had open.
@@ -638,6 +638,15 @@ shows chemistry and the last firing, so a family of tests reads as one story.
   press OK to save it with no note. Press Cancel to cancel the upload. The
   upload accepts PNG, JPEG, GIF, BMP and WebP images. If the file is not a
   readable image, the program says so and saves nothing.
+- **Edit note…** changes the note on the selected uploaded photo. Type the new
+  note and press OK. Clear the box and press OK to remove the note. Press Cancel
+  to keep the old note.
+- **Remove photo…** asks first, then deletes the selected uploaded photo and its
+  file. Press No to keep it. If another record still uses the file, such as the
+  recipe photo, the file stays.
+
+**Edit note…** and **Remove photo…** work only on photos uploaded on this page.
+A firing photo or recipe photo keeps its own controls in Firing History.
 
 Lookbook uploads are saved in the recipe's photo folder. Backups and library
 archives keep them, with their notes, and **Photo cleanup** never removes them.

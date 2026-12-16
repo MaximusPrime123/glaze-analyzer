@@ -5,7 +5,8 @@ one to see its recipe and saved photos.
 The notes box under the photo always belongs to the photo on screen, including
 firing-test captions and notes typed when a photo is uploaded. The upload
 button copies a new photo into the recipe's folder and asks for an optional
-note before saving it.
+note before saving it. Uploaded photos also have buttons to edit their note
+and to remove them after a confirmation.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -33,10 +35,13 @@ from PySide6.QtWidgets import (
 
 from core import recipe_files
 from core.glaze_lookbook import (
+    SOURCE_UPLOAD,
     GlazePhoto,
     add_photo,
     list_glazes,
     photo_entries_for_recipe,
+    remove_uploaded_photo,
+    set_uploaded_note,
 )
 from core.models import get_recipe
 from ui.error_reporting import report_write_failure
@@ -133,6 +138,26 @@ class GlazeLookbookScreen(QWidget):
         self.note_box.setAccessibleName("Photo note")
         self.note_box.setStyleSheet("background: #fafafa;")
 
+        self.edit_note_btn = QPushButton("Edit note…", self)
+        self.edit_note_btn.setAccessibleName("Edit photo note")
+        self.edit_note_btn.setToolTip(
+            "Change the note on this uploaded photo"
+        )
+        self.edit_note_btn.clicked.connect(self._on_edit_note)
+
+        self.remove_photo_btn = QPushButton("Remove photo…", self)
+        self.remove_photo_btn.setAccessibleName("Remove uploaded photo")
+        self.remove_photo_btn.setToolTip(
+            "Delete this uploaded photo after you confirm"
+        )
+        self.remove_photo_btn.clicked.connect(self._on_remove_photo)
+
+        note_header_row = QHBoxLayout()
+        note_header_row.addWidget(note_heading)
+        note_header_row.addStretch(1)
+        note_header_row.addWidget(self.edit_note_btn)
+        note_header_row.addWidget(self.remove_photo_btn)
+
         self.photo_list = QListWidget(self)
         self.photo_list.setViewMode(QListWidget.ViewMode.IconMode)
         self.photo_list.setFlow(QListWidget.Flow.LeftToRight)
@@ -176,7 +201,7 @@ class GlazeLookbookScreen(QWidget):
         detail_layout.addLayout(photos_header_row)
         detail_layout.addWidget(self.photo_counter)
         detail_layout.addWidget(self.image_label, stretch=1)
-        detail_layout.addWidget(note_heading)
+        detail_layout.addLayout(note_header_row)
         detail_layout.addWidget(self.note_box)
         detail_layout.addWidget(self.photo_list)
         detail_layout.addStretch(1)
@@ -329,6 +354,8 @@ class GlazeLookbookScreen(QWidget):
         self.note_box.clear()
         self.prev_btn.setEnabled(False)
         self.next_btn.setEnabled(False)
+        self.edit_note_btn.setEnabled(False)
+        self.remove_photo_btn.setEnabled(False)
 
     # -- photos and notes -------------------------------------------------
 
@@ -364,6 +391,8 @@ class GlazeLookbookScreen(QWidget):
             )
             self.prev_btn.setEnabled(False)
             self.next_btn.setEnabled(False)
+            self.edit_note_btn.setEnabled(False)
+            self.remove_photo_btn.setEnabled(False)
             self.photo_list.blockSignals(True)
             self.photo_list.setCurrentRow(-1)
             self.photo_list.blockSignals(False)
@@ -387,6 +416,9 @@ class GlazeLookbookScreen(QWidget):
         many = len(self._photos) > 1
         self.prev_btn.setEnabled(many)
         self.next_btn.setEnabled(many)
+        editable = photo.source == SOURCE_UPLOAD and photo.row_id is not None
+        self.edit_note_btn.setEnabled(editable)
+        self.remove_photo_btn.setEnabled(editable)
         if self.photo_list.currentRow() != index:
             self.photo_list.blockSignals(True)
             self.photo_list.setCurrentRow(index)
@@ -463,3 +495,78 @@ class GlazeLookbookScreen(QWidget):
             return
         self.refresh()
         self._select_photo_by_path(stored.path)
+
+    def _selected_uploaded_photo(self) -> Optional[GlazePhoto]:
+        if self._recipe_id is None or not (0 <= self._photo_index < len(self._photos)):
+            return None
+        photo = self._photos[self._photo_index]
+        if photo.source != SOURCE_UPLOAD or photo.row_id is None:
+            return None
+        return photo
+
+    def _on_edit_note(self) -> None:
+        photo = self._selected_uploaded_photo()
+        if photo is None or self._recipe_id is None:
+            return
+        note, accepted = QInputDialog.getMultiLineText(
+            self, "Edit photo note", "Photo note:", photo.note
+        )
+        if not accepted:
+            return
+        try:
+            updated = set_uploaded_note(
+                self._conn, self._recipe_id, photo.path, note
+            )
+        except sqlite3.Error as exc:
+            report_write_failure(self, "Couldn't save the photo note", exc)
+            return
+        if not updated:
+            return
+        self.refresh()
+
+    def _on_remove_photo(self) -> None:
+        photo = self._selected_uploaded_photo()
+        if photo is None or self._recipe_id is None:
+            return
+        photos_before = list(self._photos)
+        removed_index = self._photo_index
+        answer = QMessageBox.question(
+            self,
+            "Remove uploaded photo",
+            "Remove this uploaded photo?\n\nThe photo file will be deleted, "
+            "unless another record still uses it. This cannot be undone.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            result = remove_uploaded_photo(self._conn, self._recipe_id, photo.path)
+        except (OSError, sqlite3.Error) as exc:
+            report_write_failure(self, "Couldn't remove the photo", exc)
+            return
+        if not result.removed:
+            return
+        self.refresh()
+        if not result.kept_in_use:
+            neighbor_path = ""
+            if removed_index + 1 < len(photos_before):
+                neighbor_path = photos_before[removed_index + 1].path
+            elif removed_index > 0:
+                neighbor_path = photos_before[removed_index - 1].path
+            if neighbor_path:
+                self._select_photo_by_path(neighbor_path)
+        if result.kept_in_use:
+            QMessageBox.information(
+                self,
+                "Photo removed",
+                "The photo was removed from this glaze, but its file stays "
+                "because another record still uses it.",
+            )
+        elif not result.file_deleted:
+            QMessageBox.warning(
+                self,
+                "Photo removed",
+                "The photo was removed from this glaze, but its file could "
+                "not be deleted.",
+            )

@@ -1,7 +1,9 @@
 """
 Glaze Lookbook: search glazes, show a thumbnail beside each name, open a
-glaze's recipe and photos, change the note as photos are selected, and upload
-a photo with an optional note.
+glaze's recipe and photos, change the note as photos are selected, upload a
+photo with an optional note, edit uploaded notes, and remove uploaded photos.
+It checks confirmation before removal, file deletion, kept files and selection
+after removing a middle or last photo.
 
 The suite also checks that uploaded photos are treated as referenced by photo
 cleanup, backup verification and library archives, and that the screen is a
@@ -14,6 +16,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sqlite3
 import sys
 import tempfile
 from pathlib import Path
@@ -28,7 +31,7 @@ sys.path.insert(0, str(TESTS))
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QColor, QImage
-from PySide6.QtWidgets import QApplication, QListWidget
+from PySide6.QtWidgets import QApplication, QListWidget, QMessageBox
 
 from core import recipe_files
 from core.backup import create_backup
@@ -38,10 +41,13 @@ from core.glaze_lookbook import (
     MAX_NOTE_LENGTH,
     SOURCE_FIRING,
     SOURCE_UPLOAD,
+    PhotoRemoval,
     add_photo,
     clean_note,
     list_glazes,
     photo_entries_for_recipe,
+    remove_uploaded_photo,
+    set_uploaded_note,
 )
 from core.library_archive import export_archive, import_archive
 from core.models import (
@@ -334,6 +340,82 @@ try:
     finally:
         upgraded.close()
 
+    print("== editing and removing uploaded photos in core ==")
+    edit_conn = seeded_conn("glaze_lookbook_edit")
+    try:
+        edit_id = save_recipe(
+            edit_conn,
+            Recipe(id=None, name="Edit and remove glaze", target_cone="cone 6"),
+            [],
+        )
+        edit_photo = add_photo(
+            edit_conn,
+            edit_id,
+            make_image(workdir / "edit_photo.png", "#4499cc"),
+            "Original note",
+        )
+        check(
+            "an uploaded note can be changed",
+            set_uploaded_note(edit_conn, edit_id, edit_photo.path, "  Edited note\nline two  "),
+        )
+        edited_entry = photo_entries_for_recipe(edit_conn, edit_id)[0]
+        check(
+            "the edited note is cleaned and appears in the photo list",
+            edited_entry.note == "Edited note\nline two",
+            edited_entry.note,
+        )
+        check(
+            "editing a note on an unknown upload is refused",
+            not set_uploaded_note(edit_conn, edit_id, "recipe_files/999/none.jpg", "x"),
+        )
+        check(
+            "removing an uploaded photo removes its row",
+            remove_uploaded_photo(edit_conn, edit_id, edit_photo.path).removed,
+        )
+        check(
+            "removing an uploaded photo deletes its file",
+            not (data_dir(edit_conn) / edit_photo.path).exists(),
+        )
+        check(
+            "removing the same uploaded photo again does nothing",
+            not remove_uploaded_photo(edit_conn, edit_id, edit_photo.path).removed,
+        )
+        kept_photo = add_photo(
+            edit_conn,
+            edit_id,
+            make_image(workdir / "kept_photo.png", "#cc9944"),
+            "Hero too",
+        )
+        set_recipe_hero_photo(edit_conn, edit_id, kept_photo.path)
+        kept = remove_uploaded_photo(edit_conn, edit_id, kept_photo.path)
+        check(
+            "an upload also used as the hero keeps its file",
+            kept.removed and kept.kept_in_use and (data_dir(edit_conn) / kept_photo.path).is_file(),
+            str(kept),
+        )
+        error_photo = add_photo(
+            edit_conn,
+            edit_id,
+            make_image(workdir / "cleanup_error.png", "#55aa77"),
+            "Cleanup error",
+        )
+        with patch(
+            "core.photo_store.referenced_photo_paths",
+            side_effect=sqlite3.OperationalError("cleanup read failed"),
+        ):
+            cleanup_error = remove_uploaded_photo(
+                edit_conn, edit_id, error_photo.path
+            )
+        check(
+            "a cleanup error still reports the row removed",
+            cleanup_error.removed
+            and not cleanup_error.file_deleted
+            and (data_dir(edit_conn) / error_photo.path).is_file(),
+            str(cleanup_error),
+        )
+    finally:
+        edit_conn.close()
+
     print("== the Lookbook screen ==")
     screen = GlazeLookbookScreen(conn)
     screen.resize(760, 760)
@@ -343,6 +425,8 @@ try:
         check("the screen lists every glaze", screen.glaze_list.count() == 3, str(screen.glaze_list.count()))
         check("no glaze starts selected", screen.glaze_list.currentRow() == -1, str(screen.glaze_list.currentRow()))
         check("upload is disabled before a glaze is selected", not screen.upload_btn.isEnabled())
+        check("note editing is disabled before a glaze is selected", not screen.edit_note_btn.isEnabled())
+        check("removing a photo is disabled before a glaze is selected", not screen.remove_photo_btn.isEnabled())
         check("the detail area starts with a prompt", screen.recipe_title.text() == "Select a glaze", screen.recipe_title.text())
 
         blue_item = list_item_by_recipe(screen.glaze_list, blue_id)
@@ -370,6 +454,8 @@ try:
             ("Previous photo", screen.prev_btn),
             ("Next photo", screen.next_btn),
             ("Upload photo", screen.upload_btn),
+            ("Edit note", screen.edit_note_btn),
+            ("Remove photo", screen.remove_photo_btn),
         ):
             check(f"the {label} control announces a name", bool((widget.accessibleName() or "").strip()), widget.accessibleName())
 
@@ -383,14 +469,19 @@ try:
         check("the photo counter names the position", screen.photo_counter.text() == "Photo 1 of 3", screen.photo_counter.text())
         check("the first photo's note is shown under it", screen.note_box.toPlainText() == uploaded.note, screen.note_box.toPlainText())
         check("the first photo is loaded", not screen.image_label.pixmap().isNull())
+        check("an uploaded photo can have its note edited", screen.edit_note_btn.isEnabled())
+        check("an uploaded photo can be removed", screen.remove_photo_btn.isEnabled())
 
         screen.photo_list.setCurrentRow(1)
         app.processEvents()
         check("choosing photo 2 changes the counter", screen.photo_counter.text() == "Photo 2 of 3", screen.photo_counter.text())
         check("choosing photo 2 changes the note", screen.note_box.toPlainText() == "crazing close-up", screen.note_box.toPlainText())
+        check("a firing photo cannot have its note edited here", not screen.edit_note_btn.isEnabled())
+        check("a firing photo cannot be removed here", not screen.remove_photo_btn.isEnabled())
         screen.photo_list.setCurrentRow(2)
         app.processEvents()
         check("choosing photo 3 changes the note", screen.note_box.toPlainText() == "first rim", screen.note_box.toPlainText())
+        check("an older firing photo also keeps editing off", not screen.edit_note_btn.isEnabled())
         screen.next_btn.click()
         app.processEvents()
         check("Next wraps to the first photo", screen.photo_counter.text() == "Photo 1 of 3" and screen.note_box.toPlainText() == uploaded.note, screen.note_box.toPlainText())
@@ -404,6 +495,8 @@ try:
         check("a glaze with no photos says so", "No photos saved" in screen.image_label.text(), screen.image_label.text())
         check("its note box says there is no photo", screen.note_box.toPlainText() == "No photo to show a note for.", screen.note_box.toPlainText())
         check("upload is enabled for the selected glaze", screen.upload_btn.isEnabled())
+        check("note editing is disabled with no photo", not screen.edit_note_btn.isEnabled())
+        check("photo removal is disabled with no photo", not screen.remove_photo_btn.isEnabled())
 
         print("== uploading a photo with a note ==")
         first_upload = make_image(workdir / "phone_photo.png", "#33aaaa")
@@ -482,6 +575,132 @@ try:
         app.processEvents()
         check("a photo can be uploaded with no note", screen.photo_list.count() == 2 and screen.note_box.toPlainText() == "No note for this photo.", screen.note_box.toPlainText())
         check("the first upload's note stays with its photo", screen.photo_list.item(1).toolTip() == "Fresh upload note", screen.photo_list.item(1).toolTip())
+
+        print("== editing and removing uploaded photos ==")
+        screen.photo_list.setCurrentRow(1)
+        app.processEvents()
+        check("the uploaded photo shows its own note", screen.note_box.toPlainText() == "Fresh upload note", screen.note_box.toPlainText())
+        check("the upload's edit button is enabled", screen.edit_note_btn.isEnabled())
+        with patch(
+            "ui.glaze_lookbook_screen.QInputDialog.getMultiLineText",
+            return_value=("ignored text", False),
+        ):
+            screen.edit_note_btn.click()
+        app.processEvents()
+        check("cancelling note editing keeps the old note", screen.note_box.toPlainText() == "Fresh upload note", screen.note_box.toPlainText())
+        with patch(
+            "ui.glaze_lookbook_screen.QInputDialog.getMultiLineText",
+            return_value=("  Edited upload note\nSecond line  ", True),
+        ):
+            screen.edit_note_btn.click()
+        app.processEvents()
+        check("editing a note shows the new note", screen.note_box.toPlainText() == "Edited upload note\nSecond line", screen.note_box.toPlainText())
+        stored_note = conn.execute(
+            "SELECT note FROM recipe_photos WHERE recipe_id = ? AND id = "
+            "(SELECT MIN(id) FROM recipe_photos WHERE recipe_id = ?)",
+            (plain_id, plain_id),
+        ).fetchone()["note"]
+        check("editing a note saves it to the database", stored_note == "Edited upload note\nSecond line", stored_note)
+        check("the photo strip shows the edited note", screen.photo_list.item(1).toolTip() == "Edited upload note\nSecond line", screen.photo_list.item(1).toolTip())
+
+        screen.photo_list.setCurrentRow(0)
+        app.processEvents()
+        check("the newest upload has no note", screen.note_box.toPlainText() == "No note for this photo.", screen.note_box.toPlainText())
+        newest = conn.execute(
+            "SELECT photo_path FROM recipe_photos WHERE recipe_id = ? ORDER BY id DESC LIMIT 1",
+            (plain_id,),
+        ).fetchone()
+        newest_file = data / newest["photo_path"]
+        check("the newest upload file exists before removal", newest_file.is_file())
+        with patch(
+            "ui.glaze_lookbook_screen.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.No,
+        ) as confirm_no:
+            screen.remove_photo_btn.click()
+        app.processEvents()
+        check("removing asks for confirmation", confirm_no.called)
+        check("answering No keeps the photo row", screen.photo_list.count() == 2, str(screen.photo_list.count()))
+        check("answering No keeps the photo file", newest_file.is_file())
+        with patch(
+            "ui.glaze_lookbook_screen.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ):
+            screen.remove_photo_btn.click()
+        app.processEvents()
+        check("answering Yes removes the photo row", screen.photo_list.count() == 1 and screen.photo_counter.text() == "Photo 1 of 1", screen.photo_counter.text())
+        check("answering Yes deletes the photo file", not newest_file.exists())
+        check("the next photo's note shows after removal", screen.note_box.toPlainText() == "Edited upload note\nSecond line", screen.note_box.toPlainText())
+        check("the remaining upload is still editable", screen.edit_note_btn.isEnabled() and screen.remove_photo_btn.isEnabled())
+
+        for upload_name, upload_note in (
+            ("middle_photo.png", "Second upload note"),
+            ("last_photo.png", "Third upload note"),
+        ):
+            with patch(
+                "ui.glaze_lookbook_screen.QFileDialog.getOpenFileName",
+                return_value=(str(make_image(workdir / upload_name, "#668844")), ""),
+            ), patch(
+                "ui.glaze_lookbook_screen.QInputDialog.getMultiLineText",
+                return_value=(upload_note, True),
+            ):
+                screen.upload_btn.click()
+            app.processEvents()
+        check("three uploads are listed before the middle removal", screen.photo_list.count() == 3, str(screen.photo_list.count()))
+        screen.photo_list.setCurrentRow(1)
+        app.processEvents()
+        with patch(
+            "ui.glaze_lookbook_screen.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ):
+            screen.remove_photo_btn.click()
+        app.processEvents()
+        check("removing a middle photo moves to the next photo", screen.photo_counter.text() == "Photo 2 of 2" and screen.note_box.toPlainText() == "Edited upload note\nSecond line", screen.photo_counter.text() + " / " + screen.note_box.toPlainText())
+
+        with patch(
+            "ui.glaze_lookbook_screen.QFileDialog.getOpenFileName",
+            return_value=(str(make_image(workdir / "fourth_photo.png", "#884466")), ""),
+        ), patch(
+            "ui.glaze_lookbook_screen.QInputDialog.getMultiLineText",
+            return_value=("Fourth upload note", True),
+        ):
+            screen.upload_btn.click()
+        app.processEvents()
+        screen.photo_list.setCurrentRow(2)
+        app.processEvents()
+        with patch(
+            "ui.glaze_lookbook_screen.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ):
+            screen.remove_photo_btn.click()
+        app.processEvents()
+        check("removing the last photo moves to the previous photo", screen.photo_counter.text() == "Photo 2 of 2" and screen.note_box.toPlainText() == "Third upload note", screen.photo_counter.text() + " / " + screen.note_box.toPlainText())
+
+        screen.photo_list.setCurrentRow(0)
+        app.processEvents()
+        with patch(
+            "ui.glaze_lookbook_screen.remove_uploaded_photo",
+            return_value=PhotoRemoval(True, False, True),
+        ), patch(
+            "ui.glaze_lookbook_screen.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ), patch(
+            "ui.glaze_lookbook_screen.QMessageBox.information"
+        ) as kept_info:
+            screen.remove_photo_btn.click()
+        app.processEvents()
+        check("a file kept for another record explains why", kept_info.called)
+        with patch(
+            "ui.glaze_lookbook_screen.remove_uploaded_photo",
+            return_value=PhotoRemoval(True, False, False),
+        ), patch(
+            "ui.glaze_lookbook_screen.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ), patch(
+            "ui.glaze_lookbook_screen.QMessageBox.warning"
+        ) as delete_warning:
+            screen.remove_photo_btn.click()
+        app.processEvents()
+        check("a file that cannot be deleted shows a warning", delete_warning.called)
     finally:
         screen.close()
         screen.deleteLater()

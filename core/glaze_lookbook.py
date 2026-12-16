@@ -1,6 +1,6 @@
 """
-Glaze Lookbook: search glazes, gather each glaze's photos, and add photos
-with a note.
+Glaze Lookbook: search glazes, gather each glaze's photos, add photos with a
+note, and edit or remove uploaded photos.
 
 A recipe's photos can come from three places: photos uploaded on the Lookbook
 page (`recipe_photos`, schema 17), photos attached to its firing tests, and its
@@ -21,6 +21,7 @@ from typing import Optional
 from core import recipe_files
 from core.firing_photos import photo_entries
 from core.models import list_firing_tests, list_recipes
+from core.photo_store import normalize_path
 
 # Long enough for a useful paragraph about a tile, short enough that a stray
 # paste cannot fill the database with a single note.
@@ -39,6 +40,15 @@ class GlazePhoto:
     note: str = ""
     source: str = SOURCE_UPLOAD
     row_id: Optional[int] = None
+
+
+@dataclass(frozen=True)
+class PhotoRemoval:
+    """What happened when an uploaded photo was removed from a glaze."""
+
+    removed: bool = False
+    file_deleted: bool = False
+    kept_in_use: bool = False
 
 
 @dataclass(frozen=True)
@@ -244,3 +254,77 @@ def add_photo(
             pass
         raise
     return GlazePhoto(relative_path, note_text, SOURCE_UPLOAD, int(cursor.lastrowid))
+
+
+def _uploaded_row(conn: sqlite3.Connection, recipe_id: int, photo_path: str):
+    """The recipe_photos row for one uploaded photo, matched by normalized path."""
+    normalized = normalize_path(photo_path)
+    if not normalized:
+        return None
+    rows = conn.execute(
+        "SELECT id, photo_path, note FROM recipe_photos WHERE recipe_id = ?",
+        (recipe_id,),
+    ).fetchall()
+    for row in rows:
+        if normalize_path(row["photo_path"]) == normalized:
+            return row
+    return None
+
+
+def set_uploaded_note(
+    conn: sqlite3.Connection, recipe_id: int, photo_path: str, note: str
+) -> bool:
+    """Change the note on one uploaded photo; empty clears it.
+
+    Returns False when the recipe has no uploaded photo at that path, so a
+    stale selection cannot change a different photo or a firing photo.
+    """
+    row = _uploaded_row(conn, recipe_id, photo_path)
+    if row is None:
+        return False
+    try:
+        conn.execute(
+            "UPDATE recipe_photos SET note = ? WHERE id = ?",
+            (clean_note(note), int(row["id"])),
+        )
+        conn.commit()
+    except sqlite3.Error:
+        conn.rollback()
+        raise
+    return True
+
+
+def remove_uploaded_photo(
+    conn: sqlite3.Connection, recipe_id: int, photo_path: str
+) -> PhotoRemoval:
+    """Remove one uploaded photo row, then delete its file when no other row uses it.
+
+    The caller asks the user first. A photo still used by a firing test, a hero
+    photo or another recipe_photos row keeps its file on disk. A file that
+    cannot be deleted or lies outside the recipe's own folder is reported back
+    instead of being forced.
+    """
+    row = _uploaded_row(conn, recipe_id, photo_path)
+    if row is None:
+        return PhotoRemoval()
+    stored_path = str(row["photo_path"])
+    try:
+        conn.execute("DELETE FROM recipe_photos WHERE id = ?", (int(row["id"]),))
+        conn.commit()
+    except sqlite3.Error:
+        conn.rollback()
+        raise
+
+    try:
+        from core.photo_store import referenced_photo_paths
+
+        if normalize_path(stored_path) in referenced_photo_paths(conn):
+            return PhotoRemoval(True, False, True)
+        target = recipe_files.resolve_photo_path(conn, stored_path)
+        folder = recipe_files.recipe_folder(conn, recipe_id).resolve()
+        if not target.resolve().is_relative_to(folder):
+            return PhotoRemoval(True, False, False)
+        target.unlink(missing_ok=True)
+    except (OSError, sqlite3.Error, ValueError):
+        return PhotoRemoval(True, False, False)
+    return PhotoRemoval(True, True, False)
