@@ -46,6 +46,7 @@ EXPORT_TABLES: tuple[str, ...] = (
     "recipes",
     "recipe_items",
     "recipe_revisions",
+    "recipe_photos",
     "firing_tests",
     "test_records",
     "limit_sets",
@@ -93,6 +94,7 @@ class ImportResult:
     limit_sets_added: int = 0
     schedules_added: int = 0
     test_records_added: int = 0
+    recipe_photos_added: int = 0
     skipped_recipe_names: list[str] = field(default_factory=list)
 
     def summary(self) -> str:
@@ -137,6 +139,11 @@ def _referenced_photo_files(conn: sqlite3.Connection) -> list[str]:
                 paths.append(normalized)
     for row in conn.execute("SELECT hero_photo FROM recipes WHERE hero_photo != ''").fetchall():
         normalized = _norm_photo(row["hero_photo"])
+        if normalized and normalized not in seen:
+            seen.add(normalized)
+            paths.append(normalized)
+    for row in conn.execute("SELECT photo_path FROM recipe_photos WHERE photo_path != ''").fetchall():
+        normalized = _norm_photo(row["photo_path"])
         if normalized and normalized not in seen:
             seen.add(normalized)
             paths.append(normalized)
@@ -532,6 +539,27 @@ def import_archive(
                         "is_addition": row.get("is_addition", 0),
                     },
                 )
+
+            for row in tables.get("recipe_photos", []):
+                source_recipe = int(row["recipe_id"])
+                if source_recipe not in recipe_map:
+                    continue
+                photo_path = _map_photo_path(row.get("photo_path", ""), recipe_map)
+                if not photo_path:
+                    continue
+                values = {
+                    key: value
+                    for key, value in row.items()
+                    if key not in ("id", "recipe_id", "photo_path") and value is not None
+                }
+                values.update(
+                    {
+                        "recipe_id": recipe_map[source_recipe],
+                        "photo_path": photo_path,
+                    }
+                )
+                _insert(conn, "recipe_photos", values)
+                result.recipe_photos_added += 1
 
             revision_map: dict[int, int] = {}
             for row in tables.get("recipe_revisions", []):

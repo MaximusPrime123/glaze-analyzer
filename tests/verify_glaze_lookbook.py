@@ -1,0 +1,523 @@
+"""
+Glaze Lookbook: search glazes, show a thumbnail beside each name, open a
+glaze's recipe and photos, change the note as photos are selected, and upload
+a photo with an optional note.
+
+The suite also checks that uploaded photos are treated as referenced by photo
+cleanup, backup verification and library archives, and that the screen is a
+working tab in the main window.
+
+Run: python tests/verify_glaze_lookbook.py
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+ROOT = Path(__file__).resolve().parent.parent
+TESTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(TESTS))
+
+from PySide6.QtCore import QSettings, Qt
+from PySide6.QtGui import QColor, QImage
+from PySide6.QtWidgets import QApplication, QListWidget
+
+from core import recipe_files
+from core.backup import create_backup
+from core.backup_verify import verify_backup
+from core.database import SCHEMA_VERSION, get_connection, init_db, schema_version
+from core.glaze_lookbook import (
+    MAX_NOTE_LENGTH,
+    SOURCE_FIRING,
+    SOURCE_UPLOAD,
+    add_photo,
+    clean_note,
+    list_glazes,
+    photo_entries_for_recipe,
+)
+from core.library_archive import export_archive, import_archive
+from core.models import (
+    FiringTest,
+    Recipe,
+    add_firing_test,
+    get_material_by_name,
+    save_recipe,
+    set_recipe_hero_photo,
+)
+from core.photo_store import orphan_photo_paths, referenced_photo_paths
+from core.recipe_files import data_dir
+from core.undo_journal import record_undo_point, restore_point
+from support import seeded_conn
+from ui.glaze_lookbook_screen import GlazeLookbookScreen
+from ui.main_window import MainWindow
+from ui.settings import AppSettings
+
+failures: list[str] = []
+passed: list[str] = []
+
+
+def check(name: str, condition: bool, detail: str = "") -> bool:
+    if condition:
+        passed.append(name)
+        print(f"[PASS] {name}")
+        return True
+    failures.append(name)
+    print(f"[FAIL] {name}" + (f" -- {detail}" if detail else ""))
+    return False
+
+
+def make_image(path: Path, colour: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image = QImage(120, 90, QImage.Format.Format_RGB32)
+    image.fill(QColor(colour))
+    if not image.save(str(path)):
+        raise RuntimeError(f"could not write test image {path}")
+    return path
+
+
+def list_item_by_recipe(widget: QListWidget, recipe_id: int):
+    for row in range(widget.count()):
+        item = widget.item(row)
+        if item.data(Qt.ItemDataRole.UserRole) == recipe_id:
+            return item
+    return None
+
+
+app = QApplication.instance() or QApplication([])
+conn = seeded_conn("glaze_lookbook")
+workdir = Path(tempfile.mkdtemp(prefix="glaze_lookbook_files_"))
+try:
+    data = data_dir(conn)
+    db_path = Path(conn.execute("PRAGMA database_list").fetchone()["file"])
+    custer = get_material_by_name(conn, "Custer Feldspar")
+    silica = get_material_by_name(conn, "Silica")
+    epk = get_material_by_name(conn, "EPK Kaolin")
+
+    blue_id = save_recipe(
+        conn,
+        Recipe(
+            id=None,
+            name="Blue Ash Glaze",
+            target_cone="cone 6",
+            tags="blue, matte",
+            notes="A test glaze from the book.",
+        ),
+        [(custer.id, 60.0, "percent", False), (silica.id, 40.0, "percent", False)],
+    )
+    clear_id = save_recipe(
+        conn,
+        Recipe(id=None, name="Clear Cool", target_cone="cone 10", tags="clear"),
+        [(epk.id, 100.0, "percent", False)],
+    )
+    plain_id = save_recipe(
+        conn, Recipe(id=None, name="Plain Test", target_cone="cone 6", tags="plain"), []
+    )
+
+    blue_old = recipe_files.store_photo(
+        conn, blue_id, make_image(workdir / "blue_old.png", "#aa3333")
+    )
+    blue_new = recipe_files.store_photo(
+        conn, blue_id, make_image(workdir / "blue_new.png", "#33aa33")
+    )
+    clear_photo = recipe_files.store_photo(
+        conn, clear_id, make_image(workdir / "clear.png", "#3333aa")
+    )
+    add_firing_test(
+        conn,
+        FiringTest(
+            id=None,
+            recipe_id=blue_id,
+            date_fired="2026-01-01",
+            photo_paths=[blue_old],
+            photo_captions={blue_old: "first rim"},
+        ),
+    )
+    add_firing_test(
+        conn,
+        FiringTest(
+            id=None,
+            recipe_id=blue_id,
+            date_fired="2026-02-01",
+            photo_paths=[blue_new],
+            photo_captions={blue_new: "crazing close-up"},
+        ),
+    )
+    add_firing_test(
+        conn,
+        FiringTest(
+            id=None,
+            recipe_id=clear_id,
+            date_fired="2026-02-02",
+            photo_paths=[clear_photo],
+            photo_captions={},
+        ),
+    )
+
+    print("== notes and uploaded photos ==")
+    check("a note keeps its line breaks", clean_note("  line one\r\nline two  ") == "line one\nline two")
+    check("a very long note is capped", len(clean_note("x" * (MAX_NOTE_LENGTH + 500))) == MAX_NOTE_LENGTH)
+
+    upload_source = make_image(workdir / "uploaded.png", "#aaaa33")
+    uploaded = add_photo(conn, blue_id, upload_source, "  Uploaded from my phone\nSecond line  ")
+    check("the uploaded photo was copied into the recipe's folder", (data / uploaded.path).is_file(), uploaded.path)
+    check("the uploaded path names the recipe folder", uploaded.path.startswith(f"recipe_files/{blue_id}/"), uploaded.path)
+    check("the uploaded photo keeps its cleaned note", uploaded.note == "Uploaded from my phone\nSecond line", uploaded.note)
+    row = conn.execute(
+        "SELECT note FROM recipe_photos WHERE recipe_id = ? AND photo_path = ?",
+        (blue_id, uploaded.path),
+    ).fetchone()
+    check("the uploaded note is stored in the database", row is not None and row["note"] == uploaded.note, str(row))
+
+    try:
+        add_photo(conn, 999999, upload_source, "no recipe")
+        check("a photo for a missing glaze is refused", False, "no error")
+    except ValueError:
+        check("a photo for a missing glaze is refused", True)
+    try:
+        add_photo(conn, plain_id, workdir / "not-there.png", "no file")
+        check("a missing source file is refused", False, "no error")
+    except ValueError:
+        check("a missing source file is refused", True)
+    fake_photo = workdir / "not_an_image.jpg"
+    fake_photo.write_bytes(b"this is not an image")
+    rows_before = conn.execute(
+        "SELECT COUNT(*) FROM recipe_photos WHERE recipe_id = ?", (blue_id,)
+    ).fetchone()[0]
+    files_before = sorted(p.name for p in recipe_files.recipe_folder(conn, blue_id).iterdir())
+    try:
+        add_photo(conn, blue_id, fake_photo, "bad file")
+        check("a non-image file is refused", False, "no error")
+    except ValueError:
+        check("a non-image file is refused", True)
+    check(
+        "a refused upload stores no row",
+        conn.execute(
+            "SELECT COUNT(*) FROM recipe_photos WHERE recipe_id = ?", (blue_id,)
+        ).fetchone()[0]
+        == rows_before,
+    )
+    check(
+        "a refused upload copies no file",
+        sorted(p.name for p in recipe_files.recipe_folder(conn, blue_id).iterdir())
+        == files_before,
+    )
+
+    print("== the combined photo list ==")
+    entries = photo_entries_for_recipe(conn, blue_id)
+    check("uploaded and firing photos are combined", len(entries) == 3, str([e.path for e in entries]))
+    check("the newest upload is first", entries[0].path == uploaded.path and entries[0].source == SOURCE_UPLOAD)
+    check("the first upload carries its own note", entries[0].note == uploaded.note, entries[0].note)
+    check("newer firings come next", entries[1].path == blue_new and entries[1].source == SOURCE_FIRING, str(entries))
+    check("the firing photo keeps its caption as its note", entries[1].note == "crazing close-up", entries[1].note)
+    check("the older firing comes last", entries[2].path == blue_old and entries[2].note == "first rim", str(entries))
+    set_recipe_hero_photo(conn, blue_id, blue_old)
+    deduped = photo_entries_for_recipe(conn, blue_id)
+    check("a hero photo already in the list is not duplicated", len(deduped) == 3, str([e.path for e in deduped]))
+    set_recipe_hero_photo(conn, blue_id, "")
+    check("a glaze with no photos has an empty list", photo_entries_for_recipe(conn, plain_id) == [])
+
+    print("== searching glazes and choosing thumbnails ==")
+    all_glazes = list_glazes(conn)
+    check("all saved glazes are listed", len(all_glazes) == 3, str([g.name for g in all_glazes]))
+    by_id = {g.recipe_id: g for g in all_glazes}
+    check("the uploaded photo supplies the thumbnail when no hero is set", by_id[blue_id].thumbnail_path == uploaded.path, by_id[blue_id].thumbnail_path)
+    check("the glaze with a firing photo has a thumbnail", by_id[clear_id].thumbnail_path == clear_photo, by_id[clear_id].thumbnail_path)
+    check("the glaze with no photo has no thumbnail", by_id[plain_id].thumbnail_path == "", by_id[plain_id].thumbnail_path)
+    check("a search on the name finds the glaze", [g.recipe_id for g in list_glazes(conn, "Blue Ash")] == [blue_id])
+    check("a search on a tag finds the glaze", [g.recipe_id for g in list_glazes(conn, "matte")] == [blue_id])
+    check("a search on a material finds the glaze", [g.recipe_id for g in list_glazes(conn, "Custer")] == [blue_id])
+    check("a search on the cone finds the glaze", [g.recipe_id for g in list_glazes(conn, "cone 10")] == [clear_id])
+    check("all search words must match", list_glazes(conn, "Blue cone 10") == [])
+    check("a search with no match returns nothing", list_glazes(conn, "zzzz") == [])
+    set_recipe_hero_photo(conn, blue_id, blue_old)
+    check(
+        "the hero photo wins for the thumbnail when it exists",
+        {g.recipe_id: g for g in list_glazes(conn)}[blue_id].thumbnail_path == blue_old,
+    )
+    set_recipe_hero_photo(conn, blue_id, "")
+
+    print("== cleanup, backup and archive see uploaded photos ==")
+    referenced = referenced_photo_paths(conn)
+    check("an uploaded photo is referenced", uploaded.path in referenced)
+    check("an uploaded photo is not an orphan", uploaded.path not in orphan_photo_paths(conn, data))
+    backup = create_backup(conn, db_path, keep=1)
+    report = verify_backup(backup)
+    check("a backup carrying an uploaded photo verifies", report.ok, str(report.problems))
+    check("the uploaded photo counts as present in the backup", report.photo_count >= 4, str(report.photo_count))
+    archive_path = workdir / "lookbook.zip"
+    exported = export_archive(conn, db_path, archive_path)
+    check("the archive counts the uploaded photo", exported.photos_written >= 4, str(exported.photos_written))
+    check("the archive includes the uploaded photo row", exported.row_counts.get("recipe_photos") == 1, str(exported.row_counts))
+    target_dir = workdir / "target"
+    target_db = target_dir / "data.db"
+    target = init_db(target_db)
+    try:
+        imported = import_archive(target, target_db, archive_path)
+        check("the archive imports the uploaded photo row", imported.recipe_photos_added == 1, str(imported.recipe_photos_added))
+        imported_recipe = target.execute(
+            "SELECT id FROM recipes WHERE name LIKE 'Blue Ash Glaze%'"
+        ).fetchone()
+        imported_photo = target.execute(
+            "SELECT photo_path, note FROM recipe_photos WHERE recipe_id = ?",
+            (imported_recipe["id"],),
+        ).fetchone() if imported_recipe else None
+        check(
+            "the imported note travels with the photo",
+            imported_photo is not None and imported_photo["note"] == uploaded.note,
+            str(dict(imported_photo) if imported_photo else None),
+        )
+        check(
+            "the imported photo points at the new recipe folder",
+            imported_photo is not None
+            and imported_photo["photo_path"].startswith(f"recipe_files/{imported_recipe['id']}/"),
+            str(imported_photo["photo_path"] if imported_photo else None),
+        )
+        check(
+            "the imported uploaded photo file exists",
+            imported_photo is not None and (target_dir / imported_photo["photo_path"]).is_file(),
+        )
+    finally:
+        target.close()
+
+    print("== undo keeps uploaded photos and older databases upgrade ==")
+    point = record_undo_point(conn, "Lookbook undo probe")
+    conn.execute("DELETE FROM recipe_photos WHERE id = ?", (uploaded.row_id,))
+    conn.commit()
+    restore_point(conn, point)
+    restored = conn.execute(
+        "SELECT note FROM recipe_photos WHERE id = ?", (uploaded.row_id,)
+    ).fetchone()
+    check(
+        "an undo restores an uploaded photo row",
+        restored is not None and restored["note"] == uploaded.note,
+        str(restored),
+    )
+    old_path = workdir / "schema16.db"
+    old = init_db(old_path)
+    old_recipe = save_recipe(
+        old, Recipe(id=None, name="Old glaze", target_cone="cone 6"), []
+    )
+    old.execute("DROP TABLE recipe_photos")
+    old.execute("PRAGMA user_version = 16")
+    old.commit()
+    old.close()
+    upgraded = get_connection(old_path)
+    try:
+        tables = {
+            row["name"]
+            for row in upgraded.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
+        check("opening a schema-16 database adds recipe_photos", "recipe_photos" in tables)
+        check(
+            "the upgraded database is stamped with the current schema",
+            schema_version(upgraded) == SCHEMA_VERSION,
+            str(schema_version(upgraded)),
+        )
+        old_row = upgraded.execute(
+            "SELECT name FROM recipes WHERE id = ?", (old_recipe,)
+        ).fetchone()
+        check(
+            "an existing recipe survives the upgrade",
+            old_row is not None and old_row["name"] == "Old glaze",
+            str(dict(old_row) if old_row else None),
+        )
+    finally:
+        upgraded.close()
+
+    print("== the Lookbook screen ==")
+    screen = GlazeLookbookScreen(conn)
+    screen.resize(760, 760)
+    screen.show()
+    app.processEvents()
+    try:
+        check("the screen lists every glaze", screen.glaze_list.count() == 3, str(screen.glaze_list.count()))
+        check("no glaze starts selected", screen.glaze_list.currentRow() == -1, str(screen.glaze_list.currentRow()))
+        check("upload is disabled before a glaze is selected", not screen.upload_btn.isEnabled())
+        check("the detail area starts with a prompt", screen.recipe_title.text() == "Select a glaze", screen.recipe_title.text())
+
+        blue_item = list_item_by_recipe(screen.glaze_list, blue_id)
+        clear_item = list_item_by_recipe(screen.glaze_list, clear_id)
+        plain_item = list_item_by_recipe(screen.glaze_list, plain_id)
+        check("a glaze with a photo shows a thumbnail icon", blue_item is not None and not blue_item.icon().isNull())
+        check("a glaze with a firing photo shows a thumbnail icon", clear_item is not None and not clear_item.icon().isNull())
+        check("a glaze with no photo has no thumbnail icon", plain_item is not None and plain_item.icon().isNull())
+        check("the name is next to the thumbnail", blue_item is not None and blue_item.text().startswith("Blue Ash Glaze"))
+
+        screen.search_edit.setText("clear")
+        screen.find_btn.click()
+        check("Find filters the glaze list", screen.glaze_list.count() == 1 and screen.glaze_list.item(0).text().startswith("Clear Cool"), str(screen.glaze_list.count()))
+        screen.search_edit.setText("")
+        screen.find_btn.click()
+        check("clearing the search lists every glaze again", screen.glaze_list.count() == 3, str(screen.glaze_list.count()))
+
+        for label, widget in (
+            ("search", screen.search_edit),
+            ("Find", screen.find_btn),
+            ("glaze list", screen.glaze_list),
+            ("recipe", screen.recipe_box),
+            ("photo list", screen.photo_list),
+            ("photo note", screen.note_box),
+            ("Previous photo", screen.prev_btn),
+            ("Next photo", screen.next_btn),
+            ("Upload photo", screen.upload_btn),
+        ):
+            check(f"the {label} control announces a name", bool((widget.accessibleName() or "").strip()), widget.accessibleName())
+
+        blue_item = list_item_by_recipe(screen.glaze_list, blue_id)
+        screen.glaze_list.setCurrentItem(blue_item)
+        app.processEvents()
+        check("selecting a glaze opens its recipe", screen.recipe_title.text() == "Blue Ash Glaze", screen.recipe_title.text())
+        check("the recipe shows its materials", "Custer Feldspar" in screen.recipe_box.toPlainText() and "Silica" in screen.recipe_box.toPlainText(), screen.recipe_box.toPlainText())
+        check("the recipe shows its saved notes", "A test glaze from the book." in screen.recipe_box.toPlainText(), screen.recipe_box.toPlainText())
+        check("the glaze's photos are listed", screen.photo_list.count() == 3, str(screen.photo_list.count()))
+        check("the photo counter names the position", screen.photo_counter.text() == "Photo 1 of 3", screen.photo_counter.text())
+        check("the first photo's note is shown under it", screen.note_box.toPlainText() == uploaded.note, screen.note_box.toPlainText())
+        check("the first photo is loaded", not screen.image_label.pixmap().isNull())
+
+        screen.photo_list.setCurrentRow(1)
+        app.processEvents()
+        check("choosing photo 2 changes the counter", screen.photo_counter.text() == "Photo 2 of 3", screen.photo_counter.text())
+        check("choosing photo 2 changes the note", screen.note_box.toPlainText() == "crazing close-up", screen.note_box.toPlainText())
+        screen.photo_list.setCurrentRow(2)
+        app.processEvents()
+        check("choosing photo 3 changes the note", screen.note_box.toPlainText() == "first rim", screen.note_box.toPlainText())
+        screen.next_btn.click()
+        app.processEvents()
+        check("Next wraps to the first photo", screen.photo_counter.text() == "Photo 1 of 3" and screen.note_box.toPlainText() == uploaded.note, screen.note_box.toPlainText())
+        screen.prev_btn.click()
+        app.processEvents()
+        check("Previous wraps to the last photo", screen.photo_counter.text() == "Photo 3 of 3" and screen.note_box.toPlainText() == "first rim", screen.note_box.toPlainText())
+
+        plain_item = list_item_by_recipe(screen.glaze_list, plain_id)
+        screen.glaze_list.setCurrentItem(plain_item)
+        app.processEvents()
+        check("a glaze with no photos says so", "No photos saved" in screen.image_label.text(), screen.image_label.text())
+        check("its note box says there is no photo", screen.note_box.toPlainText() == "No photo to show a note for.", screen.note_box.toPlainText())
+        check("upload is enabled for the selected glaze", screen.upload_btn.isEnabled())
+
+        print("== uploading a photo with a note ==")
+        first_upload = make_image(workdir / "phone_photo.png", "#33aaaa")
+        count_before = conn.execute("SELECT COUNT(*) FROM recipe_photos WHERE recipe_id = ?", (plain_id,)).fetchone()[0]
+        with patch(
+            "ui.glaze_lookbook_screen.QFileDialog.getOpenFileName",
+            return_value=(str(first_upload), ""),
+        ), patch(
+            "ui.glaze_lookbook_screen.QInputDialog.getMultiLineText",
+            return_value=("  Fresh upload note  ", True),
+        ):
+            screen.upload_btn.click()
+        app.processEvents()
+        count_after = conn.execute("SELECT COUNT(*) FROM recipe_photos WHERE recipe_id = ?", (plain_id,)).fetchone()[0]
+        check("uploading stores one photo row", count_after == count_before + 1, f"{count_before} -> {count_after}")
+        check("the new photo is selected", screen.photo_list.count() == 1 and screen.photo_counter.text() == "Photo 1 of 1", screen.photo_counter.text())
+        check("the note typed during upload is shown", screen.note_box.toPlainText() == "Fresh upload note", screen.note_box.toPlainText())
+        check("the uploaded photo is loaded on screen", not screen.image_label.pixmap().isNull())
+        plain_item = list_item_by_recipe(screen.glaze_list, plain_id)
+        check("the glaze now has a thumbnail in the list", plain_item is not None and not plain_item.icon().isNull())
+
+        bad_upload = workdir / "bad_upload.jpg"
+        bad_upload.write_bytes(b"not an image")
+        bad_rows_before = conn.execute(
+            "SELECT COUNT(*) FROM recipe_photos WHERE recipe_id = ?", (plain_id,)
+        ).fetchone()[0]
+        with patch(
+            "ui.glaze_lookbook_screen.QFileDialog.getOpenFileName",
+            return_value=(str(bad_upload), ""),
+        ), patch(
+            "ui.glaze_lookbook_screen.QInputDialog.getMultiLineText"
+        ) as bad_note_dialog, patch(
+            "ui.glaze_lookbook_screen.report_write_failure"
+        ) as bad_report:
+            screen.upload_btn.click()
+        app.processEvents()
+        check("an unreadable upload shows a failure", bad_report.called)
+        check("an unreadable upload does not ask for a note", not bad_note_dialog.called)
+        check(
+            "an unreadable upload stores no row",
+            conn.execute(
+                "SELECT COUNT(*) FROM recipe_photos WHERE recipe_id = ?", (plain_id,)
+            ).fetchone()[0]
+            == bad_rows_before,
+        )
+
+        second_upload = make_image(workdir / "second_photo.png", "#aa33aa")
+        count_before = conn.execute("SELECT COUNT(*) FROM recipe_photos WHERE recipe_id = ?", (plain_id,)).fetchone()[0]
+        with patch(
+            "ui.glaze_lookbook_screen.QFileDialog.getOpenFileName",
+            return_value=(str(second_upload), ""),
+        ), patch(
+            "ui.glaze_lookbook_screen.QInputDialog.getMultiLineText",
+            return_value=("should not save", False),
+        ):
+            screen.upload_btn.click()
+        app.processEvents()
+        count_after = conn.execute("SELECT COUNT(*) FROM recipe_photos WHERE recipe_id = ?", (plain_id,)).fetchone()[0]
+        check("cancelling the note box cancels the upload", count_after == count_before, f"{count_before} -> {count_after}")
+        with patch(
+            "ui.glaze_lookbook_screen.QFileDialog.getOpenFileName",
+            return_value=("", ""),
+        ):
+            screen.upload_btn.click()
+        check("cancelling the file picker uploads nothing", conn.execute("SELECT COUNT(*) FROM recipe_photos WHERE recipe_id = ?", (plain_id,)).fetchone()[0] == count_before)
+
+        third_upload = make_image(workdir / "third_photo.png", "#999933")
+        with patch(
+            "ui.glaze_lookbook_screen.QFileDialog.getOpenFileName",
+            return_value=(str(third_upload), ""),
+        ), patch(
+            "ui.glaze_lookbook_screen.QInputDialog.getMultiLineText",
+            return_value=("", True),
+        ):
+            screen.upload_btn.click()
+        app.processEvents()
+        check("a photo can be uploaded with no note", screen.photo_list.count() == 2 and screen.note_box.toPlainText() == "No note for this photo.", screen.note_box.toPlainText())
+        check("the first upload's note stays with its photo", screen.photo_list.item(1).toolTip() == "Fresh upload note", screen.photo_list.item(1).toolTip())
+    finally:
+        screen.close()
+        screen.deleteLater()
+
+    print("== the tab is wired into the main window ==")
+    settings = AppSettings(
+        QSettings(str(workdir / "settings.ini"), QSettings.Format.IniFormat)
+    )
+    window = MainWindow(db_path, settings=settings)
+    try:
+        labels = [window.side_tabs.tabText(i) for i in range(window.side_tabs.count())]
+        check("the main window has a Glaze Lookbook tab", "Glaze Lookbook" in labels, str(labels))
+        check("the tab is the last one, so old saved tab positions do not shift", labels[-1] == "Glaze Lookbook", str(labels))
+        calls: list[str] = []
+        original = window.glaze_lookbook_screen.refresh
+        window.glaze_lookbook_screen.refresh = lambda *_a: calls.append("refresh")
+        try:
+            window.firing_history_panel.firingTestsChanged.emit()
+            check("a firing change refreshes the Lookbook", calls.count("refresh") == 1, str(calls))
+            window._refresh_library_views()
+            check("a library refresh refreshes the Lookbook", calls.count("refresh") == 2, str(calls))
+        finally:
+            window.glaze_lookbook_screen.refresh = original
+    finally:
+        window.close()
+        window.conn.close()
+
+    check("the schema version covers recipe photos", SCHEMA_VERSION >= 17, str(SCHEMA_VERSION))
+finally:
+    conn.close()
+    shutil.rmtree(workdir, ignore_errors=True)
+
+total = len(passed) + len(failures)
+print(f"\n{len(passed)} passed, {len(failures)} failed")
+if failures:
+    print("FAILURES:")
+    for name in failures:
+        print(f"  - {name}")
+sys.exit(1 if failures else 0)

@@ -42,6 +42,7 @@ JOURNAL_TABLES: tuple[str, ...] = (
     "recipe_items",
     "phone_imports",
     "firing_tests",
+    "recipe_photos",
     "inventory",
     "inventory_movements",
 )

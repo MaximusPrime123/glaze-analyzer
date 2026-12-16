@@ -26,6 +26,7 @@ glaze_analyzer/
     database.py             # SQLite schema + connection setup + migrations (Phase 1, extended every phase since)
     models.py                # dataclasses + CRUD repository functions (Phase 1, extended every phase since)
     recipe_files.py           # per-recipe on-disk folder for firing-test photos (Phase 5)
+    glaze_lookbook.py        # glaze search, combined photo list, uploads with notes
     phone_import.py           # the phone app's recipe file -> planned recipes (schema 8)
     seed_data.py                # ~90 common studio materials with oxide analyses (Phase 1)
     seed.py                      # idempotent seeding logic (Phase 1)
@@ -57,6 +58,7 @@ glaze_analyzer/
     firing_test_dialog.py                     # add/edit one test-firing record, incl. photos (Qt, Phase 5)
     firing_history_panel.py                    # firing-test history for the loaded recipe (Qt, Phase 5)
     photo_gallery.py                             # cross-firing-test photo viewer w/ prev/next (Qt, post-Phase-5)
+    glaze_lookbook_screen.py                      # searchable glaze list with thumbnails, photos, notes and upload (Qt)
     recipe_log_logic.py                         # search/filter logic for the Recipe Log -- pure, no Qt (Phase 5)
     recipe_log_screen.py                         # searchable/filterable log of every saved recipe (Qt, Phase 5)
     main_window.py                                # ties it all together + owns the DB connection (Qt)
@@ -68,6 +70,7 @@ glaze_analyzer/
     verify_phase5_logic.py    # validation suite for recipe_log_logic.py
     verify_phone_import.py    # the phone app's recipe file: read, plan, import
     verify_phone_import_dialog.py  # the import window: table, button, press
+    verify_glaze_lookbook.py    # glaze search, photo thumbs, changing notes, upload with a note
   main.py              # Phase 3 desktop app entry point: `python main.py`
   init_db.py           # CLI: creates + seeds data/glaze_analyzer.db
   requirements.txt
@@ -2345,8 +2348,22 @@ saved list. Each tick list and table on the page also carries a clear
 accessible name, such as "Recipes to tick for comparison", "Clay bodies to
 tick for comparison" and "Glaze fit on each clay body", so a screen reader can
 tell recipes and clay bodies apart.
+**Glaze Lookbook adds a searchable photo page.** `ui.glaze_lookbook_screen.py`
+lists every saved glaze with a **Find** search over name, cone, tags and
+materials. A glaze with a photo shows a thumbnail beside its name, using its
+hero photo first and then its first saved photo. Selecting a glaze shows its
+recipe and all its photos: Lookbook uploads, firing-test photos and the hero
+photo, without duplicates. The **Photo note** box under the photo changes with
+each photo selected from the strip or the Previous/Next buttons. Firing photos
+use their caption; uploaded photos use the note typed during upload.
+**Upload photo…** asks for the file and then for an optional note, copies the
+photo into the recipe's folder and stores the row in `recipe_photos` (schema
+17). A file that is not a readable image is refused before anything is copied.
+Uploaded photos count as referenced for cleanup, backups and library archives,
+and each new control has an accessible name. The new tab sits after
+Variants so earlier saved tab positions do not move.
 
-All 4864 automated checks pass across 92 suites.
+All 4959 automated checks pass across 93 suites.
 
 ## Not built yet / known limitations
 
@@ -2364,8 +2381,9 @@ still deliberately missing: the XLSX reader covers the first worksheet only
 two recognisable columns, and a badly named file is fixed by picking the
 material and amount columns rather than by mapping every column; desktop-to-
 phone export writes a file the user sends themselves, because there is no
-direct transfer between the two machines; and a photo's caption and order
-belong to the firing test that holds it. The seeded material list
+direct transfer between the two machines; a firing photo's caption and order
+belong to the firing test that holds it, while Lookbook uploads carry their own
+note. The seeded material list
 (`core/seed_data.py`) remains the chemistry engine's baseline; the bundled
 `Ceramic_materials.xlsx` is now importable but is still kept as reference
 rather than imported automatically.

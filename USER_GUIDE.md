@@ -52,7 +52,7 @@ your own computer. It does not use the internet.
 
 15\. The recipe list, search and tags
 
-16\. Recipe Log, Compare Recipes, Variants
+16\. Recipe Log, Compare Recipes, Variants, Glaze Lookbook
 
 17\. Projects
 
@@ -182,7 +182,7 @@ Name, cone, unit (Percent or Grams), batch weight, specific gravity button,
 tags, notes, and the material tables. Details in Part 2.
 
 **Right column — tabs.**
-Eleven tabs, in this order:
+Twelve tabs, in this order:
 
 | Tab | What it is for |
 | --- | --- |
@@ -197,6 +197,7 @@ Eleven tabs, in this order:
 | Recipe Log | Every saved recipe, as a table |
 | Compare Recipes | Two or three recipes side by side |
 | Variants | One recipe and its whole family |
+| Glaze Lookbook | Search glazes, see their recipes and photos, and add photos with notes |
 
 The window remembers which tab you used last, and, if the preference is on,
 which recipe you had open.
@@ -564,7 +565,7 @@ supplier's safety data sheet.
 - **Ctrl+F** jumps to the search box. **Ctrl+K** opens **Search everything…**,
   which searches recipes, materials and more from one box.
 
-## 16. Recipe Log, Compare Recipes, Variants
+## 16. Recipe Log, Compare Recipes, Variants, Glaze Lookbook
 
 **Recipe Log tab** is a table of every saved recipe with its chemistry summary
 and last firing result. Sort and scroll to scan the library. **Open** loads a
@@ -617,6 +618,29 @@ to a class. The page says **Saved** and the file name when it is written.
 **Variants tab** shows one recipe and every recipe descended from it: line-blend
 and triaxial children, and anything you linked with **Set parent…**. Each row
 shows chemistry and the last firing, so a family of tests reads as one story.
+
+**Glaze Lookbook tab** searches your saved glazes and shows their photos.
+
+- Type in the search box and press **Find** or Enter. It searches the glaze
+  name, cone, tags and material names. Leave the box empty and press **Find** to
+  list every glaze again.
+- The list shows a thumbnail beside each glaze that has a photo. A glaze with
+  no photo has no thumbnail.
+- Select a glaze to open its recipe and its saved photos. The recipe shows the
+  cone, tags, material amounts and recipe notes. The photos include Lookbook
+  uploads, firing-test photos and the recipe photo, with no duplicates.
+- Click a photo in the photo strip, or use **◀ Previous** and **Next ▶**, to
+  change the large photo. The **Photo note** box under the photo changes with
+  it. An uploaded photo shows the note typed at upload. A firing photo shows its
+  caption. A photo with no note says **No note for this photo.**
+- **Upload photo…** asks for a file first, then gives you a note box. Type a
+  note and press OK to save the photo with the note. Leave the box empty and
+  press OK to save it with no note. Press Cancel to cancel the upload. The
+  upload accepts PNG, JPEG, GIF, BMP and WebP images. If the file is not a
+  readable image, the program says so and saves nothing.
+
+Lookbook uploads are saved in the recipe's photo folder. Backups and library
+archives keep them, with their notes, and **Photo cleanup** never removes them.
 
 ## 17. Projects
 
@@ -1152,8 +1176,9 @@ batch.
 
 Some things are deliberately not in the archive because they describe this
 computer, not the library: the stock movement history, the undo journal, buckets
-and their amounts, suppliers, and photo files themselves. To move those, copy
-the whole folder (Part 9).
+and their amounts, and suppliers. Referenced photos, including Lookbook
+uploads and their notes, are included. To move unreferenced files too, copy the
+whole folder (Part 9).
 
 ---
 
@@ -1169,8 +1194,9 @@ that needs a fix in one list:
 - **Duplicate materials** — two or more rows that look like the same real
   material. Section 26.
 - **Database backup** — no backup yet, or the newest one is old. Section 34.
-- **Unused photo files** — files in the photo folder that no firing test or
-  hero photo points at. **Tools → Photo cleanup…** removes them.
+- **Unused photo files** — files in the photo folder that no firing test,
+  uploaded glaze photo or hero photo points at. **Tools → Photo cleanup…**
+  removes them.
 - **Low stock** — a material at or below its reorder point. Section 9.
 - **Starter aliases** — a starter material missing a name the program ships
   with, such as **Silica 400 mesh**. Section 26.

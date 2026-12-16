@@ -79,6 +79,16 @@ def referenced_photo_paths(conn: sqlite3.Connection) -> set[str]:
         normalized = normalize_path(row["hero_photo"])
         if normalized:
             referenced.add(normalized)
+    try:
+        uploaded = conn.execute(
+            "SELECT photo_path FROM recipe_photos WHERE photo_path != ''"
+        ).fetchall()
+    except sqlite3.DatabaseError:
+        uploaded = []
+    for row in uploaded:
+        normalized = normalize_path(row["photo_path"])
+        if normalized:
+            referenced.add(normalized)
     return referenced
 
 
@@ -113,7 +123,7 @@ def scan_store(data_dir: Path | str) -> list[StoredPhoto]:
 
 
 def orphan_photo_paths(conn: sqlite3.Connection, data_dir: Path | str) -> list[str]:
-    """Stored files no firing test or hero field references, sorted."""
+    """Stored files no firing test, uploaded glaze photo or hero field references."""
     referenced = referenced_photo_paths(conn)
     return sorted(
         photo.relative_path

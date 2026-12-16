@@ -79,7 +79,7 @@ class PhotoCleanupDialog(QDialog):
         self.orphan_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.orphan_table.setAccessibleName("Unreferenced photo files")
         self.orphan_table.setAccessibleDescription(
-            "Files in the photo folder that no firing test or hero photo points at."
+            "Files in the photo folder that no firing test, uploaded glaze photo or hero photo points at."
         )
 
         self.duplicates_label = QLabel(self)
@@ -124,8 +124,9 @@ class PhotoCleanupDialog(QDialog):
         answer = QMessageBox.question(
             self,
             "Delete unreferenced photos?",
-            f"Delete {count} photo file(s) ({size_text}) that no firing test or "
-            "hero photo points at?\n\nFiles still referenced are never touched.",
+            f"Delete {count} photo file(s) ({size_text}) that no firing test, "
+            "uploaded glaze photo or hero photo points at?\n\nFiles still "
+            "referenced are never touched.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )

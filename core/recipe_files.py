@@ -87,7 +87,7 @@ class MissingPhoto:
     """
 
     recipe_id: int
-    firing_test_id: int | None  # None = the recipe's hero photo
+    firing_test_id: int | None  # None = the recipe's hero photo or an uploaded glaze photo
     path: str
 
 
@@ -107,4 +107,9 @@ def missing_photos(conn: sqlite3.Connection) -> list[MissingPhoto]:
     ).fetchall():
         if not resolve_photo_path(conn, row["hero_photo"]).is_file():
             missing.append(MissingPhoto(row["id"], None, row["hero_photo"]))
+    for row in conn.execute(
+        "SELECT recipe_id, photo_path FROM recipe_photos ORDER BY recipe_id, id"
+    ).fetchall():
+        if not resolve_photo_path(conn, row["photo_path"]).is_file():
+            missing.append(MissingPhoto(row["recipe_id"], None, row["photo_path"]))
     return missing

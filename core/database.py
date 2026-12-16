@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -122,6 +122,22 @@ CREATE TABLE IF NOT EXISTS recipe_revisions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_recipe_revisions_recipe ON recipe_revisions(recipe_id, id DESC);
+
+-- ---------------------------------------------------------------------
+-- Glaze Lookbook photos: photos uploaded on the Lookbook page, each with
+-- its own note. The file lives under recipe_files/<recipe_id>/ like the
+-- firing photos; this row is what keeps it referenced (schema 17).
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS recipe_photos (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    recipe_id           INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    photo_path          TEXT NOT NULL,
+    note                TEXT NOT NULL DEFAULT '',
+    created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (recipe_id, photo_path)
+);
+
+CREATE INDEX IF NOT EXISTS idx_recipe_photos_recipe ON recipe_photos(recipe_id, id DESC);
 
 -- ---------------------------------------------------------------------
 -- Phone imports: which recipe each recipe from the phone app became, so

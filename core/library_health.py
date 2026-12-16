@@ -106,7 +106,7 @@ def _backup(db_path: Path, now: datetime | None) -> LibraryCheck:
 
 def _photos(conn: sqlite3.Connection, data_dir: Path) -> LibraryCheck:
     rows = tuple(
-        CheckRow(relative, "No firing test or hero photo points at this file.")
+        CheckRow(relative, "No firing test, uploaded glaze photo or hero photo points at this file.")
         for relative in orphan_photo_paths(conn, data_dir)
     )
     return LibraryCheck(UNUSED_PHOTOS, "Tools → Photo cleanup…", rows)

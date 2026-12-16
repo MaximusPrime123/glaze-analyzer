@@ -102,6 +102,7 @@ from ui.inventory_panel import InventoryPanel
 from ui.inventory_screen import InventoryScreen
 from ui.materials_browser import MaterialsBrowser
 from ui.firing_history_panel import FiringHistoryPanel
+from ui.glaze_lookbook_screen import GlazeLookbookScreen
 from ui.recipe_log_screen import RecipeLogScreen
 from ui.clay_bodies_screen import ClayBodiesScreen
 from ui.buckets_screen import BucketsScreen
@@ -357,10 +358,12 @@ class MainWindow(QMainWindow):
 
         self.recipe_log_screen = RecipeLogScreen(self.conn, self)
         self.recipe_log_screen.recipeOpenRequested.connect(self.open_recipe_by_id)
+        self.glaze_lookbook_screen = GlazeLookbookScreen(self.conn, self)
         # A firing test add/edit/delete changes what the log's "last
         # fired cone/surface/defects" columns should show -- keep them
         # in sync without the log needing its own live cache.
         self.firing_history_panel.firingTestsChanged.connect(self.recipe_log_screen.refresh)
+        self.firing_history_panel.firingTestsChanged.connect(self.glaze_lookbook_screen.refresh)
         # Suggestions for a recorded defect come from the chemistry of the
         # recipe that is loaded (the firing history always belongs to it).
         self.firing_history_panel.set_advice_provider(self._advice_for_firing)
@@ -413,6 +416,7 @@ class MainWindow(QMainWindow):
         side_tabs.addTab(self.recipe_log_screen, "Recipe Log")
         side_tabs.addTab(self.recipe_comparison_screen, "Compare Recipes")
         side_tabs.addTab(self.variants_screen, "Variants")
+        side_tabs.addTab(self.glaze_lookbook_screen, "Glaze Lookbook")
         self.side_tabs = side_tabs
         self.side_tabs.currentChanged.connect(self._on_side_tab_changed)
         saved_tab = self.settings.last_tab()
@@ -914,6 +918,7 @@ class MainWindow(QMainWindow):
         """
         self._reload_recipe_list(select_id=select_id)
         self.recipe_log_screen.refresh()
+        self.glaze_lookbook_screen.refresh()
         self.recipe_comparison_screen.refresh_recipe_list()
         self.kiln_log_screen.refresh()
         self.materials_audit_screen.refresh()

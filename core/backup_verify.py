@@ -84,6 +84,13 @@ def _referenced_photo_paths(conn: sqlite3.Connection) -> list[str]:
     except sqlite3.DatabaseError:
         hero_rows = []
     paths.extend(row["hero_photo"] for row in hero_rows if row["hero_photo"])
+    try:
+        uploaded_rows = conn.execute(
+            "SELECT photo_path FROM recipe_photos WHERE photo_path != ''"
+        ).fetchall()
+    except sqlite3.DatabaseError:
+        uploaded_rows = []
+    paths.extend(row["photo_path"] for row in uploaded_rows if row["photo_path"])
     return paths
 
 
