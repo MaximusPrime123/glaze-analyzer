@@ -528,6 +528,10 @@ change the order of the photos of one firing test; the buttons switch off at
 the ends. The caption and the order are kept when you open the test again, and
 each photo row in the firing form shows its caption after the file name.
 
+A firing result added on the phone also comes into this tab when you import the
+phone file. Section 31 covers the phone file, its photos and its delete
+questions.
+
 ## 13. Kiln log and kiln loads
 
 **Kiln Log tab** is the other view of the same data: every firing test in the
@@ -1184,6 +1188,62 @@ Things to know:
   changed." A good import removes the file, but the copy
   in `data\phone_imports` stays, so that line and that copy are what is left
   of it. Undo does not remove the line; it marks it **undone**.
+
+**Firing results and photos from the phone**
+
+The phone app can add firing results and photos to a saved recipe. The export
+file carries them to this program.
+
+1. On the phone, save the recipe first. The **Firing results** card then shows
+   the **Add a firing** form. Type the date fired, cone fired, atmosphere,
+   surface result, defects and notes. Choose a photo in **Photo**, then tap
+   **Save firing**. The phone shrinks the photo to at most 1600 pixels on its
+   long side and saves it as JPEG.
+2. The phone keeps the firing result and its photo offline. Each result shows
+   under the recipe, newest first. Tap the photo to open it or close it.
+3. Tap **Export…** in **Saved recipes**. The file includes each recipe's firing
+   results and photos. The line under the button says how many firing results
+   went into the file.
+4. Send the file here and use **File → Import phone recipes…** as in the steps
+   above. The import adds each new firing result to its recipe as a firing test
+   in the **Firing History** tab. The photo goes into the recipe's photo folder.
+   This also works when the recipe rows did not change on the phone.
+
+Things to know:
+
+- The import keeps a note of each firing result it has brought in. Importing
+  the same file again adds no second firing result and no second photo. The
+  message then says `Firing results: 1 firing result already here.`
+- The message after an import and the **Earlier imports** line count the firing
+  results, for example `Firing results: 1 firing result added.` **Edit → Undo
+  bulk change…** takes the firing results back with the rest of the import. The
+  photo files stay in the recipe folder. **Tools → Photo cleanup…** finds them
+  later.
+- Defects are split at commas and line breaks. A defect written twice in one
+  firing result is kept once.
+- If a photo cannot be read, the firing result still comes in without a photo.
+- Adding a firing result also moves the recipe's saved time on the phone.
+  Export the file again to send new firing results for a recipe whose rows did
+  not change.
+- If the recipe is kept as it is here (older, or changed here since the last
+  import), its firing results stay out. Tick **Replace?** on that recipe to
+  bring its rows and firing results in.
+- You can change a firing result only in this program, not on the phone. A
+  firing result removed on the phone stays in this program. Deleting a recipe
+  on the phone does not delete it here.
+
+**Remove a firing result on the phone.** Tap **Remove** under a firing result.
+If the firing result has a photo, the phone asks `Delete the firing result from
+2026-12-15 and its photo? This cannot be undone.` Without a photo, the question
+does not name a photo. Tap **OK** to delete the firing result and its photo.
+Tap **Cancel** to keep both.
+
+**Delete a recipe on the phone.** A recipe with no firing results goes at once.
+If the recipe has firing results, the phone asks first, for example `Delete this
+saved recipe with 1 firing result and 1 photo? This cannot be undone.` The
+question counts the firing results and their photos. Tap **OK** to delete the
+recipe, its firing results and their photos. Tap **Cancel** to keep all of
+them.
 
 **Example: a note from the phone**
 
