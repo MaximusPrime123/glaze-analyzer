@@ -42,6 +42,7 @@ FOOTER_POINT = 8
 HEADING_POINT = {1: 22, 2: 15}
 PARAGRAPH_POINT = 5  # space above and below a paragraph, in points
 FOOT_OF_PAGE = 0.75  # a Part heading may not start below this line of a page
+FORCED_SECTION_BREAKS = {"32. Library archive"}  # section headings that start a page
 SHORT_PAGE = 0.5  # a page less full than this needs no page break before it
 MARGINS_MM = (18, 15, 18, 18)  # left, top, right, bottom
 
@@ -72,7 +73,9 @@ def style_blocks(doc: QTextDocument, part_breaks: set[int]) -> None:
             char_format.setFontWeight(QFont.Weight.Bold)
             cursor.mergeCharFormat(char_format)
         block_format = QTextBlockFormat(block.blockFormat())
-        if level == 1 and block.blockNumber() in part_breaks:
+        if (level == 1 and block.blockNumber() in part_breaks) or (
+            level == 2 and block.text().strip() in FORCED_SECTION_BREAKS
+        ):
             block_format.setPageBreakPolicy(
                 QTextBlockFormat.PageBreakFlag.PageBreak_AlwaysBefore
             )
