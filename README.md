@@ -2365,6 +2365,12 @@ them together. **Clear filters** clears the search and every filter. The
 surface, defect and project choices refresh when firings or projects change.
 Firing date boxes accept YYYY-MM-DD and apply on Enter or when the box loses
 focus. Each filter control has an accessible name.
+Each glaze row shows the firing that matched under its name: date fired,
+surface result and defects, plus a count when more than one firing matched.
+Without a firing filter or firing search word, it shows the latest firing. A
+glaze with no firing says **No firings recorded**. The detail view shows the
+matching firing or firings, or the latest firing, with date fired, cone fired,
+atmosphere, surface result, defects and notes.
 **Upload photo…** asks for the file and then for an optional note, copies the
 photo into the recipe's folder and stores the row in `recipe_photos` (schema
 17). A file that is not a readable image is refused before anything is copied.
@@ -2380,7 +2386,7 @@ with a file can be chosen, and removing the main upload clears the main photo.
 editor and clears a sidebar search or project filter that hides it. The new tab
 sits after Variants so earlier saved tab positions do not move.
 
-All 5084 automated checks pass across 93 suites.
+All 5098 automated checks pass across 93 suites.
 
 ## Not built yet / known limitations
 

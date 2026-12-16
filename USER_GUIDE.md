@@ -197,7 +197,7 @@ Twelve tabs, in this order:
 | Recipe Log | Every saved recipe, as a table |
 | Compare Recipes | Two or three recipes side by side |
 | Variants | One recipe and its whole family |
-| Glaze Lookbook | Search glazes, filter by surface, defect, firing date and project, see recipes and photos, manage uploads and the main photo, and open a glaze in the editor |
+| Glaze Lookbook | Search glazes, filter by surface, defect, firing date and project, see firing details, recipes and photos, manage uploads and the main photo, and open a glaze in the editor |
 
 The window remembers which tab you used last, and, if the preference is on,
 which recipe you had open.
@@ -635,11 +635,17 @@ photos.
 - Use **Project** to show glazes from all projects, **Unfiled**, or one
   project.
 - **Clear filters** clears the search and all filters.
+- Each glaze in the list shows the firing that matched under its name: date
+  fired, surface result and defects. If you did not filter by a firing, it
+  shows the latest firing. A glaze with no firing says **No firings recorded**.
 - The list shows a thumbnail beside each glaze that has a photo. A glaze with
   no photo has no thumbnail.
 - Select a glaze to open its recipe and its saved photos. The recipe shows the
-  cone, tags, material amounts and recipe notes. The photos include Lookbook
-  uploads, firing-test photos and the recipe photo, with no duplicates.
+  cone, tags, material amounts and recipe notes. The detail view shows the
+  matching firing or firings, or the latest firing, with date fired, cone
+  fired, atmosphere, surface result, defects and notes. The photos include
+  Lookbook uploads,
+  firing-test photos and the recipe photo, with no duplicates.
 - **Edit recipe** opens the selected glaze in the main recipe editor. If you
   have unsaved changes in the editor, the program asks what to do first.
 - Click a photo in the photo strip, or use **◀ Previous** and **Next ▶**, to

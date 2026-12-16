@@ -386,6 +386,69 @@ try:
         str([g.recipe_id for g in list_glazes(conn, "Spring Tests")]),
     )
 
+    print("== showing the firing that matched ==")
+    unfiltered = {g.recipe_id: g for g in list_glazes(conn)}
+    blue_latest = unfiltered[blue_id]
+    check(
+        "an unfiltered glaze shows its latest firing",
+        not blue_latest.firing_match
+        and len(blue_latest.firing_matches) == 1
+        and blue_latest.firing_matches[0].date_fired == "2026-02-01"
+        and blue_latest.firing_matches[0].surface_result == "Glossy"
+        and blue_latest.firing_matches[0].defects == ("Pinholing",),
+        str(blue_latest.firing_matches),
+    )
+    check(
+        "a glaze with no firing shows no firing details",
+        unfiltered[plain_id].firing_matches == ()
+        and not unfiltered[plain_id].firing_match,
+        str(unfiltered[plain_id]),
+    )
+    matte_blue = next(
+        g for g in list_glazes(conn, surface="Matte") if g.recipe_id == blue_id
+    )
+    check(
+        "a surface filter returns the firing that matched",
+        matte_blue.firing_match
+        and len(matte_blue.firing_matches) == 1
+        and matte_blue.firing_matches[0].date_fired == "2026-01-01"
+        and matte_blue.firing_matches[0].surface_result == "Matte"
+        and matte_blue.firing_matches[0].defects == ("Crazing",)
+        and "Rim crazed" in matte_blue.firing_matches[0].notes,
+        str(matte_blue.firing_matches),
+    )
+    pinholed_blue = next(
+        g for g in list_glazes(conn, "Pinholing") if g.recipe_id == blue_id
+    )
+    check(
+        "a search returns the firing whose details matched",
+        pinholed_blue.firing_match
+        and len(pinholed_blue.firing_matches) == 1
+        and pinholed_blue.firing_matches[0].date_fired == "2026-02-01"
+        and pinholed_blue.firing_matches[0].surface_result == "Glossy"
+        and pinholed_blue.firing_matches[0].defects == ("Pinholing",),
+        str(pinholed_blue.firing_matches),
+    )
+    name_blue = next(
+        g for g in list_glazes(conn, "Blue Ash") if g.recipe_id == blue_id
+    )
+    check(
+        "a name-only search shows the latest firing",
+        not name_blue.firing_match
+        and name_blue.firing_matches[0].date_fired == "2026-02-01",
+        str(name_blue.firing_matches),
+    )
+    mixed_blue = next(
+        g for g in list_glazes(conn, "Pinholed", surface="Matte") if g.recipe_id == blue_id
+    )
+    check(
+        "filter and search show both matching firings when different firings match each",
+        mixed_blue.firing_match
+        and [f.date_fired for f in mixed_blue.firing_matches]
+        == ["2026-02-01", "2026-01-01"],
+        str(mixed_blue.firing_matches),
+    )
+
     print("== cleanup, backup and archive see uploaded photos ==")
     referenced = referenced_photo_paths(conn)
     check("an uploaded photo is referenced", uploaded.path in referenced)
@@ -624,6 +687,16 @@ try:
         check("a glaze with a firing photo shows a thumbnail icon", clear_item is not None and not clear_item.icon().isNull())
         check("a glaze with no photo has no thumbnail icon", plain_item is not None and plain_item.icon().isNull())
         check("the name is next to the thumbnail", blue_item is not None and blue_item.text().startswith("Blue Ash Glaze"))
+        check(
+            "the list shows firing details for each glaze",
+            blue_item is not None
+            and "2026-02-01" in blue_item.text()
+            and "Glossy" in blue_item.text()
+            and "Pinholing" in blue_item.text()
+            and plain_item is not None
+            and "No firings recorded" in plain_item.text(),
+            blue_item.text() if blue_item else "",
+        )
 
         screen.search_edit.setText("clear")
         screen.find_btn.click()
@@ -656,6 +729,15 @@ try:
             screen.surface_combo.currentData() == "Matte"
             and listed_recipe_ids(screen.glaze_list) == {blue_id},
             f"{screen.surface_combo.currentData()!r} / {listed_recipe_ids(screen.glaze_list)}",
+        )
+        filtered_blue_item = list_item_by_recipe(screen.glaze_list, blue_id)
+        check(
+            "the list shows the firing that matched the surface filter",
+            filtered_blue_item is not None
+            and "2026-01-01" in filtered_blue_item.text()
+            and "Matte" in filtered_blue_item.text()
+            and "Crazing" in filtered_blue_item.text(),
+            filtered_blue_item.text() if filtered_blue_item else "",
         )
         screen.defect_combo.setCurrentIndex(screen.defect_combo.findData("Crazing"))
         app.processEvents()
@@ -747,6 +829,15 @@ try:
         screen.search_edit.setText("Pinholed")
         app.processEvents()
         check("Lookbook search finds firing notes", listed_recipe_ids(screen.glaze_list) == {blue_id}, str(listed_recipe_ids(screen.glaze_list)))
+        pinholed_item = list_item_by_recipe(screen.glaze_list, blue_id)
+        check(
+            "the list shows the firing that matched the search",
+            pinholed_item is not None
+            and "2026-02-01" in pinholed_item.text()
+            and "Glossy" in pinholed_item.text()
+            and "Pinholing" in pinholed_item.text(),
+            pinholed_item.text() if pinholed_item else "",
+        )
         screen.search_edit.setText("Spring Tests")
         app.processEvents()
         check("Lookbook search finds a project name", listed_recipe_ids(screen.glaze_list) == {clear_id}, str(listed_recipe_ids(screen.glaze_list)))
@@ -769,6 +860,7 @@ try:
             ("Clear filters", screen.clear_filters_btn),
             ("glaze list", screen.glaze_list),
             ("recipe", screen.recipe_box),
+            ("firing details", screen.firing_details),
             ("photo list", screen.photo_list),
             ("photo note", screen.note_box),
             ("Previous photo", screen.prev_btn),
@@ -796,6 +888,32 @@ try:
         check("an uploaded photo can have its note edited", screen.edit_note_btn.isEnabled())
         check("an uploaded photo can be removed", screen.remove_photo_btn.isEnabled())
         check("edit recipe is enabled for the selected glaze", screen.edit_recipe_btn.isEnabled())
+        check(
+            "the detail view shows the latest firing",
+            "Latest firing" in screen.firing_details.text()
+            and "2026-02-01" in screen.firing_details.text()
+            and "Glossy" in screen.firing_details.text()
+            and "Pinholing" in screen.firing_details.text(),
+            screen.firing_details.text(),
+        )
+        screen.search_edit.setText("Crazing")
+        app.processEvents()
+        check(
+            "the detail view shows the firing that matched the search",
+            "Matching firing" in screen.firing_details.text()
+            and "2026-01-01" in screen.firing_details.text()
+            and "Matte" in screen.firing_details.text()
+            and "Crazing" in screen.firing_details.text(),
+            screen.firing_details.text(),
+        )
+        screen.search_edit.setText("")
+        app.processEvents()
+        check(
+            "clearing the search shows the latest firing again",
+            "Latest firing" in screen.firing_details.text()
+            and "2026-02-01" in screen.firing_details.text(),
+            screen.firing_details.text(),
+        )
         screen.edit_recipe_btn.click()
         check("edit recipe asks the main window to open the selected glaze", edit_requests == [blue_id], str(edit_requests))
         check("a glaze with no main photo says so", screen.main_photo_label.text() == "No main photo.", screen.main_photo_label.text())
@@ -850,6 +968,11 @@ try:
         screen.glaze_list.setCurrentItem(plain_item)
         app.processEvents()
         check("a glaze with no photos says so", "No photos saved" in screen.image_label.text(), screen.image_label.text())
+        check(
+            "a glaze with no firing says so in the detail view",
+            screen.firing_details.text() == "No firings recorded for this glaze.",
+            screen.firing_details.text(),
+        )
         check("its note box says there is no photo", screen.note_box.toPlainText() == "No photo to show a note for.", screen.note_box.toPlainText())
         check("upload is enabled for the selected glaze", screen.upload_btn.isEnabled())
         check("note editing is disabled with no photo", not screen.edit_note_btn.isEnabled())

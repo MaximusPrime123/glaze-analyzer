@@ -39,7 +39,9 @@ from PySide6.QtWidgets import (
 from core import recipe_files
 from core.glaze_lookbook import (
     SOURCE_UPLOAD,
+    GlazeFiringSummary,
     GlazePhoto,
+    GlazeSummary,
     add_photo,
     list_glazes,
     lookbook_filter_options,
@@ -55,6 +57,7 @@ from ui.error_reporting import report_write_failure
 PHOTO_FILE_FILTER = "Images (*.png *.jpg *.jpeg *.gif *.bmp *.webp);;All files (*)"
 LIST_THUMBNAIL_SIZE = 56
 PHOTO_THUMBNAIL_SIZE = 64
+SUMMARY_ROLE = int(Qt.ItemDataRole.UserRole) + 1
 
 
 class GlazeLookbookScreen(QWidget):
@@ -200,6 +203,17 @@ class GlazeLookbookScreen(QWidget):
         self.recipe_box.setAccessibleName("Glaze recipe")
         self.recipe_box.setStyleSheet("background: #fafafa;")
 
+        self.firing_details = QLabel("", self)
+        self.firing_details.setWordWrap(True)
+        self.firing_details.setTextFormat(Qt.TextFormat.PlainText)
+        self.firing_details.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self.firing_details.setStyleSheet(
+            "background: #fafafa; border: 1px solid #ddd; padding: 4px;"
+        )
+        self.firing_details.setAccessibleName("Firing details")
+
         photos_heading = QLabel("<b>Photos</b>", self)
 
         self.photo_counter = QLabel("No photos", self)
@@ -311,6 +325,7 @@ class GlazeLookbookScreen(QWidget):
         detail_layout.addLayout(recipe_header_row)
         detail_layout.addWidget(self.recipe_meta)
         detail_layout.addWidget(self.recipe_box)
+        detail_layout.addWidget(self.firing_details)
         detail_layout.addLayout(photos_header_row)
         detail_layout.addWidget(self.photo_counter)
         detail_layout.addLayout(main_photo_row)
@@ -379,20 +394,28 @@ class GlazeLookbookScreen(QWidget):
         self.glaze_list.blockSignals(True)
         self.glaze_list.clear()
         selected_item: Optional[QListWidgetItem] = None
+        selected_summary: Optional[GlazeSummary] = None
         for entry in entries:
             meta = []
             if entry.target_cone:
                 meta.append(entry.target_cone)
             meta.append(f"{entry.photo_count} photo{'s' if entry.photo_count != 1 else ''}")
-            item = QListWidgetItem(f"{entry.name}\n{' · '.join(meta)}")
+            firing_line = self._firing_list_line(entry)
+            item = QListWidgetItem(
+                f"{entry.name}\n{' · '.join(meta)}\n{firing_line}"
+            )
             item.setData(Qt.ItemDataRole.UserRole, entry.recipe_id)
-            item.setToolTip(f"{entry.name} — {entry.photo_count} photo(s)")
+            item.setData(SUMMARY_ROLE, entry)
+            item.setToolTip(
+                f"{entry.name} — {entry.photo_count} photo(s)\n{firing_line}"
+            )
             icon = self._icon_for(entry.thumbnail_path, LIST_THUMBNAIL_SIZE)
             if icon is not None:
                 item.setIcon(icon)
             self.glaze_list.addItem(item)
             if entry.recipe_id == selected_id:
                 selected_item = item
+                selected_summary = entry
         if selected_item is not None:
             self.glaze_list.setCurrentItem(selected_item)
         else:
@@ -411,11 +434,61 @@ class GlazeLookbookScreen(QWidget):
             )
 
         if selected_item is not None and selected_id is not None:
-            self._show_recipe(selected_id)
+            self._show_recipe(selected_id, selected_summary)
             if selected_photo:
                 self._select_photo_by_path(selected_photo)
         elif selected_id is not None:
             self._clear_details()
+
+    @staticmethod
+    def _defects_text(defects: tuple[str, ...]) -> str:
+        return ", ".join(defects) if defects else "No defects"
+
+    @staticmethod
+    def _firing_list_line(entry: GlazeSummary) -> str:
+        if not entry.firing_matches:
+            return "No firings recorded"
+        firing = entry.firing_matches[0]
+        line = " · ".join(
+            [
+                firing.date_fired or "No date",
+                firing.surface_result or "No surface",
+                GlazeLookbookScreen._defects_text(firing.defects),
+            ]
+        )
+        if len(entry.firing_matches) > 1:
+            line += f" (+{len(entry.firing_matches) - 1} more)"
+        return line
+
+    @staticmethod
+    def _format_firing_detail(firing: GlazeFiringSummary) -> str:
+        facts = [firing.date_fired or "No date"]
+        if firing.cone_fired:
+            cone = firing.cone_fired
+            facts.append(cone if cone.lower().startswith("cone") else f"cone {cone}")
+        if firing.atmosphere:
+            facts.append(firing.atmosphere)
+        lines = [" · ".join(facts)]
+        lines.append(f"Surface: {firing.surface_result or 'Not recorded'}")
+        lines.append(f"Defects: {GlazeLookbookScreen._defects_text(firing.defects)}")
+        if firing.notes:
+            lines.append(f"Notes: {firing.notes}")
+        return "\n".join(lines)
+
+    def _set_firing_details(self, summary: Optional[GlazeSummary]) -> None:
+        if summary is None:
+            self.firing_details.setText("Select a glaze to see firing details.")
+            return
+        if not summary.firing_matches:
+            self.firing_details.setText("No firings recorded for this glaze.")
+            return
+        heading = "Matching firing" if summary.firing_match else "Latest firing"
+        if len(summary.firing_matches) > 1:
+            heading += "s"
+        blocks = [
+            self._format_firing_detail(firing) for firing in summary.firing_matches
+        ]
+        self.firing_details.setText(heading + "\n" + "\n\n".join(blocks))
 
     def _reload_filter_options(self) -> None:
         options = lookbook_filter_options(self._conn)
@@ -508,9 +581,11 @@ class GlazeLookbookScreen(QWidget):
         if recipe_id is None:
             self._clear_details()
             return
-        self._show_recipe(int(recipe_id))
+        self._show_recipe(int(recipe_id), current.data(SUMMARY_ROLE))
 
-    def _show_recipe(self, recipe_id: int) -> None:
+    def _show_recipe(
+        self, recipe_id: int, summary: Optional[GlazeSummary] = None
+    ) -> None:
         recipe = get_recipe(self._conn, recipe_id)
         if recipe is None:
             self._clear_details()
@@ -540,6 +615,7 @@ class GlazeLookbookScreen(QWidget):
         if recipe.notes.strip():
             lines.extend(["", "Recipe notes:", recipe.notes.strip()])
         self.recipe_box.setPlainText("\n".join(lines))
+        self._set_firing_details(summary)
 
         self._photos = photo_entries_for_recipe(self._conn, recipe_id)
         self.photo_list.blockSignals(True)
@@ -571,6 +647,7 @@ class GlazeLookbookScreen(QWidget):
         self.recipe_title.setText("Select a glaze")
         self.recipe_meta.setText("")
         self.recipe_box.clear()
+        self._set_firing_details(None)
         self.photo_list.blockSignals(True)
         self.photo_list.clear()
         self.photo_list.blockSignals(False)
