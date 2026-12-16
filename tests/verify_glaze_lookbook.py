@@ -59,9 +59,11 @@ from core.models import (
     set_recipe_hero_photo,
 )
 from core.photo_store import orphan_photo_paths, referenced_photo_paths
+from core.projects import add_project, set_recipe_project
 from core.recipe_files import data_dir
 from core.undo_journal import record_undo_point, restore_point
 from support import seeded_conn
+import ui.main_window as main_window_module
 from ui.glaze_lookbook_screen import GlazeLookbookScreen
 from ui.main_window import MainWindow
 from ui.settings import AppSettings
@@ -421,10 +423,13 @@ try:
     screen.resize(760, 760)
     screen.show()
     app.processEvents()
+    edit_requests: list[int] = []
+    screen.recipeOpenRequested.connect(edit_requests.append)
     try:
         check("the screen lists every glaze", screen.glaze_list.count() == 3, str(screen.glaze_list.count()))
         check("no glaze starts selected", screen.glaze_list.currentRow() == -1, str(screen.glaze_list.currentRow()))
         check("upload is disabled before a glaze is selected", not screen.upload_btn.isEnabled())
+        check("edit recipe is disabled before a glaze is selected", not screen.edit_recipe_btn.isEnabled())
         check("note editing is disabled before a glaze is selected", not screen.edit_note_btn.isEnabled())
         check("removing a photo is disabled before a glaze is selected", not screen.remove_photo_btn.isEnabled())
         check("the detail area starts with a prompt", screen.recipe_title.text() == "Select a glaze", screen.recipe_title.text())
@@ -454,6 +459,7 @@ try:
             ("Previous photo", screen.prev_btn),
             ("Next photo", screen.next_btn),
             ("Upload photo", screen.upload_btn),
+            ("Edit recipe", screen.edit_recipe_btn),
             ("Edit note", screen.edit_note_btn),
             ("Remove photo", screen.remove_photo_btn),
         ):
@@ -471,6 +477,9 @@ try:
         check("the first photo is loaded", not screen.image_label.pixmap().isNull())
         check("an uploaded photo can have its note edited", screen.edit_note_btn.isEnabled())
         check("an uploaded photo can be removed", screen.remove_photo_btn.isEnabled())
+        check("edit recipe is enabled for the selected glaze", screen.edit_recipe_btn.isEnabled())
+        screen.edit_recipe_btn.click()
+        check("edit recipe asks the main window to open the selected glaze", edit_requests == [blue_id], str(edit_requests))
 
         screen.photo_list.setCurrentRow(1)
         app.processEvents()
@@ -714,6 +723,92 @@ try:
         labels = [window.side_tabs.tabText(i) for i in range(window.side_tabs.count())]
         check("the main window has a Glaze Lookbook tab", "Glaze Lookbook" in labels, str(labels))
         check("the tab is the last one, so old saved tab positions do not shift", labels[-1] == "Glaze Lookbook", str(labels))
+
+        lookbook_item = list_item_by_recipe(window.glaze_lookbook_screen.glaze_list, plain_id)
+        check("the main window's Lookbook lists the plain glaze", lookbook_item is not None)
+        window.glaze_lookbook_screen.glaze_list.setCurrentItem(lookbook_item)
+        app.processEvents()
+        window.glaze_lookbook_screen.edit_recipe_btn.click()
+        app.processEvents()
+        check(
+            "Edit recipe opens the selected glaze in the main editor",
+            window.current_recipe_id == plain_id
+            and window.editor.name_edit.text() == "Plain Test",
+            f"{window.current_recipe_id} / {window.editor.name_edit.text()}",
+        )
+        window.open_recipe_by_id(clear_id)
+        window.recipe_search.setText("zzzz-no-match")
+        check("the sidebar search hides every glaze", window.recipe_list.count() == 0, str(window.recipe_list.count()))
+        window.glaze_lookbook_screen.glaze_list.setCurrentItem(lookbook_item)
+        app.processEvents()
+        window.glaze_lookbook_screen.edit_recipe_btn.click()
+        app.processEvents()
+        check(
+            "Edit recipe clears a sidebar search that hides the glaze",
+            window.recipe_search.text() == ""
+            and window.current_recipe_id == plain_id
+            and window.recipe_list.count() == 3,
+            f"{window.recipe_search.text()!r} / {window.current_recipe_id} / {window.recipe_list.count()}",
+        )
+
+        window.open_recipe_by_id(clear_id)
+        window.editor.name_edit.setText("Changed clear")
+        window.recipe_search.setText("zzzz-no-match")
+        window.glaze_lookbook_screen.glaze_list.setCurrentItem(lookbook_item)
+        app.processEvents()
+        with patch(
+            "ui.main_window.ask_unsaved_changes",
+            return_value=main_window_module.UNSAVED_CANCEL,
+        ):
+            window.glaze_lookbook_screen.edit_recipe_btn.click()
+        app.processEvents()
+        check(
+            "cancelling Edit recipe keeps the recipe and the sidebar search",
+            window.current_recipe_id == clear_id
+            and window.editor.name_edit.text() == "Changed clear"
+            and window.recipe_search.text() == "zzzz-no-match"
+            and window.recipe_list.count() == 0,
+            f"{window.current_recipe_id} / {window.editor.name_edit.text()!r} / {window.recipe_search.text()!r} / {window.recipe_list.count()}",
+        )
+        with patch(
+            "ui.main_window.ask_unsaved_changes",
+            return_value=main_window_module.UNSAVED_DISCARD,
+        ):
+            window.glaze_lookbook_screen.edit_recipe_btn.click()
+        app.processEvents()
+        check(
+            "discarding changes opens the glaze and clears the sidebar search",
+            window.current_recipe_id == plain_id
+            and window.editor.name_edit.text() == "Plain Test"
+            and window.recipe_search.text() == "",
+            f"{window.current_recipe_id} / {window.editor.name_edit.text()!r} / {window.recipe_search.text()!r}",
+        )
+
+        project_id = add_project(window.conn, "Lookbook filter project")
+        set_recipe_project(window.conn, clear_id, project_id)
+        window._refresh_project_filter()
+        window._reload_recipe_list()
+        window._select_recipe_silently(window.current_recipe_id)
+        window.project_filter.setCurrentIndex(window.project_filter.findData(project_id))
+        app.processEvents()
+        window.open_recipe_by_id(clear_id)
+        check(
+            "the project filter hides other glazes from the sidebar",
+            window.recipe_list.count() == 1 and window.current_recipe_id == clear_id,
+            f"{window.recipe_list.count()} / {window.current_recipe_id}",
+        )
+        window.glaze_lookbook_screen.glaze_list.setCurrentItem(lookbook_item)
+        app.processEvents()
+        window.glaze_lookbook_screen.edit_recipe_btn.click()
+        app.processEvents()
+        check(
+            "Edit recipe clears a project filter that hides the glaze",
+            window.project_filter.currentData() == "all"
+            and window.current_recipe_id == plain_id
+            and window.recipe_list.count() == 3,
+            f"{window.project_filter.currentData()!r} / {window.current_recipe_id} / {window.recipe_list.count()}",
+        )
+
         calls: list[str] = []
         original = window.glaze_lookbook_screen.refresh
         window.glaze_lookbook_screen.refresh = lambda *_a: calls.append("refresh")

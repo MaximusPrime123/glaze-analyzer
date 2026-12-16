@@ -6,7 +6,8 @@ The notes box under the photo always belongs to the photo on screen, including
 firing-test captions and notes typed when a photo is uploaded. The upload
 button copies a new photo into the recipe's folder and asks for an optional
 note before saving it. Uploaded photos also have buttons to edit their note
-and to remove them after a confirmation.
+and to remove them after a confirmation. Edit recipe opens the selected glaze
+in the main recipe editor.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QImageReader, QPixmap
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -52,6 +53,8 @@ PHOTO_THUMBNAIL_SIZE = 64
 
 
 class GlazeLookbookScreen(QWidget):
+    recipeOpenRequested = Signal(int)  # recipe_id
+
     def __init__(self, conn, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self._conn = conn
@@ -103,6 +106,15 @@ class GlazeLookbookScreen(QWidget):
         self.recipe_title.setWordWrap(True)
         self.recipe_title.setStyleSheet("font-size: 14px; font-weight: 600;")
         self.recipe_title.setAccessibleName("Selected glaze")
+
+        self.edit_recipe_btn = QPushButton("Edit recipe", self)
+        self.edit_recipe_btn.setAccessibleName("Edit recipe in the main editor")
+        self.edit_recipe_btn.setToolTip("Open this glaze in the recipe editor")
+        self.edit_recipe_btn.clicked.connect(self._on_edit_recipe)
+
+        recipe_header_row = QHBoxLayout()
+        recipe_header_row.addWidget(self.recipe_title, stretch=1)
+        recipe_header_row.addWidget(self.edit_recipe_btn)
 
         self.recipe_meta = QLabel("", self)
         self.recipe_meta.setWordWrap(True)
@@ -195,7 +207,7 @@ class GlazeLookbookScreen(QWidget):
         detail_panel = QWidget(self)
         detail_layout = QVBoxLayout(detail_panel)
         detail_layout.setContentsMargins(0, 0, 0, 0)
-        detail_layout.addWidget(self.recipe_title)
+        detail_layout.addLayout(recipe_header_row)
         detail_layout.addWidget(self.recipe_meta)
         detail_layout.addWidget(self.recipe_box)
         detail_layout.addLayout(photos_header_row)
@@ -295,6 +307,7 @@ class GlazeLookbookScreen(QWidget):
             return
         self._recipe_id = recipe_id
         self.upload_btn.setEnabled(True)
+        self.edit_recipe_btn.setEnabled(True)
         self.recipe_title.setText(recipe.name)
 
         meta = []
@@ -342,6 +355,7 @@ class GlazeLookbookScreen(QWidget):
         self._photo_index = -1
         self._current_pixmap = None
         self.upload_btn.setEnabled(False)
+        self.edit_recipe_btn.setEnabled(False)
         self.recipe_title.setText("Select a glaze")
         self.recipe_meta.setText("")
         self.recipe_box.clear()
@@ -495,6 +509,10 @@ class GlazeLookbookScreen(QWidget):
             return
         self.refresh()
         self._select_photo_by_path(stored.path)
+
+    def _on_edit_recipe(self) -> None:
+        if self._recipe_id is not None:
+            self.recipeOpenRequested.emit(self._recipe_id)
 
     def _selected_uploaded_photo(self) -> Optional[GlazePhoto]:
         if self._recipe_id is None or not (0 <= self._photo_index < len(self._photos)):

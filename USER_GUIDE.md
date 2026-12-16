@@ -197,7 +197,7 @@ Twelve tabs, in this order:
 | Recipe Log | Every saved recipe, as a table |
 | Compare Recipes | Two or three recipes side by side |
 | Variants | One recipe and its whole family |
-| Glaze Lookbook | Search glazes, see recipes and photos, add photos with notes, and edit or remove uploads |
+| Glaze Lookbook | Search glazes, see recipes and photos, manage uploads, and open a glaze in the editor |
 
 The window remembers which tab you used last, and, if the preference is on,
 which recipe you had open.
@@ -629,6 +629,8 @@ shows chemistry and the last firing, so a family of tests reads as one story.
 - Select a glaze to open its recipe and its saved photos. The recipe shows the
   cone, tags, material amounts and recipe notes. The photos include Lookbook
   uploads, firing-test photos and the recipe photo, with no duplicates.
+- **Edit recipe** opens the selected glaze in the main recipe editor. If you
+  have unsaved changes in the editor, the program asks what to do first.
 - Click a photo in the photo strip, or use **◀ Previous** and **Next ▶**, to
   change the large photo. The **Photo note** box under the photo changes with
   it. An uploaded photo shows the note typed at upload. A firing photo shows its

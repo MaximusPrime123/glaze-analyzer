@@ -58,7 +58,7 @@ glaze_analyzer/
     firing_test_dialog.py                     # add/edit one test-firing record, incl. photos (Qt, Phase 5)
     firing_history_panel.py                    # firing-test history for the loaded recipe (Qt, Phase 5)
     photo_gallery.py                             # cross-firing-test photo viewer w/ prev/next (Qt, post-Phase-5)
-    glaze_lookbook_screen.py                      # searchable glaze list with thumbnails, photos, notes, upload, edit and remove (Qt)
+    glaze_lookbook_screen.py                      # searchable glaze list with thumbnails, photos, upload, edit, remove and open in editor (Qt)
     recipe_log_logic.py                         # search/filter logic for the Recipe Log -- pure, no Qt (Phase 5)
     recipe_log_screen.py                         # searchable/filterable log of every saved recipe (Qt, Phase 5)
     main_window.py                                # ties it all together + owns the DB connection (Qt)
@@ -2363,10 +2363,12 @@ Uploaded photos count as referenced for cleanup, backups and library archives,
 and each new control has an accessible name. **Edit note…** changes an uploaded
 photo's note, and **Remove photo…** deletes an uploaded photo and its file after
 a confirmation; the file stays when another record still points at it. Those
-two buttons are off for firing photos. The new tab sits after Variants so
-earlier saved tab positions do not move.
+two buttons are off for firing photos. **Edit recipe** opens the selected glaze
+in the main recipe editor and clears a sidebar search or project filter that
+hides it. The new tab sits after Variants so earlier saved tab positions do not
+move.
 
-All 4998 automated checks pass across 93 suites.
+All 5010 automated checks pass across 93 suites.
 
 ## Not built yet / known limitations
 

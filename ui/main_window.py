@@ -359,6 +359,7 @@ class MainWindow(QMainWindow):
         self.recipe_log_screen = RecipeLogScreen(self.conn, self)
         self.recipe_log_screen.recipeOpenRequested.connect(self.open_recipe_by_id)
         self.glaze_lookbook_screen = GlazeLookbookScreen(self.conn, self)
+        self.glaze_lookbook_screen.recipeOpenRequested.connect(self.open_recipe_by_id)
         # A firing test add/edit/delete changes what the log's "last
         # fired cone/surface/defects" columns should show -- keep them
         # in sync without the log needing its own live cache.
@@ -930,6 +931,18 @@ class MainWindow(QMainWindow):
         if shown is not None:
             self.variants_screen.set_recipe(shown)
 
+    def _apply_sidebar_filters(self, search_text: str, project_choice) -> None:
+        """Set the sidebar search and project filter, then reload its list."""
+        self.recipe_search.blockSignals(True)
+        self.recipe_search.setText(search_text)
+        self.recipe_search.blockSignals(False)
+        self.project_filter.blockSignals(True)
+        index = self.project_filter.findData(project_choice)
+        self.project_filter.setCurrentIndex(index if index >= 0 else 0)
+        self.project_filter.blockSignals(False)
+        self._reload_recipe_list()
+        self._select_recipe_silently(self.current_recipe_id)
+
     def open_recipe_by_id(self, recipe_id: int) -> None:
         """Selects the given recipe in the sidebar, which fires
         currentItemChanged -> _on_recipe_selected and does the actual
@@ -937,10 +950,27 @@ class MainWindow(QMainWindow):
         for the Recipe Log tab's "Open"/double-click actions, so both
         paths load a recipe exactly the same way."""
         item = self._find_recipe_item(recipe_id)
+        restore_search: Optional[str] = None
+        restore_project = None
         if item is None:
-            self.statusBar().showMessage(f"Recipe {recipe_id} not found.", 4000)
-            return
+            if get_recipe(self.conn, recipe_id) is None:
+                self.statusBar().showMessage(f"Recipe {recipe_id} not found.", 4000)
+                return
+            # The recipe exists, but the sidebar's search or project filter
+            # hides it. Clear both so the requested recipe can be selected.
+            restore_search = self.recipe_search.text()
+            restore_project = self.project_filter.currentData()
+            self._apply_sidebar_filters("", "all")
+            item = self._find_recipe_item(recipe_id)
+            if item is None:
+                self._apply_sidebar_filters(restore_search, restore_project)
+                self.statusBar().showMessage(f"Recipe {recipe_id} not found.", 4000)
+                return
         self.recipe_list.setCurrentItem(item)
+        if restore_search is not None and self.current_recipe_id != recipe_id:
+            # The unsaved-changes prompt cancelled the switch. Put the
+            # sidebar filters back as they were.
+            self._apply_sidebar_filters(restore_search, restore_project)
 
     def _confirm_editor_not_lost(self) -> bool:
         """True when it is safe to replace what the editor is showing.
