@@ -448,6 +448,16 @@ try:
         == ["2026-02-01", "2026-01-01"],
         str(mixed_blue.firing_matches),
     )
+    spread_blue = next(
+        g for g in list_glazes(conn, "Rim Pinholed", surface="Matte") if g.recipe_id == blue_id
+    )
+    check(
+        "filter and a search spread across firings show both firings",
+        spread_blue.firing_match
+        and [f.date_fired for f in spread_blue.firing_matches]
+        == ["2026-02-01", "2026-01-01"],
+        str(spread_blue.firing_matches),
+    )
 
     print("== cleanup, backup and archive see uploaded photos ==")
     referenced = referenced_photo_paths(conn)

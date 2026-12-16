@@ -492,7 +492,8 @@ class ExportSummary:
         row_noun = "row" if self.rows == 1 else "rows"
         text = (
             f"Sent {self.recipes} {recipe_noun} ({self.rows} {row_noun}) to "
-            f"{name}. Open it in the phone app. Your library does not change."
+            f"{name}. Choose it in the phone app under Recipes from the desktop. "
+            "Your library does not change."
         )
         if self.no_rows:
             text += (

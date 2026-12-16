@@ -26,7 +26,7 @@ glaze_analyzer/
     database.py             # SQLite schema + connection setup + migrations (Phase 1, extended every phase since)
     models.py                # dataclasses + CRUD repository functions (Phase 1, extended every phase since)
     recipe_files.py           # per-recipe on-disk folder for firing-test photos (Phase 5)
-    glaze_lookbook.py        # glaze search, combined photo list, upload, edit, remove and main photo
+    glaze_lookbook.py        # glaze search and filters, firing details, combined photo list, upload, edit, remove and main photo
     phone_import.py           # the phone app's recipe file -> planned recipes (schema 8)
     seed_data.py                # ~90 common studio materials with oxide analyses (Phase 1)
     seed.py                      # idempotent seeding logic (Phase 1)
@@ -58,7 +58,7 @@ glaze_analyzer/
     firing_test_dialog.py                     # add/edit one test-firing record, incl. photos (Qt, Phase 5)
     firing_history_panel.py                    # firing-test history for the loaded recipe (Qt, Phase 5)
     photo_gallery.py                             # cross-firing-test photo viewer w/ prev/next (Qt, post-Phase-5)
-    glaze_lookbook_screen.py                      # searchable glaze list with thumbnails, photos, upload, edit, remove, main photo and open in editor (Qt)
+    glaze_lookbook_screen.py                      # searchable/filterable glaze list with firing details, thumbnails, photos, upload, edit, remove, main photo and open in editor (Qt)
     recipe_log_logic.py                         # search/filter logic for the Recipe Log -- pure, no Qt (Phase 5)
     recipe_log_screen.py                         # searchable/filterable log of every saved recipe (Qt, Phase 5)
     main_window.py                                # ties it all together + owns the DB connection (Qt)
@@ -70,7 +70,7 @@ glaze_analyzer/
     verify_phase5_logic.py    # validation suite for recipe_log_logic.py
     verify_phone_import.py    # the phone app's recipe file: read, plan, import
     verify_phone_import_dialog.py  # the import window: table, button, press
-    verify_glaze_lookbook.py    # glaze search, photo thumbs, notes, upload, edit, remove and main photo
+    verify_glaze_lookbook.py    # glaze search/filters, firing details, photo thumbs, notes, upload, edit, remove and main photo
   main.py              # Phase 3 desktop app entry point: `python main.py`
   init_db.py           # CLI: creates + seeds data/glaze_analyzer.db
   requirements.txt
@@ -2310,10 +2310,11 @@ and the bars reach the rest.
 
 The six follow-ups from that pass are in. **Send my recipes to the phone...**
 inside the phone import window writes the `glaze-phone-recipes` file the
-importer reads (`build_export` / `write_export` in `core/phone_import.py`),
-records each recipe it sends in `phone_imports` through `_remember`, and so
-reports a recipe changed here after an export as a conflict instead of
-overwriting it. **Find analysis** on the add and edit material forms matches a
+phone app reads under **Recipes from the desktop** (`build_export` /
+`write_export` in `core/phone_import.py`), records each recipe it sends in
+`phone_imports` through `_remember`, and so reports a recipe changed here after
+an export as a conflict instead of overwriting it.
+**Find analysis** on the add and edit material forms matches a
 typed name against this library and the starter list (`core/material_lookup.py`)
 and fills the oxide rows, the LOI and the category. **File -> Recipe history...**
 now compares two saves side by side: `compare_snapshots` returns one row per
@@ -2386,7 +2387,7 @@ with a file can be chosen, and removing the main upload clears the main photo.
 editor and clears a sidebar search or project filter that hides it. The new tab
 sits after Variants so earlier saved tab positions do not move.
 
-All 5098 automated checks pass across 93 suites.
+All 5099 automated checks pass across 93 suites.
 
 ## Not built yet / known limitations
 

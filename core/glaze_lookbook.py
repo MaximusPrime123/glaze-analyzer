@@ -294,10 +294,7 @@ def _matched_firings(
         if firing_words and any(word in text for word in firing_words)
     ]
     if has_firing_filter:
-        both = [index for index in filtered_indexes if index in search_indexes]
-        if both:
-            chosen = both
-        elif search_indexes:
+        if search_indexes:
             chosen = sorted(set(filtered_indexes) | set(search_indexes))
         else:
             chosen = filtered_indexes

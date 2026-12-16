@@ -954,9 +954,13 @@ and press **Send my recipes to the phone…**. The window asks where to save a
 file named `desktop-recipes-YYYY-MM-DD.json`, then writes the recipes it can. A
 row with no amount and a recipe with no rows are left out, and the window says
 how many recipes it wrote and how many it left out. Send that file to the
-phone. If you change a recipe here after the export, your copy is kept when
-that file comes back: the window shows it as changed here since the last
-import.
+phone. On the phone, open **Recipes from the desktop** and choose the file. The
+phone adds new recipes and keeps its saved recipes. If a saved recipe on the
+phone differs from the file, the phone asks before replacing it. The file
+carries no material analyses, so choose your desktop database on the phone too
+if you use your own materials. If you change a recipe here after the export,
+your copy is kept when that file comes back: the window shows it as changed
+here since the last import.
 
 1. On the phone, open **Saved recipes** and tap **Export…**. The phone saves a
    file named `phone-recipes-YYYY-MM-DD.json`. Before it writes the file, the
