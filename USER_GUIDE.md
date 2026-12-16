@@ -197,7 +197,7 @@ Twelve tabs, in this order:
 | Recipe Log | Every saved recipe, as a table |
 | Compare Recipes | Two or three recipes side by side |
 | Variants | One recipe and its whole family |
-| Glaze Lookbook | Search glazes, see recipes and photos, manage uploads and the main photo, and open a glaze in the editor |
+| Glaze Lookbook | Search glazes, filter by surface, defect, firing date and project, see recipes and photos, manage uploads and the main photo, and open a glaze in the editor |
 
 The window remembers which tab you used last, and, if the preference is on,
 which recipe you had open.
@@ -619,11 +619,22 @@ to a class. The page says **Saved** and the file name when it is written.
 and triaxial children, and anything you linked with **Set parent…**. Each row
 shows chemistry and the last firing, so a family of tests reads as one story.
 
-**Glaze Lookbook tab** searches your saved glazes and shows their photos.
+**Glaze Lookbook tab** searches and filters your saved glazes and shows their
+photos.
 
 - Type in the search box and press **Find** or Enter. It searches the glaze
-  name, cone, tags and material names. Leave the box empty and press **Find** to
-  list every glaze again.
+  name, target cone, tags, material names, project name and firing results:
+  date fired, cone fired, atmosphere, surface, defects and firing notes. Every
+  word must match. Leave the box empty and press **Find** to list every glaze
+  again.
+- Use **Surface** and **Defect** to show glazes with a firing that has that
+  surface result or defect. Both filters must match the same firing.
+- Use **Fired** from and to dates to show glazes with a firing in that date
+  range. Type dates as YYYY-MM-DD and press Enter or leave the box. Leave one
+  box empty to filter only one end. Both end dates are included.
+- Use **Project** to show glazes from all projects, **Unfiled**, or one
+  project.
+- **Clear filters** clears the search and all filters.
 - The list shows a thumbnail beside each glaze that has a photo. A glaze with
   no photo has no thumbnail.
 - Select a glaze to open its recipe and its saved photos. The recipe shows the

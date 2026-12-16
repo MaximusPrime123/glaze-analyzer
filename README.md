@@ -2349,13 +2349,22 @@ accessible name, such as "Recipes to tick for comparison", "Clay bodies to
 tick for comparison" and "Glaze fit on each clay body", so a screen reader can
 tell recipes and clay bodies apart.
 **Glaze Lookbook adds a searchable photo page.** `ui.glaze_lookbook_screen.py`
-lists every saved glaze with a **Find** search over name, cone, tags and
-materials. A glaze with a photo shows a thumbnail beside its name, using its
-hero photo first and then its first saved photo. Selecting a glaze shows its
-recipe and all its photos: Lookbook uploads, firing-test photos and the hero
-photo, without duplicates. The **Photo note** box under the photo changes with
-each photo selected from the strip or the Previous/Next buttons. Firing photos
-use their caption; uploaded photos use the note typed during upload.
+lists every saved glaze with a **Find** search over name, target cone, tags,
+material names, project name and firing results: date fired, cone fired,
+atmosphere, surface, defects and firing notes. A glaze with a photo shows a
+thumbnail beside its name, using its hero photo first and then its first saved
+photo. Selecting a glaze shows its recipe and all its photos: Lookbook uploads,
+firing-test photos and the hero photo, without duplicates. The **Photo note**
+box under the photo changes with each photo selected from the strip or the
+Previous/Next buttons. Firing photos use their caption; uploaded photos use the
+note typed during upload.
+Below the search are filters for **Surface**, **Defect**, **Fired** date range
+and **Project** (all, Unfiled or one project). Surface, defect and date filters
+must match one firing of the glaze, so two different firings cannot satisfy
+them together. **Clear filters** clears the search and every filter. The
+surface, defect and project choices refresh when firings or projects change.
+Firing date boxes accept YYYY-MM-DD and apply on Enter or when the box loses
+focus. Each filter control has an accessible name.
 **Upload photo…** asks for the file and then for an optional note, copies the
 photo into the recipe's folder and stores the row in `recipe_photos` (schema
 17). A file that is not a readable image is refused before anything is copied.
@@ -2371,7 +2380,7 @@ with a file can be chosen, and removing the main upload clears the main photo.
 editor and clears a sidebar search or project filter that hides it. The new tab
 sits after Variants so earlier saved tab positions do not move.
 
-All 5037 automated checks pass across 93 suites.
+All 5084 automated checks pass across 93 suites.
 
 ## Not built yet / known limitations
 

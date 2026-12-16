@@ -1,7 +1,7 @@
 """
-Glaze Lookbook: search glazes, gather each glaze's photos, add photos with a
-note, edit or remove uploaded photos, and choose an uploaded photo as the
-recipe's main photo.
+Glaze Lookbook: search glazes, filter them by how they fired, gather each
+glaze's photos, add photos with a note, edit or remove uploaded photos, and
+choose an uploaded photo as the recipe's main photo.
 
 A recipe's photos can come from three places: photos uploaded on the Lookbook
 page (`recipe_photos`, schema 17), photos attached to its firing tests, and its
@@ -14,6 +14,7 @@ No Qt imports here: the screen and the tests both use these helpers directly.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,6 +24,7 @@ from core import recipe_files
 from core.firing_photos import photo_entries
 from core.models import list_firing_tests, list_recipes, set_recipe_hero_photo
 from core.photo_store import normalize_path
+from core.projects import list_projects, recipe_project_map
 
 # Long enough for a useful paragraph about a tile, short enough that a stray
 # paste cannot fill the database with a single note.
@@ -61,6 +63,15 @@ class GlazeSummary:
     target_cone: str = ""
     photo_count: int = 0
     thumbnail_path: str = ""
+
+
+@dataclass(frozen=True)
+class LookbookFilterOptions:
+    """Choices offered by the Lookbook's filter controls."""
+
+    surfaces: tuple[str, ...] = ()
+    defects: tuple[str, ...] = ()
+    projects: tuple[tuple[int, str], ...] = ()
 
 
 def clean_note(text: str) -> str:
@@ -167,15 +178,75 @@ def _thumbnail_for(
     return ""
 
 
-def list_glazes(conn: sqlite3.Connection, search_text: str = "") -> list[GlazeSummary]:
-    """Search the library's glazes.
+def _stored_defects(raw: object) -> list[str]:
+    """Read one firing's defects JSON, tolerating a missing or bad value."""
+    try:
+        parsed = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [str(item).strip() for item in parsed if str(item).strip()]
 
-    The search is a case-insensitive substring match on the glaze name, cone,
-    tags and material names. Every word typed must match somewhere, so
-    "cone 6 clear" narrows the list instead of failing on one exact phrase.
-    An empty search lists every saved glaze.
+
+def lookbook_filter_options(conn: sqlite3.Connection) -> LookbookFilterOptions:
+    """Distinct surfaces, defects and projects for the Lookbook filters."""
+    surfaces: set[str] = set()
+    for row in conn.execute(
+        "SELECT DISTINCT surface_result FROM firing_tests"
+    ).fetchall():
+        value = str(row["surface_result"] or "").strip()
+        if value:
+            surfaces.add(value)
+
+    defects: set[str] = set()
+    for row in conn.execute("SELECT defects FROM firing_tests").fetchall():
+        for value in _stored_defects(row["defects"]):
+            defects.add(value)
+
+    projects = tuple(
+        (int(project.id), project.name)
+        for project in list_projects(conn)
+        if project.id is not None
+    )
+    return LookbookFilterOptions(
+        surfaces=tuple(sorted(surfaces, key=str.casefold)),
+        defects=tuple(sorted(defects, key=str.casefold)),
+        projects=projects,
+    )
+
+
+def list_glazes(
+    conn: sqlite3.Connection,
+    search_text: str = "",
+    *,
+    surface: str = "",
+    defect: str = "",
+    fired_from: str = "",
+    fired_to: str = "",
+    project_id: Optional[int] = None,
+    unfiled_only: bool = False,
+) -> list[GlazeSummary]:
+    """Search and filter the library's glazes.
+
+    The search is a case-insensitive substring match on the glaze name, target
+    cone, tags, material names, project name and each firing's date, cone,
+    atmosphere, surface, defects and notes. Every word typed must match
+    somewhere, so "cone 6 clear" narrows the list instead of failing on one
+    exact phrase.
+
+    The optional filters keep glazes whose firing tests include one firing that
+    matches all selected surface, defect and firing-date bounds. Dates are
+    inclusive ISO strings (YYYY-MM-DD). `project_id` keeps one project's glazes,
+    and `unfiled_only` keeps glazes with no project. An empty search with no
+    filters lists every saved glaze.
     """
     words = [word for word in (search_text or "").lower().split() if word]
+    surface_wanted = (surface or "").strip().casefold()
+    defect_wanted = (defect or "").strip().casefold()
+    from_bound = (fired_from or "").strip()
+    to_bound = (fired_to or "").strip()
+    has_firing_filter = bool(surface_wanted or defect_wanted or from_bound or to_bound)
 
     materials_by_recipe: dict[int, list[str]] = {}
     rows = conn.execute(
@@ -191,28 +262,86 @@ def list_glazes(conn: sqlite3.Connection, search_text: str = "") -> list[GlazeSu
             str(row["material_name"])
         )
 
+    projects_by_recipe = recipe_project_map(conn)
+    project_names = {
+        int(project.id): project.name
+        for project in list_projects(conn)
+        if project.id is not None
+    }
+
     entries: list[GlazeSummary] = []
     for recipe in list_recipes(conn):
         if recipe.id is None:
             continue
+        recipe_id = int(recipe.id)
+        recipe_project_id = projects_by_recipe.get(recipe_id)
+        if unfiled_only and recipe_project_id is not None:
+            continue
+        if not unfiled_only and project_id is not None and recipe_project_id != project_id:
+            continue
+        project_name = (
+            project_names.get(recipe_project_id, "")
+            if recipe_project_id is not None
+            else ""
+        )
+
+        firing_tests = list_firing_tests(conn, recipe_id)
+        firing_parts: list[str] = []
+        for firing in firing_tests:
+            firing_parts.extend(
+                [
+                    firing.date_fired or "",
+                    firing.cone_fired or "",
+                    firing.atmosphere or "",
+                    firing.surface_result or "",
+                    " ".join(firing.defects),
+                    firing.notes or "",
+                ]
+            )
         searchable = " ".join(
             [
                 recipe.name or "",
                 recipe.target_cone or "",
                 recipe.tags or "",
-                " ".join(materials_by_recipe.get(int(recipe.id), [])),
+                project_name,
+                " ".join(materials_by_recipe.get(recipe_id, [])),
+                " ".join(firing_parts),
             ]
         ).lower()
         if words and not all(word in searchable for word in words):
             continue
-        photos = photo_entries_for_recipe(conn, int(recipe.id))
+
+        if has_firing_filter:
+            matched_firing = False
+            for firing in firing_tests:
+                if (
+                    surface_wanted
+                    and (firing.surface_result or "").strip().casefold() != surface_wanted
+                ):
+                    continue
+                if defect_wanted and not any(
+                    (value or "").strip().casefold() == defect_wanted
+                    for value in firing.defects
+                ):
+                    continue
+                fired_date = (firing.date_fired or "").strip()
+                if from_bound and (not fired_date or fired_date < from_bound):
+                    continue
+                if to_bound and (not fired_date or fired_date > to_bound):
+                    continue
+                matched_firing = True
+                break
+            if not matched_firing:
+                continue
+
+        photos = photo_entries_for_recipe(conn, recipe_id)
         entries.append(
             GlazeSummary(
-                recipe_id=int(recipe.id),
+                recipe_id=recipe_id,
                 name=recipe.name,
                 target_cone=recipe.target_cone or "",
                 photo_count=len(photos),
-                thumbnail_path=_thumbnail_for(conn, int(recipe.id), photos),
+                thumbnail_path=_thumbnail_for(conn, recipe_id, photos),
             )
         )
     return entries

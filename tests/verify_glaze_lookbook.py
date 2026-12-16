@@ -1,7 +1,8 @@
 """
-Glaze Lookbook: search glazes, show a thumbnail beside each name, open a
-glaze's recipe and photos, change the note as photos are selected, upload a
-photo with an optional note, edit uploaded notes, and remove uploaded photos.
+Glaze Lookbook: search glazes and filter by firing result, surface, defect,
+firing date and project; show a thumbnail beside each name; open a glaze's
+recipe and photos; change the note as photos are selected; upload a photo with
+an optional note; edit uploaded notes; and remove uploaded photos.
 It checks confirmation before removal, file deletion, kept files and selection
 after removing a middle or last photo.
 
@@ -31,6 +32,7 @@ sys.path.insert(0, str(TESTS))
 
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QColor, QImage
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QListWidget, QMessageBox
 
 from core import recipe_files
@@ -45,6 +47,7 @@ from core.glaze_lookbook import (
     add_photo,
     clean_note,
     list_glazes,
+    lookbook_filter_options,
     photo_entries_for_recipe,
     remove_uploaded_photo,
     set_uploaded_main_photo,
@@ -101,6 +104,13 @@ def list_item_by_recipe(widget: QListWidget, recipe_id: int):
     return None
 
 
+def listed_recipe_ids(widget: QListWidget) -> set[int]:
+    return {
+        int(widget.item(row).data(Qt.ItemDataRole.UserRole))
+        for row in range(widget.count())
+    }
+
+
 app = QApplication.instance() or QApplication([])
 conn = seeded_conn("glaze_lookbook")
 workdir = Path(tempfile.mkdtemp(prefix="glaze_lookbook_files_"))
@@ -130,6 +140,8 @@ try:
     plain_id = save_recipe(
         conn, Recipe(id=None, name="Plain Test", target_cone="cone 6", tags="plain"), []
     )
+    project_id = add_project(conn, "Spring Tests")
+    set_recipe_project(conn, clear_id, project_id)
 
     blue_old = recipe_files.store_photo(
         conn, blue_id, make_image(workdir / "blue_old.png", "#aa3333")
@@ -146,6 +158,11 @@ try:
             id=None,
             recipe_id=blue_id,
             date_fired="2026-01-01",
+            cone_fired="6",
+            atmosphere="Reduction",
+            surface_result="Matte",
+            defects=["Crazing"],
+            notes="Rim crazed in reduction",
             photo_paths=[blue_old],
             photo_captions={blue_old: "first rim"},
         ),
@@ -156,6 +173,11 @@ try:
             id=None,
             recipe_id=blue_id,
             date_fired="2026-02-01",
+            cone_fired="6",
+            atmosphere="Oxidation",
+            surface_result="Glossy",
+            defects=["Pinholing"],
+            notes="Pinholed in thick areas",
             photo_paths=[blue_new],
             photo_captions={blue_new: "crazing close-up"},
         ),
@@ -166,6 +188,11 @@ try:
             id=None,
             recipe_id=clear_id,
             date_fired="2026-02-02",
+            cone_fired="10",
+            atmosphere="Reduction",
+            surface_result="Satin",
+            defects=[],
+            notes="Clean satin surface",
             photo_paths=[clear_photo],
             photo_captions={},
         ),
@@ -253,6 +280,111 @@ try:
         {g.recipe_id: g for g in list_glazes(conn)}[blue_id].thumbnail_path == blue_old,
     )
     set_recipe_hero_photo(conn, blue_id, "")
+
+    print("== filtering glazes by firing, date and project ==")
+    options = lookbook_filter_options(conn)
+    check("the surface filter lists each firing surface", options.surfaces == ("Glossy", "Matte", "Satin"), str(options.surfaces))
+    check("the defect filter lists each firing defect", options.defects == ("Crazing", "Pinholing"), str(options.defects))
+    check("the project filter lists each project", options.projects == ((project_id, "Spring Tests"),), str(options.projects))
+    check(
+        "a surface filter finds glazes by firing surface",
+        sorted(g.recipe_id for g in list_glazes(conn, surface="Matte")) == [blue_id],
+        str([g.recipe_id for g in list_glazes(conn, surface="Matte")]),
+    )
+    check(
+        "a surface filter matches without regard to case",
+        sorted(g.recipe_id for g in list_glazes(conn, surface="satin")) == [clear_id],
+        str([g.recipe_id for g in list_glazes(conn, surface="satin")]),
+    )
+    check(
+        "a defect filter finds glazes by firing defect",
+        sorted(g.recipe_id for g in list_glazes(conn, defect="Pinholing")) == [blue_id],
+        str([g.recipe_id for g in list_glazes(conn, defect="Pinholing")]),
+    )
+    check(
+        "a defect filter finds nothing for an unused defect",
+        list_glazes(conn, defect="Shivering") == [],
+    )
+    check(
+        "surface and defect filters combine on the same firing",
+        sorted(g.recipe_id for g in list_glazes(conn, surface="Matte", defect="Crazing")) == [blue_id],
+        str([g.recipe_id for g in list_glazes(conn, surface="Matte", defect="Crazing")]),
+    )
+    check(
+        "surface and defect filters do not combine across different firings",
+        list_glazes(conn, surface="Glossy", defect="Crazing") == [],
+        str([g.recipe_id for g in list_glazes(conn, surface="Glossy", defect="Crazing")]),
+    )
+    check(
+        "a firing date range finds glazes fired in that range",
+        sorted(g.recipe_id for g in list_glazes(conn, fired_from="2026-02-01", fired_to="2026-02-02")) == [blue_id, clear_id],
+        str([g.recipe_id for g in list_glazes(conn, fired_from="2026-02-01", fired_to="2026-02-02")]),
+    )
+    check(
+        "a firing date range includes both end dates",
+        sorted(g.recipe_id for g in list_glazes(conn, fired_from="2026-02-01", fired_to="2026-02-01")) == [blue_id],
+        str([g.recipe_id for g in list_glazes(conn, fired_from="2026-02-01", fired_to="2026-02-01")]),
+    )
+    check(
+        "a from date filter finds later firings",
+        sorted(g.recipe_id for g in list_glazes(conn, fired_from="2026-02-02")) == [clear_id],
+        str([g.recipe_id for g in list_glazes(conn, fired_from="2026-02-02")]),
+    )
+    check(
+        "a to date filter finds earlier firings",
+        sorted(g.recipe_id for g in list_glazes(conn, fired_to="2026-01-31")) == [blue_id],
+        str([g.recipe_id for g in list_glazes(conn, fired_to="2026-01-31")]),
+    )
+    check(
+        "a firing date filter omits glazes with no firing in range",
+        list_glazes(conn, fired_from="2026-03-01") == [],
+        str([g.recipe_id for g in list_glazes(conn, fired_from="2026-03-01")]),
+    )
+    check(
+        "a firing date range combines with surface and defect on the same firing",
+        sorted(g.recipe_id for g in list_glazes(conn, surface="Glossy", defect="Pinholing", fired_from="2026-02-01", fired_to="2026-02-01")) == [blue_id]
+        and list_glazes(conn, surface="Matte", defect="Crazing", fired_from="2026-02-01") == []
+    )
+    check(
+        "a project filter finds that project's glazes",
+        sorted(g.recipe_id for g in list_glazes(conn, project_id=project_id)) == [clear_id],
+        str([g.recipe_id for g in list_glazes(conn, project_id=project_id)]),
+    )
+    check(
+        "the unfiled project filter finds glazes with no project",
+        sorted(g.recipe_id for g in list_glazes(conn, unfiled_only=True)) == [blue_id, plain_id],
+        str([g.recipe_id for g in list_glazes(conn, unfiled_only=True)]),
+    )
+    check(
+        "search matches a firing surface",
+        sorted(g.recipe_id for g in list_glazes(conn, "Glossy")) == [blue_id],
+        str([g.recipe_id for g in list_glazes(conn, "Glossy")]),
+    )
+    check(
+        "search matches a firing defect",
+        sorted(g.recipe_id for g in list_glazes(conn, "Pinholing")) == [blue_id],
+        str([g.recipe_id for g in list_glazes(conn, "Pinholing")]),
+    )
+    check(
+        "search matches firing notes",
+        sorted(g.recipe_id for g in list_glazes(conn, "thick areas")) == [blue_id],
+        str([g.recipe_id for g in list_glazes(conn, "thick areas")]),
+    )
+    check(
+        "search matches firing atmosphere",
+        sorted(g.recipe_id for g in list_glazes(conn, "Reduction")) == [blue_id, clear_id],
+        str([g.recipe_id for g in list_glazes(conn, "Reduction")]),
+    )
+    check(
+        "search matches a firing date",
+        sorted(g.recipe_id for g in list_glazes(conn, "2026-01-01")) == [blue_id],
+        str([g.recipe_id for g in list_glazes(conn, "2026-01-01")]),
+    )
+    check(
+        "search matches a project name",
+        sorted(g.recipe_id for g in list_glazes(conn, "Spring Tests")) == [clear_id],
+        str([g.recipe_id for g in list_glazes(conn, "Spring Tests")]),
+    )
 
     print("== cleanup, backup and archive see uploaded photos ==")
     referenced = referenced_photo_paths(conn)
@@ -500,9 +632,141 @@ try:
         screen.find_btn.click()
         check("clearing the search lists every glaze again", screen.glaze_list.count() == 3, str(screen.glaze_list.count()))
 
+        check(
+            "the surface filter lists firing surfaces",
+            screen.surface_combo.findData("Matte") >= 0 and screen.surface_combo.findData("Satin") >= 0,
+            str([screen.surface_combo.itemText(i) for i in range(screen.surface_combo.count())]),
+        )
+        check(
+            "the defect filter lists firing defects",
+            screen.defect_combo.findData("Crazing") >= 0 and screen.defect_combo.findData("Pinholing") >= 0,
+            str([screen.defect_combo.itemText(i) for i in range(screen.defect_combo.count())]),
+        )
+        check(
+            "the project filter lists projects and unfiled glazes",
+            screen.project_combo.findData(project_id) >= 0 and screen.project_combo.findData("unfiled") >= 0,
+            str([screen.project_combo.itemText(i) for i in range(screen.project_combo.count())]),
+        )
+        screen.surface_combo.setCurrentIndex(screen.surface_combo.findData("Matte"))
+        app.processEvents()
+        screen.refresh()
+        app.processEvents()
+        check(
+            "the surface filter shows glazes with that surface and survives a refresh",
+            screen.surface_combo.currentData() == "Matte"
+            and listed_recipe_ids(screen.glaze_list) == {blue_id},
+            f"{screen.surface_combo.currentData()!r} / {listed_recipe_ids(screen.glaze_list)}",
+        )
+        screen.defect_combo.setCurrentIndex(screen.defect_combo.findData("Crazing"))
+        app.processEvents()
+        check(
+            "surface and defect filters combine on the same firing",
+            listed_recipe_ids(screen.glaze_list) == {blue_id},
+            str(listed_recipe_ids(screen.glaze_list)),
+        )
+        screen.surface_combo.setCurrentIndex(screen.surface_combo.findData("Glossy"))
+        app.processEvents()
+        check(
+            "surface and defect filters on different firings show no glaze",
+            screen.glaze_list.count() == 0
+            and screen.count_label.text() == "No glazes match these filters.",
+            f"{screen.glaze_list.count()} / {screen.count_label.text()}",
+        )
+        screen.clear_filters_btn.click()
+        app.processEvents()
+        check(
+            "Clear filters resets the search and filter choices",
+            screen.glaze_list.count() == 3
+            and screen.surface_combo.currentIndex() == 0
+            and screen.defect_combo.currentIndex() == 0
+            and screen.project_combo.currentIndex() == 0
+            and screen.search_edit.text() == "",
+            f"{screen.glaze_list.count()} / {screen.surface_combo.currentIndex()} / {screen.search_edit.text()!r}",
+        )
+        screen.defect_combo.setCurrentIndex(screen.defect_combo.findData("Pinholing"))
+        app.processEvents()
+        check("the defect filter finds glazes with that defect", listed_recipe_ids(screen.glaze_list) == {blue_id}, str(listed_recipe_ids(screen.glaze_list)))
+        screen.clear_filters_btn.click()
+        app.processEvents()
+
+        screen.fired_from_edit.setText("2026-01-01")
+        screen.fired_to_edit.setText("2026-01-31")
+        screen.fired_from_edit.setFocus()
+        QTest.keyClick(screen.fired_from_edit, Qt.Key.Key_Return)
+        app.processEvents()
+        check(
+            "Enter in a firing date box shows glazes fired in that range",
+            listed_recipe_ids(screen.glaze_list) == {blue_id},
+            str(listed_recipe_ids(screen.glaze_list)),
+        )
+        screen.fired_from_edit.setText("2026-02-01")
+        screen.fired_to_edit.setText("2026-02-02")
+        screen.fired_from_edit.editingFinished.emit()
+        app.processEvents()
+        check(
+            "the firing date range includes both end dates",
+            listed_recipe_ids(screen.glaze_list) == {blue_id, clear_id},
+            str(listed_recipe_ids(screen.glaze_list)),
+        )
+        screen.fired_from_edit.setText("2026-13-01")
+        screen.fired_from_edit.editingFinished.emit()
+        app.processEvents()
+        check(
+            "an invalid firing date explains the date format",
+            screen.glaze_list.count() == 0
+            and screen.count_label.text() == "Use YYYY-MM-DD for firing dates.",
+            f"{screen.glaze_list.count()} / {screen.count_label.text()}",
+        )
+        screen.clear_filters_btn.click()
+        app.processEvents()
+        screen.fired_from_edit.setText("2026-03-01")
+        screen.fired_to_edit.setText("2026-02-01")
+        screen.fired_from_edit.editingFinished.emit()
+        app.processEvents()
+        check(
+            "a reversed firing date range explains the date order",
+            screen.glaze_list.count() == 0
+            and screen.count_label.text() == "The firing From date is after the To date.",
+            f"{screen.glaze_list.count()} / {screen.count_label.text()}",
+        )
+        screen.clear_filters_btn.click()
+        app.processEvents()
+
+        screen.project_combo.setCurrentIndex(screen.project_combo.findData(project_id))
+        app.processEvents()
+        check("the project filter shows the project's glazes", listed_recipe_ids(screen.glaze_list) == {clear_id}, str(listed_recipe_ids(screen.glaze_list)))
+        screen.project_combo.setCurrentIndex(screen.project_combo.findData("unfiled"))
+        app.processEvents()
+        check(
+            "the project filter can show unfiled glazes",
+            listed_recipe_ids(screen.glaze_list) == {blue_id, plain_id},
+            str(listed_recipe_ids(screen.glaze_list)),
+        )
+        screen.clear_filters_btn.click()
+        app.processEvents()
+        screen.search_edit.setText("Pinholed")
+        app.processEvents()
+        check("Lookbook search finds firing notes", listed_recipe_ids(screen.glaze_list) == {blue_id}, str(listed_recipe_ids(screen.glaze_list)))
+        screen.search_edit.setText("Spring Tests")
+        app.processEvents()
+        check("Lookbook search finds a project name", listed_recipe_ids(screen.glaze_list) == {clear_id}, str(listed_recipe_ids(screen.glaze_list)))
+        screen.clear_filters_btn.click()
+        app.processEvents()
+        check(
+            "Clear filters shows every glaze and clears the selection",
+            screen.glaze_list.count() == 3 and screen.glaze_list.currentRow() == -1,
+            f"{screen.glaze_list.count()} / {screen.glaze_list.currentRow()}",
+        )
+
         for label, widget in (
             ("search", screen.search_edit),
             ("Find", screen.find_btn),
+            ("surface filter", screen.surface_combo),
+            ("defect filter", screen.defect_combo),
+            ("fired from date", screen.fired_from_edit),
+            ("fired to date", screen.fired_to_edit),
+            ("project filter", screen.project_combo),
+            ("Clear filters", screen.clear_filters_btn),
             ("glaze list", screen.glaze_list),
             ("recipe", screen.recipe_box),
             ("photo list", screen.photo_list),
@@ -947,9 +1211,13 @@ try:
 
         project_id = add_project(window.conn, "Lookbook filter project")
         set_recipe_project(window.conn, clear_id, project_id)
-        window._refresh_project_filter()
-        window._reload_recipe_list()
-        window._select_recipe_silently(window.current_recipe_id)
+        window._on_projects_changed()
+        app.processEvents()
+        check(
+            "a project change refreshes the Lookbook project filter",
+            window.glaze_lookbook_screen.project_combo.findData(project_id) >= 0,
+            str([window.glaze_lookbook_screen.project_combo.itemText(i) for i in range(window.glaze_lookbook_screen.project_combo.count())]),
+        )
         window.project_filter.setCurrentIndex(window.project_filter.findData(project_id))
         app.processEvents()
         window.open_recipe_by_id(clear_id)
@@ -958,6 +1226,7 @@ try:
             window.recipe_list.count() == 1 and window.current_recipe_id == clear_id,
             f"{window.recipe_list.count()} / {window.current_recipe_id}",
         )
+        lookbook_item = list_item_by_recipe(window.glaze_lookbook_screen.glaze_list, plain_id)
         window.glaze_lookbook_screen.glaze_list.setCurrentItem(lookbook_item)
         app.processEvents()
         window.glaze_lookbook_screen.edit_recipe_btn.click()

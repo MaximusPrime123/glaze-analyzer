@@ -830,6 +830,7 @@ class MainWindow(QMainWindow):
         self._refresh_project_filter()
         self._reload_recipe_list()
         self._select_recipe_silently(self.current_recipe_id)
+        self.glaze_lookbook_screen.refresh()
 
     def _on_open_projects(self) -> None:
         dialog = ProjectsDialog(self.conn, self)

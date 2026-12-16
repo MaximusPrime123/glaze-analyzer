@@ -13,11 +13,13 @@ Edit recipe opens the selected glaze in the main recipe editor.
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 from typing import Optional
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QImageReader, QPixmap
 from PySide6.QtWidgets import (
+    QComboBox,
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
@@ -40,6 +42,7 @@ from core.glaze_lookbook import (
     GlazePhoto,
     add_photo,
     list_glazes,
+    lookbook_filter_options,
     photo_entries_for_recipe,
     remove_uploaded_photo,
     set_uploaded_main_photo,
@@ -70,20 +73,83 @@ class GlazeLookbookScreen(QWidget):
         # -- search and glaze list -----------------------------------------
         self.search_edit = QLineEdit(self)
         self.search_edit.setPlaceholderText(
-            "Search glazes by name, cone, tag or material…"
+            "Search glazes, materials, projects or firings…"
         )
         self.search_edit.setClearButtonEnabled(True)
         self.search_edit.setAccessibleName("Search glazes")
-        self.search_edit.textChanged.connect(self.refresh)
-        self.search_edit.returnPressed.connect(self.refresh)
+        self.search_edit.textChanged.connect(self._apply_filters)
+        self.search_edit.returnPressed.connect(self._apply_filters)
 
         self.find_btn = QPushButton("Find", self)
         self.find_btn.setAccessibleName("Find glazes")
-        self.find_btn.clicked.connect(self.refresh)
+        self.find_btn.clicked.connect(self._apply_filters)
 
         find_row = QHBoxLayout()
         find_row.addWidget(self.search_edit, stretch=1)
         find_row.addWidget(self.find_btn)
+
+        self.surface_combo = QComboBox(self)
+        self.surface_combo.setAccessibleName("Filter glazes by surface")
+        self.surface_combo.setToolTip(
+            "Show glazes with a firing that has this surface result"
+        )
+        self.surface_combo.currentIndexChanged.connect(self._apply_filters)
+
+        self.defect_combo = QComboBox(self)
+        self.defect_combo.setAccessibleName("Filter glazes by defect")
+        self.defect_combo.setToolTip(
+            "Show glazes with a firing that has this defect"
+        )
+        self.defect_combo.currentIndexChanged.connect(self._apply_filters)
+
+        filters_row = QHBoxLayout()
+        filters_row.addWidget(QLabel("Surface:", self))
+        filters_row.addWidget(self.surface_combo, stretch=1)
+        filters_row.addWidget(QLabel("Defect:", self))
+        filters_row.addWidget(self.defect_combo, stretch=1)
+
+        self.fired_from_edit = QLineEdit(self)
+        self.fired_from_edit.setPlaceholderText("YYYY-MM-DD")
+        self.fired_from_edit.setClearButtonEnabled(True)
+        self.fired_from_edit.setAccessibleName("Fired from date")
+        self.fired_from_edit.setToolTip(
+            "Show glazes fired on or after this date (YYYY-MM-DD)"
+        )
+        self.fired_from_edit.textChanged.connect(self._on_firing_date_cleared)
+        self.fired_from_edit.editingFinished.connect(self._apply_filters)
+
+        self.fired_to_edit = QLineEdit(self)
+        self.fired_to_edit.setPlaceholderText("YYYY-MM-DD")
+        self.fired_to_edit.setClearButtonEnabled(True)
+        self.fired_to_edit.setAccessibleName("Fired to date")
+        self.fired_to_edit.setToolTip(
+            "Show glazes fired on or before this date (YYYY-MM-DD)"
+        )
+        self.fired_to_edit.textChanged.connect(self._on_firing_date_cleared)
+        self.fired_to_edit.editingFinished.connect(self._apply_filters)
+
+        dates_row = QHBoxLayout()
+        dates_row.addWidget(QLabel("Fired:", self))
+        dates_row.addWidget(self.fired_from_edit, stretch=1)
+        dates_row.addWidget(QLabel("to", self))
+        dates_row.addWidget(self.fired_to_edit, stretch=1)
+
+        self.project_combo = QComboBox(self)
+        self.project_combo.setAccessibleName("Filter glazes by project")
+        self.project_combo.setToolTip(
+            "Show glazes in one project, unfiled glazes, or all projects"
+        )
+        self.project_combo.currentIndexChanged.connect(self._apply_filters)
+
+        self.clear_filters_btn = QPushButton("Clear filters", self)
+        self.clear_filters_btn.setAccessibleName("Clear glazes filters")
+        self.clear_filters_btn.setToolTip("Clear the search and all filters")
+        self.clear_filters_btn.clicked.connect(self._on_clear_filters)
+
+        project_row = QHBoxLayout()
+        project_row.addWidget(QLabel("Project:", self))
+        project_row.addWidget(self.project_combo, stretch=1)
+        project_row.addWidget(self.clear_filters_btn)
 
         self.count_label = QLabel(self)
         self.count_label.setStyleSheet("color: #666;")
@@ -102,6 +168,9 @@ class GlazeLookbookScreen(QWidget):
         results_layout = QVBoxLayout(results_panel)
         results_layout.setContentsMargins(0, 0, 0, 0)
         results_layout.addLayout(find_row)
+        results_layout.addLayout(filters_row)
+        results_layout.addLayout(dates_row)
+        results_layout.addLayout(project_row)
         results_layout.addWidget(self.count_label)
         results_layout.addWidget(self.glaze_list)
 
@@ -260,7 +329,7 @@ class GlazeLookbookScreen(QWidget):
         splitter.addWidget(self.detail_scroll)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([190, 430])
+        splitter.setSizes([260, 430])
 
         layout = QVBoxLayout(self)
         layout.addWidget(splitter)
@@ -271,6 +340,11 @@ class GlazeLookbookScreen(QWidget):
     # -- public API ------------------------------------------------------
 
     def refresh(self, *_args) -> None:
+        """Reload filter choices and glazes after data changes elsewhere."""
+        self._reload_filter_options()
+        self._apply_filters()
+
+    def _apply_filters(self, *_args) -> None:
         """Reload the glaze list and keep the selected glaze and photo."""
         selected_id = self._recipe_id
         selected_photo = (
@@ -278,7 +352,29 @@ class GlazeLookbookScreen(QWidget):
             if 0 <= self._photo_index < len(self._photos)
             else ""
         )
-        entries = list_glazes(self._conn, self.search_edit.text())
+        fired_from = self.fired_from_edit.text().strip()
+        fired_to = self.fired_to_edit.text().strip()
+        date_error = self._firing_date_error(fired_from, fired_to)
+        if date_error:
+            self.glaze_list.blockSignals(True)
+            self.glaze_list.clear()
+            self.glaze_list.blockSignals(False)
+            self.count_label.setText(date_error)
+            self._clear_details()
+            return
+
+        project_choice = self.project_combo.currentData()
+        project_id = project_choice if isinstance(project_choice, int) else None
+        entries = list_glazes(
+            self._conn,
+            self.search_edit.text(),
+            surface=str(self.surface_combo.currentData() or ""),
+            defect=str(self.defect_combo.currentData() or ""),
+            fired_from=fired_from,
+            fired_to=fired_to,
+            project_id=project_id,
+            unfiled_only=project_choice == "unfiled",
+        )
 
         self.glaze_list.blockSignals(True)
         self.glaze_list.clear()
@@ -305,8 +401,8 @@ class GlazeLookbookScreen(QWidget):
 
         if not entries:
             self.count_label.setText(
-                "No glazes match this search."
-                if self.search_edit.text().strip()
+                "No glazes match these filters."
+                if self._has_active_filters()
                 else "No glazes saved yet."
             )
         else:
@@ -320,6 +416,87 @@ class GlazeLookbookScreen(QWidget):
                 self._select_photo_by_path(selected_photo)
         elif selected_id is not None:
             self._clear_details()
+
+    def _reload_filter_options(self) -> None:
+        options = lookbook_filter_options(self._conn)
+        self._set_combo_options(
+            self.surface_combo,
+            "All surfaces",
+            [(value, value) for value in options.surfaces],
+        )
+        self._set_combo_options(
+            self.defect_combo,
+            "All defects",
+            [(value, value) for value in options.defects],
+        )
+        self._set_combo_options(
+            self.project_combo,
+            "All projects",
+            [("Unfiled", "unfiled")]
+            + [(name, project_id) for project_id, name in options.projects],
+        )
+
+    @staticmethod
+    def _set_combo_options(combo: QComboBox, all_label: str, items) -> None:
+        """Replace a filter combo's choices and keep its current choice."""
+        current = combo.currentData()
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem(all_label, None)
+        for label, data in items:
+            combo.addItem(label, data)
+        index = combo.findData(current)
+        combo.setCurrentIndex(index if index >= 0 else 0)
+        combo.blockSignals(False)
+
+    @staticmethod
+    def _firing_date_error(fired_from: str, fired_to: str) -> str:
+        for value in (fired_from, fired_to):
+            if not value:
+                continue
+            try:
+                if len(value) != 10:
+                    raise ValueError
+                date.fromisoformat(value)
+            except ValueError:
+                return "Use YYYY-MM-DD for firing dates."
+        if fired_from and fired_to and fired_from > fired_to:
+            return "The firing From date is after the To date."
+        return ""
+
+    def _on_firing_date_cleared(self, text: str) -> None:
+        """Apply a cleared date field at once; wait for Enter on partial text."""
+        if not text.strip():
+            self._apply_filters()
+
+    def _has_active_filters(self) -> bool:
+        return bool(
+            self.search_edit.text().strip()
+            or self.surface_combo.currentData() is not None
+            or self.defect_combo.currentData() is not None
+            or self.fired_from_edit.text().strip()
+            or self.fired_to_edit.text().strip()
+            or self.project_combo.currentData() is not None
+        )
+
+    def _on_clear_filters(self) -> None:
+        for widget in (
+            self.search_edit,
+            self.fired_from_edit,
+            self.fired_to_edit,
+        ):
+            widget.blockSignals(True)
+            widget.clear()
+            widget.blockSignals(False)
+        for combo in (
+            self.surface_combo,
+            self.defect_combo,
+            self.project_combo,
+        ):
+            combo.blockSignals(True)
+            combo.setCurrentIndex(0)
+            combo.blockSignals(False)
+        self._apply_filters()
 
     # -- list selection ---------------------------------------------------
 
