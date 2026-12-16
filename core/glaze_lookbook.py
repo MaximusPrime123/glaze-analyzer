@@ -1,6 +1,7 @@
 """
 Glaze Lookbook: search glazes, gather each glaze's photos, add photos with a
-note, and edit or remove uploaded photos.
+note, edit or remove uploaded photos, and choose an uploaded photo as the
+recipe's main photo.
 
 A recipe's photos can come from three places: photos uploaded on the Lookbook
 page (`recipe_photos`, schema 17), photos attached to its firing tests, and its
@@ -20,7 +21,7 @@ from typing import Optional
 
 from core import recipe_files
 from core.firing_photos import photo_entries
-from core.models import list_firing_tests, list_recipes
+from core.models import list_firing_tests, list_recipes, set_recipe_hero_photo
 from core.photo_store import normalize_path
 
 # Long enough for a useful paragraph about a tile, short enough that a stray
@@ -294,21 +295,54 @@ def set_uploaded_note(
     return True
 
 
+def set_uploaded_main_photo(
+    conn: sqlite3.Connection, recipe_id: int, photo_path: str
+) -> bool:
+    """Use one uploaded photo as the recipe's main photo (hero photo).
+
+    Returns False when the recipe has no uploaded photo at that path or its
+    file is missing, so a stale selection cannot point the recipe at a missing
+    file part-way through a change.
+    """
+    row = _uploaded_row(conn, recipe_id, photo_path)
+    if row is None:
+        return False
+    stored_path = str(row["photo_path"])
+    if not photo_exists(conn, stored_path):
+        return False
+    try:
+        set_recipe_hero_photo(conn, recipe_id, normalize_path(stored_path))
+    except sqlite3.Error:
+        conn.rollback()
+        raise
+    return True
+
+
 def remove_uploaded_photo(
     conn: sqlite3.Connection, recipe_id: int, photo_path: str
 ) -> PhotoRemoval:
     """Remove one uploaded photo row, then delete its file when no other row uses it.
 
-    The caller asks the user first. A photo still used by a firing test, a hero
-    photo or another recipe_photos row keeps its file on disk. A file that
-    cannot be deleted or lies outside the recipe's own folder is reported back
-    instead of being forced.
+    The caller asks the user first. If this upload is the recipe's main photo,
+    deleting the row clears the main photo in the same transaction. A file
+    still used by a firing test or another recipe_photos row stays on disk. A
+    file that cannot be deleted or lies outside the recipe's own folder is
+    reported back instead of being forced.
     """
     row = _uploaded_row(conn, recipe_id, photo_path)
     if row is None:
         return PhotoRemoval()
     stored_path = str(row["photo_path"])
     try:
+        hero_row = conn.execute(
+            "SELECT hero_photo FROM recipes WHERE id = ?", (recipe_id,)
+        ).fetchone()
+        if hero_row is not None and normalize_path(
+            hero_row["hero_photo"]
+        ) == normalize_path(stored_path):
+            conn.execute(
+                "UPDATE recipes SET hero_photo = '' WHERE id = ?", (recipe_id,)
+            )
         conn.execute("DELETE FROM recipe_photos WHERE id = ?", (int(row["id"]),))
         conn.commit()
     except sqlite3.Error:

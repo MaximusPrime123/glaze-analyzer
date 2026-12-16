@@ -5,9 +5,9 @@ one to see its recipe and saved photos.
 The notes box under the photo always belongs to the photo on screen, including
 firing-test captions and notes typed when a photo is uploaded. The upload
 button copies a new photo into the recipe's folder and asks for an optional
-note before saving it. Uploaded photos also have buttons to edit their note
-and to remove them after a confirmation. Edit recipe opens the selected glaze
-in the main recipe editor.
+note before saving it. Uploaded photos also have buttons to edit their note,
+remove them after a confirmation, and use them as the recipe's main photo.
+Edit recipe opens the selected glaze in the main recipe editor.
 """
 
 from __future__ import annotations
@@ -42,9 +42,11 @@ from core.glaze_lookbook import (
     list_glazes,
     photo_entries_for_recipe,
     remove_uploaded_photo,
+    set_uploaded_main_photo,
     set_uploaded_note,
 )
-from core.models import get_recipe
+from core.models import get_recipe, set_recipe_hero_photo
+from core.photo_store import normalize_path
 from ui.error_reporting import report_write_failure
 
 PHOTO_FILE_FILTER = "Images (*.png *.jpg *.jpeg *.gif *.bmp *.webp);;All files (*)"
@@ -54,6 +56,7 @@ PHOTO_THUMBNAIL_SIZE = 64
 
 class GlazeLookbookScreen(QWidget):
     recipeOpenRequested = Signal(int)  # recipe_id
+    heroPhotoChanged = Signal(int)  # recipe_id
 
     def __init__(self, conn, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -62,6 +65,7 @@ class GlazeLookbookScreen(QWidget):
         self._photos: list[GlazePhoto] = []
         self._photo_index = -1
         self._current_pixmap: Optional[QPixmap] = None
+        self._main_photo = ""
 
         # -- search and glaze list -----------------------------------------
         self.search_edit = QLineEdit(self)
@@ -132,6 +136,34 @@ class GlazeLookbookScreen(QWidget):
         self.photo_counter = QLabel("No photos", self)
         self.photo_counter.setStyleSheet("color: #666;")
         self.photo_counter.setAccessibleName("Photo position")
+
+        self.main_photo_label = QLabel("", self)
+        self.main_photo_label.setWordWrap(True)
+        self.main_photo_label.setStyleSheet("color: #666;")
+        self.main_photo_label.setAccessibleName("Main photo status")
+
+        self.set_main_photo_btn = QPushButton("Use as main photo", self)
+        self.set_main_photo_btn.setAccessibleName(
+            "Use uploaded photo as the main recipe photo"
+        )
+        self.set_main_photo_btn.setToolTip(
+            "Use this uploaded photo on recipe cards, lists and exports"
+        )
+        self.set_main_photo_btn.clicked.connect(self._on_set_main_photo)
+
+        self.clear_main_photo_btn = QPushButton("Clear main photo", self)
+        self.clear_main_photo_btn.setAccessibleName(
+            "Clear the main recipe photo"
+        )
+        self.clear_main_photo_btn.setToolTip(
+            "Remove the main photo setting; no photo file is deleted"
+        )
+        self.clear_main_photo_btn.clicked.connect(self._on_clear_main_photo)
+
+        main_photo_row = QHBoxLayout()
+        main_photo_row.addWidget(self.main_photo_label, stretch=1)
+        main_photo_row.addWidget(self.set_main_photo_btn)
+        main_photo_row.addWidget(self.clear_main_photo_btn)
 
         self.image_label = QLabel(self)
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -212,6 +244,7 @@ class GlazeLookbookScreen(QWidget):
         detail_layout.addWidget(self.recipe_box)
         detail_layout.addLayout(photos_header_row)
         detail_layout.addWidget(self.photo_counter)
+        detail_layout.addLayout(main_photo_row)
         detail_layout.addWidget(self.image_label, stretch=1)
         detail_layout.addLayout(note_header_row)
         detail_layout.addWidget(self.note_box)
@@ -306,6 +339,7 @@ class GlazeLookbookScreen(QWidget):
             self._clear_details()
             return
         self._recipe_id = recipe_id
+        self._main_photo = normalize_path(recipe.hero_photo)
         self.upload_btn.setEnabled(True)
         self.edit_recipe_btn.setEnabled(True)
         self.recipe_title.setText(recipe.name)
@@ -351,6 +385,7 @@ class GlazeLookbookScreen(QWidget):
 
     def _clear_details(self) -> None:
         self._recipe_id = None
+        self._main_photo = ""
         self._photos = []
         self._photo_index = -1
         self._current_pixmap = None
@@ -370,6 +405,7 @@ class GlazeLookbookScreen(QWidget):
         self.next_btn.setEnabled(False)
         self.edit_note_btn.setEnabled(False)
         self.remove_photo_btn.setEnabled(False)
+        self._update_main_photo_controls()
 
     # -- photos and notes -------------------------------------------------
 
@@ -410,6 +446,7 @@ class GlazeLookbookScreen(QWidget):
             self.photo_list.blockSignals(True)
             self.photo_list.setCurrentRow(-1)
             self.photo_list.blockSignals(False)
+            self._update_main_photo_controls()
             return
 
         self._photo_index = index
@@ -433,6 +470,7 @@ class GlazeLookbookScreen(QWidget):
         editable = photo.source == SOURCE_UPLOAD and photo.row_id is not None
         self.edit_note_btn.setEnabled(editable)
         self.remove_photo_btn.setEnabled(editable)
+        self._update_main_photo_controls()
         if self.photo_list.currentRow() != index:
             self.photo_list.blockSignals(True)
             self.photo_list.setCurrentRow(index)
@@ -510,6 +548,64 @@ class GlazeLookbookScreen(QWidget):
         self.refresh()
         self._select_photo_by_path(stored.path)
 
+    def _update_main_photo_controls(self) -> None:
+        photo = (
+            self._photos[self._photo_index]
+            if 0 <= self._photo_index < len(self._photos)
+            else None
+        )
+        is_main = photo is not None and photo.path == self._main_photo
+        if self._recipe_id is None:
+            self.main_photo_label.setText("")
+        elif self._main_photo:
+            self.main_photo_label.setText(
+                "This photo is the main photo."
+                if is_main
+                else "Another photo is the main photo."
+            )
+        else:
+            self.main_photo_label.setText("No main photo.")
+        uploaded = (
+            photo is not None
+            and photo.source == SOURCE_UPLOAD
+            and photo.row_id is not None
+            and recipe_files.resolve_photo_path(self._conn, photo.path).is_file()
+        )
+        self.set_main_photo_btn.setEnabled(uploaded and not is_main)
+        self.clear_main_photo_btn.setEnabled(
+            self._recipe_id is not None and bool(self._main_photo)
+        )
+
+    def _on_set_main_photo(self) -> None:
+        photo = self._selected_uploaded_photo()
+        if photo is None or self._recipe_id is None:
+            return
+        try:
+            updated = set_uploaded_main_photo(self._conn, self._recipe_id, photo.path)
+        except sqlite3.Error as exc:
+            report_write_failure(self, "Couldn't set the main photo", exc)
+            return
+        if not updated:
+            report_write_failure(
+                self,
+                "Couldn't set the main photo",
+                ValueError("The photo file could not be found."),
+            )
+            return
+        self.refresh()
+        self.heroPhotoChanged.emit(self._recipe_id)
+
+    def _on_clear_main_photo(self) -> None:
+        if self._recipe_id is None or not self._main_photo:
+            return
+        try:
+            set_recipe_hero_photo(self._conn, self._recipe_id, "")
+        except sqlite3.Error as exc:
+            report_write_failure(self, "Couldn't clear the main photo", exc)
+            return
+        self.refresh()
+        self.heroPhotoChanged.emit(self._recipe_id)
+
     def _on_edit_recipe(self) -> None:
         if self._recipe_id is not None:
             self.recipeOpenRequested.emit(self._recipe_id)
@@ -548,11 +644,21 @@ class GlazeLookbookScreen(QWidget):
             return
         photos_before = list(self._photos)
         removed_index = self._photo_index
+        was_main = photo.path == self._main_photo
+        message = "Remove this uploaded photo?\n\n"
+        if was_main:
+            message += (
+                "This is the recipe's main photo. Removing it clears the main "
+                "photo.\n\n"
+            )
+        message += (
+            "The photo file will be deleted, unless another record still uses "
+            "it. This cannot be undone."
+        )
         answer = QMessageBox.question(
             self,
             "Remove uploaded photo",
-            "Remove this uploaded photo?\n\nThe photo file will be deleted, "
-            "unless another record still uses it. This cannot be undone.",
+            message,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -574,6 +680,8 @@ class GlazeLookbookScreen(QWidget):
                 neighbor_path = photos_before[removed_index - 1].path
             if neighbor_path:
                 self._select_photo_by_path(neighbor_path)
+        if was_main:
+            self.heroPhotoChanged.emit(self._recipe_id)
         if result.kept_in_use:
             QMessageBox.information(
                 self,

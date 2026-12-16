@@ -360,6 +360,7 @@ class MainWindow(QMainWindow):
         self.recipe_log_screen.recipeOpenRequested.connect(self.open_recipe_by_id)
         self.glaze_lookbook_screen = GlazeLookbookScreen(self.conn, self)
         self.glaze_lookbook_screen.recipeOpenRequested.connect(self.open_recipe_by_id)
+        self.glaze_lookbook_screen.heroPhotoChanged.connect(self._on_hero_photo_changed)
         # A firing test add/edit/delete changes what the log's "last
         # fired cone/surface/defects" columns should show -- keep them
         # in sync without the log needing its own live cache.
@@ -2143,6 +2144,7 @@ class MainWindow(QMainWindow):
 
     def _on_hero_photo_changed(self, _recipe_id: int) -> None:
         self._refresh_library_views(self.current_recipe_id)
+        self.firing_history_panel.photo_gallery.refresh()
         self.statusBar().showMessage("Recipe photo updated.", 5000)
 
     def _on_batch_weight_suggested(self, grams: float, unit: str) -> None:

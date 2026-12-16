@@ -47,6 +47,7 @@ from core.glaze_lookbook import (
     list_glazes,
     photo_entries_for_recipe,
     remove_uploaded_photo,
+    set_uploaded_main_photo,
     set_uploaded_note,
 )
 from core.library_archive import export_archive, import_archive
@@ -55,6 +56,7 @@ from core.models import (
     Recipe,
     add_firing_test,
     get_material_by_name,
+    get_recipe,
     save_recipe,
     set_recipe_hero_photo,
 )
@@ -371,8 +373,41 @@ try:
             not set_uploaded_note(edit_conn, edit_id, "recipe_files/999/none.jpg", "x"),
         )
         check(
+            "an uploaded photo can be set as the main photo",
+            set_uploaded_main_photo(edit_conn, edit_id, edit_photo.path),
+        )
+        check(
+            "the recipe stores the uploaded photo as its main photo",
+            get_recipe(edit_conn, edit_id).hero_photo == edit_photo.path,
+            get_recipe(edit_conn, edit_id).hero_photo,
+        )
+        edit_summary = next(
+            g for g in list_glazes(edit_conn) if g.recipe_id == edit_id
+        )
+        check(
+            "the Lookbook thumbnail uses the uploaded main photo",
+            edit_summary.thumbnail_path == edit_photo.path,
+            edit_summary.thumbnail_path,
+        )
+        check(
+            "setting a missing upload as the main photo is refused",
+            not set_uploaded_main_photo(
+                edit_conn, edit_id, "recipe_files/999/none.jpg"
+            ),
+        )
+        check(
+            "a refused main photo change keeps the old main photo",
+            get_recipe(edit_conn, edit_id).hero_photo == edit_photo.path,
+            get_recipe(edit_conn, edit_id).hero_photo,
+        )
+        check(
             "removing an uploaded photo removes its row",
             remove_uploaded_photo(edit_conn, edit_id, edit_photo.path).removed,
+        )
+        check(
+            "removing the main upload clears the recipe main photo",
+            get_recipe(edit_conn, edit_id).hero_photo == "",
+            get_recipe(edit_conn, edit_id).hero_photo,
         )
         check(
             "removing an uploaded photo deletes its file",
@@ -386,14 +421,26 @@ try:
             edit_conn,
             edit_id,
             make_image(workdir / "kept_photo.png", "#cc9944"),
-            "Hero too",
+            "Firing photo too",
+        )
+        add_firing_test(
+            edit_conn,
+            FiringTest(
+                id=None,
+                recipe_id=edit_id,
+                date_fired="2026-03-01",
+                photo_paths=[kept_photo.path],
+            ),
         )
         set_recipe_hero_photo(edit_conn, edit_id, kept_photo.path)
         kept = remove_uploaded_photo(edit_conn, edit_id, kept_photo.path)
         check(
-            "an upload also used as the hero keeps its file",
-            kept.removed and kept.kept_in_use and (data_dir(edit_conn) / kept_photo.path).is_file(),
-            str(kept),
+            "removing the main upload clears the setting and keeps a file another record uses",
+            kept.removed
+            and kept.kept_in_use
+            and (data_dir(edit_conn) / kept_photo.path).is_file()
+            and get_recipe(edit_conn, edit_id).hero_photo == "",
+            f"{kept} / {get_recipe(edit_conn, edit_id).hero_photo!r}",
         )
         error_photo = add_photo(
             edit_conn,
@@ -424,12 +471,16 @@ try:
     screen.show()
     app.processEvents()
     edit_requests: list[int] = []
+    hero_requests: list[int] = []
     screen.recipeOpenRequested.connect(edit_requests.append)
+    screen.heroPhotoChanged.connect(hero_requests.append)
     try:
         check("the screen lists every glaze", screen.glaze_list.count() == 3, str(screen.glaze_list.count()))
         check("no glaze starts selected", screen.glaze_list.currentRow() == -1, str(screen.glaze_list.currentRow()))
         check("upload is disabled before a glaze is selected", not screen.upload_btn.isEnabled())
         check("edit recipe is disabled before a glaze is selected", not screen.edit_recipe_btn.isEnabled())
+        check("setting a main photo is disabled before a glaze is selected", not screen.set_main_photo_btn.isEnabled())
+        check("clearing a main photo is disabled before a glaze is selected", not screen.clear_main_photo_btn.isEnabled())
         check("note editing is disabled before a glaze is selected", not screen.edit_note_btn.isEnabled())
         check("removing a photo is disabled before a glaze is selected", not screen.remove_photo_btn.isEnabled())
         check("the detail area starts with a prompt", screen.recipe_title.text() == "Select a glaze", screen.recipe_title.text())
@@ -460,6 +511,9 @@ try:
             ("Next photo", screen.next_btn),
             ("Upload photo", screen.upload_btn),
             ("Edit recipe", screen.edit_recipe_btn),
+            ("main photo status", screen.main_photo_label),
+            ("Use as main photo", screen.set_main_photo_btn),
+            ("Clear main photo", screen.clear_main_photo_btn),
             ("Edit note", screen.edit_note_btn),
             ("Remove photo", screen.remove_photo_btn),
         ):
@@ -480,6 +534,20 @@ try:
         check("edit recipe is enabled for the selected glaze", screen.edit_recipe_btn.isEnabled())
         screen.edit_recipe_btn.click()
         check("edit recipe asks the main window to open the selected glaze", edit_requests == [blue_id], str(edit_requests))
+        check("a glaze with no main photo says so", screen.main_photo_label.text() == "No main photo.", screen.main_photo_label.text())
+        check("an uploaded photo can be set as the main photo", screen.set_main_photo_btn.isEnabled())
+        check("clearing is disabled while no main photo is set", not screen.clear_main_photo_btn.isEnabled())
+        screen.set_main_photo_btn.click()
+        app.processEvents()
+        check(
+            "setting the main photo saves it and tells the window",
+            get_recipe(conn, blue_id).hero_photo == uploaded.path
+            and hero_requests == [blue_id]
+            and screen.main_photo_label.text() == "This photo is the main photo."
+            and screen.clear_main_photo_btn.isEnabled()
+            and not screen.set_main_photo_btn.isEnabled(),
+            f"{get_recipe(conn, blue_id).hero_photo} / {hero_requests} / {screen.main_photo_label.text()}",
+        )
 
         screen.photo_list.setCurrentRow(1)
         app.processEvents()
@@ -487,6 +555,22 @@ try:
         check("choosing photo 2 changes the note", screen.note_box.toPlainText() == "crazing close-up", screen.note_box.toPlainText())
         check("a firing photo cannot have its note edited here", not screen.edit_note_btn.isEnabled())
         check("a firing photo cannot be removed here", not screen.remove_photo_btn.isEnabled())
+        check(
+            "a firing photo cannot be chosen as the main photo",
+            not screen.set_main_photo_btn.isEnabled()
+            and screen.main_photo_label.text() == "Another photo is the main photo.",
+            screen.main_photo_label.text(),
+        )
+        screen.clear_main_photo_btn.click()
+        app.processEvents()
+        check(
+            "clearing the main photo removes the setting and tells the window",
+            get_recipe(conn, blue_id).hero_photo == ""
+            and hero_requests == [blue_id, blue_id]
+            and screen.main_photo_label.text() == "No main photo."
+            and not screen.clear_main_photo_btn.isEnabled(),
+            f"{get_recipe(conn, blue_id).hero_photo!r} / {hero_requests} / {screen.main_photo_label.text()}",
+        )
         screen.photo_list.setCurrentRow(2)
         app.processEvents()
         check("choosing photo 3 changes the note", screen.note_box.toPlainText() == "first rim", screen.note_box.toPlainText())
@@ -506,6 +590,13 @@ try:
         check("upload is enabled for the selected glaze", screen.upload_btn.isEnabled())
         check("note editing is disabled with no photo", not screen.edit_note_btn.isEnabled())
         check("photo removal is disabled with no photo", not screen.remove_photo_btn.isEnabled())
+        check(
+            "main photo controls are off with no photo",
+            screen.main_photo_label.text() == "No main photo."
+            and not screen.set_main_photo_btn.isEnabled()
+            and not screen.clear_main_photo_btn.isEnabled(),
+            screen.main_photo_label.text(),
+        )
 
         print("== uploading a photo with a note ==")
         first_upload = make_image(workdir / "phone_photo.png", "#33aaaa")
@@ -524,6 +615,13 @@ try:
         check("the new photo is selected", screen.photo_list.count() == 1 and screen.photo_counter.text() == "Photo 1 of 1", screen.photo_counter.text())
         check("the note typed during upload is shown", screen.note_box.toPlainText() == "Fresh upload note", screen.note_box.toPlainText())
         check("the uploaded photo is loaded on screen", not screen.image_label.pixmap().isNull())
+        check(
+            "a newly uploaded photo can become the main photo",
+            screen.set_main_photo_btn.isEnabled()
+            and not screen.clear_main_photo_btn.isEnabled()
+            and screen.main_photo_label.text() == "No main photo.",
+            f"{screen.set_main_photo_btn.isEnabled()} / {screen.clear_main_photo_btn.isEnabled()} / {screen.main_photo_label.text()}",
+        )
         plain_item = list_item_by_recipe(screen.glaze_list, plain_id)
         check("the glaze now has a thumbnail in the list", plain_item is not None and not plain_item.icon().isNull())
 
@@ -710,6 +808,69 @@ try:
             screen.remove_photo_btn.click()
         app.processEvents()
         check("a file that cannot be deleted shows a warning", delete_warning.called)
+
+        screen.photo_list.setCurrentRow(0)
+        app.processEvents()
+        vanished_path = screen.photo_list.item(0).data(Qt.ItemDataRole.UserRole)
+        vanished_file = data / vanished_path
+        saved_bytes = vanished_file.read_bytes()
+        vanished_file.unlink()
+        with patch(
+            "ui.glaze_lookbook_screen.report_write_failure"
+        ) as missing_main_report:
+            screen.set_main_photo_btn.click()
+        app.processEvents()
+        check(
+            "setting a main photo whose file vanished shows a failure",
+            missing_main_report.called and get_recipe(conn, plain_id).hero_photo == "",
+            f"{missing_main_report.called} / {get_recipe(conn, plain_id).hero_photo!r}",
+        )
+        vanished_file.write_bytes(saved_bytes)
+        screen.refresh()
+        app.processEvents()
+
+        missing_path = screen.photo_list.item(1).data(Qt.ItemDataRole.UserRole)
+        missing_file = data / missing_path
+        missing_bytes = missing_file.read_bytes()
+        missing_file.unlink()
+        screen.photo_list.setCurrentRow(1)
+        app.processEvents()
+        check(
+            "an uploaded photo with a missing file cannot be set as main photo",
+            not screen.set_main_photo_btn.isEnabled(),
+        )
+        missing_file.write_bytes(missing_bytes)
+
+        screen.photo_list.setCurrentRow(0)
+        app.processEvents()
+        screen.set_main_photo_btn.click()
+        app.processEvents()
+        main_path = get_recipe(conn, plain_id).hero_photo
+        main_file = data / main_path
+        hero_before = len(hero_requests)
+        with patch(
+            "ui.glaze_lookbook_screen.QMessageBox.question",
+            return_value=QMessageBox.StandardButton.Yes,
+        ) as main_confirm:
+            screen.remove_photo_btn.click()
+        app.processEvents()
+        check(
+            "removing the main upload warns that the main photo clears",
+            main_confirm.called and "main photo" in str(main_confirm.call_args),
+            str(main_confirm.call_args),
+        )
+        check(
+            "removing the main upload clears the main photo and deletes the file",
+            get_recipe(conn, plain_id).hero_photo == ""
+            and not main_file.exists()
+            and screen.main_photo_label.text() == "No main photo.",
+            f"{get_recipe(conn, plain_id).hero_photo!r} / {main_file.exists()} / {screen.main_photo_label.text()}",
+        )
+        check(
+            "removing the main upload tells the window the main photo changed",
+            len(hero_requests) == hero_before + 1 and hero_requests[-1] == plain_id,
+            str(hero_requests),
+        )
     finally:
         screen.close()
         screen.deleteLater()
@@ -807,6 +968,39 @@ try:
             and window.current_recipe_id == plain_id
             and window.recipe_list.count() == 3,
             f"{window.project_filter.currentData()!r} / {window.current_recipe_id} / {window.recipe_list.count()}",
+        )
+
+        main_item = list_item_by_recipe(window.glaze_lookbook_screen.glaze_list, plain_id)
+        window.glaze_lookbook_screen.glaze_list.setCurrentItem(main_item)
+        window.glaze_lookbook_screen.photo_list.setCurrentRow(0)
+        app.processEvents()
+        plain_sidebar = window._find_recipe_item(plain_id)
+        check(
+            "the plain glaze has no sidebar icon before a main photo",
+            plain_sidebar is not None and plain_sidebar.icon().isNull(),
+        )
+        window.glaze_lookbook_screen.set_main_photo_btn.click()
+        app.processEvents()
+        plain_sidebar = window._find_recipe_item(plain_id)
+        check(
+            "setting a main photo updates the recipe and the sidebar icon",
+            get_recipe(window.conn, plain_id).hero_photo.startswith(
+                f"recipe_files/{plain_id}/"
+            )
+            and plain_sidebar is not None
+            and not plain_sidebar.icon().isNull()
+            and "Recipe photo updated" in window.statusBar().currentMessage(),
+            f"{get_recipe(window.conn, plain_id).hero_photo!r} / {window.statusBar().currentMessage()!r}",
+        )
+        window.glaze_lookbook_screen.clear_main_photo_btn.click()
+        app.processEvents()
+        plain_sidebar = window._find_recipe_item(plain_id)
+        check(
+            "clearing the main photo clears the recipe and the sidebar icon",
+            get_recipe(window.conn, plain_id).hero_photo == ""
+            and plain_sidebar is not None
+            and plain_sidebar.icon().isNull(),
+            get_recipe(window.conn, plain_id).hero_photo,
         )
 
         calls: list[str] = []

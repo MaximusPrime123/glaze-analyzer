@@ -197,7 +197,7 @@ Twelve tabs, in this order:
 | Recipe Log | Every saved recipe, as a table |
 | Compare Recipes | Two or three recipes side by side |
 | Variants | One recipe and its whole family |
-| Glaze Lookbook | Search glazes, see recipes and photos, manage uploads, and open a glaze in the editor |
+| Glaze Lookbook | Search glazes, see recipes and photos, manage uploads and the main photo, and open a glaze in the editor |
 
 The window remembers which tab you used last, and, if the preference is on,
 which recipe you had open.
@@ -645,10 +645,16 @@ shows chemistry and the last firing, so a family of tests reads as one story.
   to keep the old note.
 - **Remove photo…** asks first, then deletes the selected uploaded photo and its
   file. Press No to keep it. If another record still uses the file, such as the
-  recipe photo, the file stays.
+  recipe photo, the file stays. If this photo is the main photo, removing it
+  clears the main photo too.
+- **Use as main photo** puts the selected uploaded photo on recipe cards, lists
+  and exports. **Clear main photo** removes that setting; no photo file is
+  deleted. The line beside the buttons says which photo is the main photo. A
+  firing photo cannot be chosen here; use Firing History to pick one of those.
 
-**Edit note…** and **Remove photo…** work only on photos uploaded on this page.
-A firing photo or recipe photo keeps its own controls in Firing History.
+**Edit note…**, **Remove photo…** and **Use as main photo** work only on photos
+uploaded on this page. A firing photo or recipe photo keeps its own controls in
+Firing History. **Clear main photo** works whenever the glaze has a main photo.
 
 Lookbook uploads are saved in the recipe's photo folder. Backups and library
 archives keep them, with their notes, and **Photo cleanup** never removes them.
