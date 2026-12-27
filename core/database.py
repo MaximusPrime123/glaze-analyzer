@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -335,12 +335,14 @@ END;
 -- glaze's estimated COE against a real body's COE (crazing/shivering
 -- risk -- see core/chemistry/compatibility.py). A body's COE is
 -- whatever the user enters -- typically taken from a supplier data
--- sheet or their own dilatometer test, not computed by this app (this
--- app has no clay-body oxide-chemistry model, only the glaze side).
+-- sheet or their own dilatometer test. An optional recipe_id links a
+-- recipe that describes the body's material mix; its oxide analysis
+-- places the body on the Fabbri & Fiori clay classification diagram.
 -- ---------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS clay_bodies (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
     name                TEXT NOT NULL UNIQUE,
+    recipe_id           INTEGER REFERENCES recipes(id) ON DELETE SET NULL, -- optional recipe for oxide chemistry
     cone_range          TEXT DEFAULT '',                 -- e.g. "cone 5-6", free text
     coe                 REAL,                              -- x10^-7/degC, same units as coe.py's estimate -- NULL if unknown
     notes               TEXT DEFAULT '',
@@ -558,6 +560,11 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         # Firing results and photos brought in with a phone file (schema 18).
         "firings_added": "firings_added INTEGER NOT NULL DEFAULT 0",
         "firings_existing": "firings_existing INTEGER NOT NULL DEFAULT 0",
+    })
+    # A clay body can link a saved recipe for its material mix (schema 19),
+    # so its oxide analysis can be placed on the Fabbri & Fiori diagram.
+    _add_missing_columns(conn, "clay_bodies", {
+        "recipe_id": "recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL",
     })
     _add_missing_columns(conn, "inventory", {
         "supplier_id": "supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",

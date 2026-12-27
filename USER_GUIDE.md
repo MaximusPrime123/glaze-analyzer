@@ -593,10 +593,7 @@ prediction. A firing with no defects says **None**. A firing with no body
 recorded says **Not recorded**, because a defect like crazing cannot be read
 without the body. A recipe with no firing shows a dash in all five rows.
 
-The same page compares clay bodies. A clay body holds no materials, so it
-shows the figures you typed on the Clay Bodies tab: cone range, COE and
-notes. Tick up to three bodies in the **Clay bodies** list under the glaze
-table. Each body gets one column, and a dash marks a figure you left empty.
+The same page compares clay bodies. A clay body can link a recipe for its material mix (section 28). This table shows the figures you typed on the Clay Bodies tab: cone range, COE and notes. Tick up to three bodies in the **Clay bodies** list under the glaze table. Each body gets one column, and a dash marks a figure you left empty.
 
 Below that, **Glaze fit on each clay body** crosses each ticked recipe with
 each ticked body. A cell says **Compatible (low risk)**, a moderate or HIGH
@@ -853,9 +850,13 @@ section 33.
 
 ## 28. Clay bodies
 
-The **Clay Bodies** tab stores your clay bodies: name, COE, firing range, notes.
+The **Clay Bodies** tab stores your clay bodies: name, COE, firing range, linked recipe, notes.
 
 **+ Add clay body…**, **Edit**, **×**.
+
+**Recipe link.** A clay body can use a saved recipe for its material mix. Save the recipe first in the main recipe editor. Then open **+ Add clay body…** or **Edit** and pick that recipe in the **Recipe** list. The table shows the recipe name in the **Recipe** column. A dash means no recipe is linked. If you delete the recipe, the clay body stays and its Recipe link clears.
+
+**Fabbri & Fiori diagram.** Select a clay body that has a Recipe. Under the table, the **Fabbri & Fiori diagram** shows the three-way plot of SiO2, Al2O3 and other oxides for that recipe. The left corner is 100% SiO2, the right corner is 50% Al2O3 and the top corner is 50% other oxides. The plot marks three regions: **White stoneware (Germany, England, France)**, **Red stoneware (Italy)** and **Structural ceramic (Cambodia)**. A dot shows where the clay body lands. The line under the chart lists its SiO2, Al2O3 and other oxide percentages and the region it lands in. If it lands in no named region, the line says so. Other oxides are all the remaining oxides in the recipe analysis, such as Fe2O3, TiO2, CaO, MgO, Na2O and K2O. If SiO2 is below 50%, the body is outside the diagram and the line says so. The regions are guide fields after Fabbri & Fiori (1985), with the Cambodia field after Ngun et al. (2011). A clay body with no Recipe shows a hint instead of a dot.
 
 The Chemistry tab's **Compare to clay body** uses this list for the
 crazing/shivering check. A clay body with no COE cannot be compared; enter one

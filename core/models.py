@@ -286,22 +286,26 @@ class ClayBody:
     """A user-tracked clay body, for comparing a glaze's estimated COE
     against a real body's COE (see core.chemistry.compatibility). `coe`
     is whatever the user enters (a supplier data sheet figure or their
-    own dilatometer reading) -- this app has no clay-body oxide-
-    chemistry model to compute one itself."""
+    own dilatometer reading). An optional `recipe_id` links a saved
+    recipe that describes the body's material mix; its oxide analysis
+    places the body on the Fabbri & Fiori diagram."""
     id: Optional[int]
     name: str
     cone_range: str = ""
     coe: Optional[float] = None  # x10^-7/degC, same units as coe.py's COEResult.coe_x10_7_per_c
     notes: str = ""
+    recipe_id: Optional[int] = None
 
     @staticmethod
     def from_row(row: sqlite3.Row) -> "ClayBody":
+        keys = row.keys()
         return ClayBody(
             id=row["id"],
             name=row["name"],
             cone_range=row["cone_range"],
             coe=row["coe"],
             notes=row["notes"],
+            recipe_id=row["recipe_id"] if "recipe_id" in keys else None,
         )
 
 
@@ -1079,8 +1083,8 @@ def list_recipe_log_entries(conn: sqlite3.Connection) -> list[RecipeLogEntry]:
 
 def add_clay_body(conn: sqlite3.Connection, cb: ClayBody) -> int:
     cur = conn.execute(
-        "INSERT INTO clay_bodies (name, cone_range, coe, notes) VALUES (?, ?, ?, ?)",
-        (cb.name, cb.cone_range, cb.coe, cb.notes),
+        "INSERT INTO clay_bodies (name, recipe_id, cone_range, coe, notes) VALUES (?, ?, ?, ?, ?)",
+        (cb.name, cb.recipe_id, cb.cone_range, cb.coe, cb.notes),
     )
     conn.commit()
     return cur.lastrowid
@@ -1100,8 +1104,8 @@ def update_clay_body(conn: sqlite3.Connection, cb: ClayBody) -> None:
     if cb.id is None:
         raise ValueError("ClayBody.id is required for update_clay_body")
     conn.execute(
-        "UPDATE clay_bodies SET name = ?, cone_range = ?, coe = ?, notes = ?, updated_at = ? WHERE id = ?",
-        (cb.name, cb.cone_range, cb.coe, cb.notes, _utc_now_iso(), cb.id),
+        "UPDATE clay_bodies SET name = ?, recipe_id = ?, cone_range = ?, coe = ?, notes = ?, updated_at = ? WHERE id = ?",
+        (cb.name, cb.recipe_id, cb.cone_range, cb.coe, cb.notes, _utc_now_iso(), cb.id),
     )
     conn.commit()
 

@@ -35,9 +35,9 @@ from typing import Iterator, Optional
 
 # Parent tables first: restore inserts in this order, and deletes in reverse.
 JOURNAL_TABLES: tuple[str, ...] = (
-    "clay_bodies",
     "materials",
     "recipes",
+    "clay_bodies",
     "firings",
     "recipe_items",
     "phone_imports",

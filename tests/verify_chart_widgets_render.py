@@ -29,12 +29,14 @@ from core.chemistry.boron_chart import (
     target_b2o3_umf,
 )
 from core.chemistry.durability_triangle import TrianglePosition
+from core.chemistry.fabbri_fiori import FabbriFioriPosition
 from core.chemistry.stull import (
     DEFAULT_PLOT_BOUNDS as STULL_BOUNDS,
     StullPosition,
 )
 from ui.boron_chart_widget import BoronChartWidget
 from ui.durability_triangle_widget import DurabilityTriangleWidget
+from ui.fabbri_fiori_widget import FabbriFioriWidget
 from ui.stull_chart_widget import StullChartWidget
 
 passed: list[str] = []
@@ -199,6 +201,32 @@ def main() -> int:
             StullChartWidget(),
             stull_position(3.5, 0.4),
             [stull_position(0.0, 0.75), stull_position(7.0, 0.0)],
+            (640, 480),
+        )
+        verify(
+            "Fabbri and Fiori chart",
+            FabbriFioriWidget(),
+            FabbriFioriPosition(
+                sio2_pct=58.0,
+                al2o3_pct=26.0,
+                other_pct=16.0,
+                in_triangle=True,
+            ),
+            [
+                FabbriFioriPosition(
+                    sio2_pct=70.0,
+                    al2o3_pct=22.0,
+                    other_pct=8.0,
+                    in_triangle=True,
+                ),
+                FabbriFioriPosition(
+                    sio2_pct=45.0,
+                    al2o3_pct=25.0,
+                    other_pct=30.0,
+                    in_triangle=False,
+                    warnings=["outside"],
+                ),
+            ],
             (640, 480),
         )
     finally:

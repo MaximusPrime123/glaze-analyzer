@@ -402,6 +402,7 @@ def import_archive(
                 result.materials_added += 1
 
             body_map: dict[int, int] = {}
+            added_body_recipes: dict[int, int] = {}
             for row in tables.get("clay_bodies", []):
                 existing = conn.execute(
                     "SELECT id FROM clay_bodies WHERE name = ?", (row["name"],)
@@ -409,8 +410,18 @@ def import_archive(
                 if existing:
                     body_map[int(row["id"])] = int(existing["id"])
                     continue
-                values = {key: value for key, value in row.items() if key != "id"}
-                body_map[int(row["id"])] = _insert(conn, "clay_bodies", values)
+                # The linked recipe is imported later, so insert the body
+                # without the foreign key and link it once recipe ids are
+                # remapped below.
+                values = {
+                    key: value
+                    for key, value in row.items()
+                    if key not in ("id", "recipe_id")
+                }
+                new_body_id = _insert(conn, "clay_bodies", values)
+                body_map[int(row["id"])] = new_body_id
+                if row.get("recipe_id"):
+                    added_body_recipes[new_body_id] = int(row["recipe_id"])
                 result.bodies_added += 1
 
             project_map: dict[int, int] = {}
@@ -509,7 +520,8 @@ def import_archive(
                     )
                 result.recipes_added += 1
 
-            # Parent links need every recipe inserted first.
+            # Parent links need every recipe inserted first. The same mapping
+            # links imported clay bodies to their recipes.
             for row in tables.get("recipes", []):
                 source_id = int(row["id"])
                 if source_id not in recipe_map:
@@ -520,6 +532,13 @@ def import_archive(
                     "UPDATE recipes SET parent_recipe_id = ? WHERE id = ?",
                     (parent_new, recipe_map[source_id]),
                 )
+            for new_body_id, source_recipe_id in added_body_recipes.items():
+                target_recipe_id = recipe_target.get(source_recipe_id)
+                if target_recipe_id is not None:
+                    conn.execute(
+                        "UPDATE clay_bodies SET recipe_id = ? WHERE id = ?",
+                        (target_recipe_id, new_body_id),
+                    )
 
             for row in tables.get("recipe_items", []):
                 source_recipe = int(row["recipe_id"])
