@@ -35,6 +35,7 @@ from core.material_import import (
 )
 from core.models import Material, get_material_by_name
 
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 PASS: list[str] = []
 FAIL: list[str] = []
 
@@ -280,6 +281,51 @@ def run() -> bool:
             "add mode skips a name the library already answers to as an alias",
             alias_plan.skipped == ["frit 3134"] and alias_plan.to_create == [],
             f"skipped={alias_plan.skipped} create={[m.name for m in alias_plan.to_create]}",
+        )
+
+        print("== a materials workbook saved by Excel ==")
+        excel_path = FIXTURES / "materials_excel.xlsx"
+        with zipfile.ZipFile(excel_path) as archive:
+            parts = set(archive.namelist())
+            app_xml = (
+                archive.read("docProps/app.xml").decode("utf-8", "replace")
+                if "docProps/app.xml" in parts
+                else ""
+            )
+        check(
+            "the materials fixture was saved by Microsoft Excel with shared strings",
+            "Microsoft Excel" in app_xml and "xl/sharedStrings.xml" in parts,
+            app_xml[:160],
+        )
+        excel_table = read_table(excel_path)
+        check(
+            "the Excel-saved materials workbook is read",
+            excel_table.headers
+            == ["Material", "Category", "SiO2 %", "Al2O3", "LOI", "Cost per lb"]
+            and len(excel_table.rows) == 3,
+            f"headers={excel_table.headers} rows={len(excel_table.rows)}",
+        )
+        excel_mapping = guess_mapping(excel_table.headers, excel_table.rows)
+        check(
+            "its columns map to Name, Category, oxides, LOI and cost",
+            excel_mapping
+            == {0: "name", 1: "category", 2: "SiO2", 3: "Al2O3", 4: "loi", 5: "cost_per_unit"},
+            str(excel_mapping),
+        )
+        excel_materials, excel_issues = build_materials(
+            excel_table, excel_mapping, excel_table.source_name
+        )
+        first_excel = excel_materials[0] if excel_materials else None
+        check(
+            "its rows become materials with numeric analyses",
+            len(excel_materials) == 3
+            and excel_issues == []
+            and first_excel is not None
+            and first_excel.name == "Custer Feldspar"
+            and first_excel.oxide_analysis == {"SiO2": 68.2, "Al2O3": 17.5}
+            and first_excel.loi == 0.4
+            and first_excel.cost_per_unit == 1.25,
+            str((excel_materials, excel_issues)),
         )
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

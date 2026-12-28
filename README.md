@@ -1319,7 +1319,10 @@ Name column gets its first mostly-text column guessed as Name from the data.
 Add mode also skips a name the library already answers to as an alias.
 Materials are **merged** when the same material was entered twice: recipe rows
 re-point, aliases combine, inventory is summed only when the units match, all
-in one transaction (`core/material_merge.py`).
+in one transaction (`core/material_merge.py`). The import suites also read
+workbooks saved by Microsoft Excel (`tests/fixtures/materials_excel.xlsx` and
+`recipes_excel.xlsx`), so the reader is tested on Excel's own shared strings
+and styles, not only on test-built files.
 
 **Editing without fear.** The recipe editor now has **undo/redo** over its
 whole state -- header fields, both tables, unit and batch weight -- as
@@ -2472,7 +2475,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5486 automated checks pass across 95 suites.
+All 5494 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 

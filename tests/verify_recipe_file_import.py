@@ -552,6 +552,48 @@ def main() -> int:
             f"{recipes_before} -> {recipes_after}",
         )
 
+        print("== a recipe workbook saved by Excel ==")
+        excel_path = Path(__file__).resolve().parent / "fixtures" / "recipes_excel.xlsx"
+        with zipfile.ZipFile(excel_path) as archive:
+            parts = set(archive.namelist())
+            app_xml = (
+                archive.read("docProps/app.xml").decode("utf-8", "replace")
+                if "docProps/app.xml" in parts
+                else ""
+            )
+        check(
+            "the recipe fixture was saved by Microsoft Excel with shared strings",
+            "Microsoft Excel" in app_xml and "xl/sharedStrings.xml" in parts,
+            app_xml[:160],
+        )
+        excel_table, excel_columns, excel_parsed = parse_recipe_file(excel_path)
+        check(
+            "the Excel-saved recipe workbook is read",
+            excel_table.sheet_name == "Glaze"
+            and excel_columns == (0, 1)
+            and excel_parsed.name == "recipes_excel",
+            f"sheet={excel_table.sheet_name} columns={excel_columns} name={excel_parsed.name}",
+        )
+        check(
+            "its rows keep names and amounts",
+            [(row.material_name, row.amount) for row in excel_parsed.rows]
+            == [
+                ("Silica", 25.0),
+                ("Custer Feldspar", 30.0),
+                ("Whiting", 20.0),
+                ("EPK Kaolin", 15.0),
+                ("Cobalt Oxide", 2.0),
+            ]
+            and all(row.unit == PERCENT for row in excel_parsed.rows),
+            str([(row.material_name, row.amount, row.unit) for row in excel_parsed.rows]),
+        )
+        check(
+            "the Total line is skipped, not imported",
+            [row.reason for row in excel_parsed.skipped] == ["total line"]
+            and sum(row.amount for row in excel_parsed.rows) == 92.0,
+            str([(line.line_no, line.reason) for line in excel_parsed.skipped]),
+        )
+
         print("== the dialog: an 'Import a table…' button fills the preview ==")
         cache = MaterialsCache(conn)
         BoxRecorder.reset()
