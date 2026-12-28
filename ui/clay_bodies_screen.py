@@ -39,6 +39,7 @@ from core.chemistry.clay_body_advice import (
     TRIAL_SWAP,
     TRIAL_TARGET_BODY,
     TRIAL_TARGET_GLAZE,
+    FitTrialSuggestion,
     GlazeFitAdvice,
     analyze_clay_body,
     glaze_fit_advice,
@@ -77,6 +78,7 @@ class ClayBodiesScreen(QWidget):
         self._recipe_names: dict[int, str] = {}
         self._current_position: Optional[FabbriFioriPosition] = None
         self._current_glaze_advice: Optional[GlazeFitAdvice] = None
+        self._fit_trial_suggestion: Optional[FitTrialSuggestion] = None
         self._replace_combo_recipe_id: Optional[int] = None
 
         add_btn = QPushButton("+ Add clay body…", self)
@@ -182,6 +184,14 @@ class ClayBodiesScreen(QWidget):
         self.glaze_fit_label.setWordWrap(True)
         self.glaze_fit_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         fit_layout.addWidget(self.glaze_fit_label)
+
+        self.fit_trial_button = QPushButton("Try suggestion in preview", self.fit_widget)
+        self.fit_trial_button.setAccessibleDescription(
+            "Fill the trial preview with this suggested change. The recipe is not changed."
+        )
+        self.fit_trial_button.clicked.connect(self._on_try_suggestion)
+        self.fit_trial_button.setVisible(False)
+        fit_layout.addWidget(self.fit_trial_button)
 
         self.preview_hint = QLabel(
             "See how adding, removing, or swapping a material changes estimated COE and fit risk.",
@@ -428,12 +438,14 @@ class ClayBodiesScreen(QWidget):
         if body is None or body.recipe_id is None or position is None or not position.in_triangle:
             self._current_glaze_advice = None
             self.glaze_fit_label.setText("")
+            self._set_fit_trial(None)
             self._update_preview()
             return
         glaze_id = self.glaze_combo.currentData()
         if glaze_id is None:
             self._current_glaze_advice = None
             self.glaze_fit_label.setText(NO_GLAZE_HINT)
+            self._set_fit_trial(None)
             self._update_preview()
             return
         advice = glaze_fit_advice(
@@ -445,6 +457,53 @@ class ClayBodiesScreen(QWidget):
         if advice.caveat:
             parts.append(advice.caveat)
         self.glaze_fit_label.setText("\n\n".join(part for part in parts if part))
+        self._set_fit_trial(advice.trials[0] if advice.trials else None)
+        self._update_preview()
+
+    def _set_fit_trial(self, trial: Optional[FitTrialSuggestion]) -> None:
+        self._fit_trial_suggestion = trial
+        self.fit_trial_button.setVisible(trial is not None)
+        if trial is not None:
+            self.fit_trial_button.setText(trial.label)
+
+    def _on_try_suggestion(self) -> None:
+        if self._fit_trial_suggestion is not None:
+            self._fill_preview_from_trial(self._fit_trial_suggestion)
+
+    def _fill_preview_from_trial(self, trial: FitTrialSuggestion) -> None:
+        blocked = [
+            self.preview_target_combo,
+            self.preview_direction_combo,
+            self.preview_amount_spin,
+            self.preview_material_combo,
+        ]
+        for widget in blocked:
+            widget.blockSignals(True)
+        self.preview_target_combo.setCurrentIndex(
+            max(0, self.preview_target_combo.findData(trial.target))
+        )
+        direction = (
+            TRIAL_SWAP
+            if trial.replace_material_id is not None
+            else (1 if trial.amount_pct > 0 else -1)
+        )
+        self.preview_direction_combo.setCurrentIndex(
+            max(0, self.preview_direction_combo.findData(direction))
+        )
+        self.preview_amount_spin.setValue(abs(trial.amount_pct))
+        material_index = self.preview_material_combo.findData(trial.material_id)
+        if material_index >= 0:
+            self.preview_material_combo.setCurrentIndex(material_index)
+        for widget in blocked:
+            widget.blockSignals(False)
+        self._sync_preview_direction()
+        if trial.replace_material_id is not None:
+            self._ensure_replace_combo()
+            self.preview_replace_combo.blockSignals(True)
+            replace_index = self.preview_replace_combo.findData(trial.replace_material_id)
+            if replace_index >= 0:
+                self.preview_replace_combo.setCurrentIndex(replace_index)
+            self.preview_replace_combo.blockSignals(False)
         self._update_preview()
 
     def _preview_target_recipe_id(self) -> Optional[int]:
@@ -475,10 +534,13 @@ class ClayBodiesScreen(QWidget):
         self.preview_replace_combo.setCurrentIndex(index if index >= 0 else 0)
         self.preview_replace_combo.blockSignals(False)
 
-    def _on_preview_direction_changed(self, _index: int = 0) -> None:
+    def _sync_preview_direction(self) -> None:
         is_swap = self.preview_direction_combo.currentData() == TRIAL_SWAP
         self.preview_replace_widget.setVisible(is_swap)
         self.preview_material_label.setText("With:" if is_swap else "Material:")
+
+    def _on_preview_direction_changed(self, _index: int = 0) -> None:
+        self._sync_preview_direction()
         self._update_preview()
 
     def _update_preview(self) -> None:

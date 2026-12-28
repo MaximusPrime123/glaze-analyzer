@@ -218,6 +218,27 @@ def test_glaze_fit() -> None:
             Recipe(id=None, name="Empty Glaze", target_cone="cone 6"),
             [(empty_material, 100.0, "percent", False)],
         )
+        silica = get_material_by_name(conn, "Silica")
+        epk = get_material_by_name(conn, "EPK Kaolin")
+        neph = get_material_by_name(conn, "Nepheline Syenite")
+        swap_body_recipe = save_recipe(
+            conn,
+            Recipe(id=None, name="Fit Swap Body", target_cone="cone 6"),
+            [
+                (body_material, 60.0, "percent", False),
+                (epk.id, 25.0, "percent", False),
+                (silica.id, 15.0, "percent", False),
+            ],
+        )
+        shiver_body_recipe = save_recipe(
+            conn,
+            Recipe(id=None, name="Fit Shiver Body", target_cone="cone 6"),
+            [
+                (body_material, 60.0, "percent", False),
+                (neph.id, 20.0, "percent", False),
+                (epk.id, 20.0, "percent", False),
+            ],
+        )
 
         known_recipe = fabbri_fiori_for_recipe(conn, body_recipe)
         crazing = glaze_fit_advice(conn, body_recipe, None, high_glaze)
@@ -227,14 +248,87 @@ def test_glaze_fit() -> None:
         check("crazing summary gives both COE numbers and the gap", "42.6" in crazing.summary and "+46.4" in crazing.summary, crazing.summary)
         check("crazing suggestions raise the body COE with flux", any("raise the estimated COE" in s and "flux" in s for s in crazing.suggestions), str(crazing.suggestions))
         check("crazing caveat says the estimate ignores iron oxide", "iron oxide" in crazing.caveat, crazing.caveat)
+        check(
+            "crazing offers a glaze silica trial when the body has no silica or kaolin to swap",
+            len(crazing.trials) == 1
+            and crazing.trials[0].target == TRIAL_TARGET_GLAZE
+            and crazing.trials[0].material_id == silica.id
+            and crazing.trials[0].replace_material_id is None
+            and abs(crazing.trials[0].amount_pct - 2.0) < 1e-6
+            and "add 2.0% Silica to the glaze" in crazing.trials[0].label,
+            str(crazing.trials),
+        )
+        crazing_swap = glaze_fit_advice(conn, swap_body_recipe, None, high_glaze)
+        check(
+            "crazing offers an equal-weight flux swap when the body has silica",
+            len(crazing_swap.trials) == 1
+            and crazing_swap.trials[0].target == TRIAL_TARGET_BODY
+            and crazing_swap.trials[0].material_id == neph.id
+            and crazing_swap.trials[0].replace_material_id == silica.id
+            and abs(crazing_swap.trials[0].amount_pct - 2.0) < 1e-6
+            and "swap 2.0% Silica for Nepheline Syenite in the clay body" in crazing_swap.trials[0].label,
+            str(crazing_swap.trials),
+        )
+        trial = crazing_swap.trials[0]
+        trial_preview = preview_fit_change(
+            conn,
+            swap_body_recipe,
+            None,
+            high_glaze,
+            trial.target,
+            trial.material_id,
+            trial.amount_pct,
+            replace_material_id=trial.replace_material_id,
+        )
+        check(
+            "the suggested swap trial previews cleanly",
+            trial_preview.ok
+            and "Trial: swap 2.0% Silica for Nepheline Syenite in the clay body recipe (Fit Swap Body). The recipe total stays the same."
+            in trial_preview.summary,
+            trial_preview.summary,
+        )
 
         shivering = glaze_fit_advice(conn, body_recipe, None, low_glaze, position=known_recipe)
         check("low-COE glaze reports shivering risk", shivering.direction == "shivering", f"{shivering.direction} {shivering.risk_zone}")
         check("shivering suggestions lower the body COE", any("lower the estimated COE" in s for s in shivering.suggestions), str(shivering.suggestions))
+        check(
+            "shivering offers a glaze flux trial when the body has no flux to swap",
+            len(shivering.trials) == 1
+            and shivering.trials[0].target == TRIAL_TARGET_GLAZE
+            and shivering.trials[0].material_id == neph.id
+            and shivering.trials[0].replace_material_id is None
+            and "add 2.0% Nepheline Syenite to the glaze" in shivering.trials[0].label,
+            str(shivering.trials),
+        )
+        shivering_swap = glaze_fit_advice(conn, shiver_body_recipe, None, low_glaze)
+        check(
+            "shivering offers an equal-weight silica swap when the body has flux",
+            len(shivering_swap.trials) == 1
+            and shivering_swap.trials[0].target == TRIAL_TARGET_BODY
+            and shivering_swap.trials[0].material_id == silica.id
+            and shivering_swap.trials[0].replace_material_id == neph.id
+            and "swap 2.0% Nepheline Syenite for Silica in the clay body" in shivering_swap.trials[0].label,
+            str(shivering_swap.trials),
+        )
 
         close = glaze_fit_advice(conn, body_recipe, None, close_glaze)
         check("a close COE glaze reports low risk", close.risk_zone == "low", f"{close.risk_zone} diff={close.diff}")
         check("low risk suggestions say no large change is needed", any("No large COE change" in s for s in close.suggestions), str(close.suggestions))
+        low_close = glaze_fit_advice(
+            conn, swap_body_recipe, (close.glaze_coe or 0.0) - 2.0, close_glaze
+        )
+        check(
+            "low-risk advice offers a small equal-weight tuning swap",
+            low_close.risk_zone == "low"
+            and len(low_close.trials) == 1
+            and low_close.trials[0].target == TRIAL_TARGET_BODY
+            and low_close.trials[0].material_id == neph.id
+            and low_close.trials[0].replace_material_id == silica.id
+            and abs(low_close.trials[0].amount_pct - 1.0) < 1e-6
+            and "swap 1.0% Silica for Nepheline Syenite in the clay body"
+            in low_close.trials[0].label,
+            f"{low_close.risk_zone} {low_close.trials}",
+        )
 
         entered = glaze_fit_advice(conn, body_recipe, 60.0, high_glaze)
         check("entered body COE is used instead of the estimate", not entered.body_coe_estimated and entered.body_coe == 60.0, str(entered.body_coe))
@@ -563,7 +657,23 @@ def test_ui() -> None:
         red_recipe = add_recipe("Red Body Mix", RED_OXIDES)
         high_glaze = add_recipe("High COE Glaze", HIGH_COE_OXIDES)
         low_glaze = add_recipe("Low COE Glaze", LOW_COE_OXIDES)
+        silica = get_material_by_name(conn, "Silica")
+        epk = get_material_by_name(conn, "EPK Kaolin")
+        neph = get_material_by_name(conn, "Nepheline Syenite")
+        fit_clay = add_material(
+            conn, Material(id=None, name="Fit Body Clay Material", oxide_analysis=dict(FIT_BODY_OXIDES))
+        )
+        swap_recipe = save_recipe(
+            conn,
+            Recipe(id=None, name="Swap Body Mix", target_cone="cone 6"),
+            [
+                (fit_clay, 60.0, "percent", False),
+                (epk.id, 25.0, "percent", False),
+                (silica.id, 15.0, "percent", False),
+            ],
+        )
         add_clay_body(conn, ClayBody(id=None, name="White Body", recipe_id=white_recipe))
+        add_clay_body(conn, ClayBody(id=None, name="Swap Body", recipe_id=swap_recipe))
         add_clay_body(conn, ClayBody(id=None, name="Red Body", recipe_id=red_recipe))
         add_clay_body(conn, ClayBody(id=None, name="Bare Body"))
         add_clay_body(conn, ClayBody(id=None, name="Entered COE Body", coe=60.0, recipe_id=red_recipe))
@@ -698,6 +808,34 @@ def test_ui() -> None:
         screen.preview_direction_combo.setCurrentIndex(screen.preview_direction_combo.findData(1))
         screen.preview_target_combo.setCurrentIndex(screen.preview_target_combo.findData(TRIAL_TARGET_BODY))
         screen.preview_amount_spin.setValue(2.0)
+        app.processEvents()
+
+        select("Swap Body")
+        check(
+            "crazing advice offers a one-click swap suggestion",
+            not screen.fit_trial_button.isHidden()
+            and "swap 2.0% Silica for Nepheline Syenite in the clay body"
+            in screen.fit_trial_button.text(),
+            screen.fit_trial_button.text(),
+        )
+        screen.fit_trial_button.click()
+        app.processEvents()
+        check(
+            "the fit suggestion fills a swap in the trial preview",
+            screen.preview_target_combo.currentData() == TRIAL_TARGET_BODY
+            and screen.preview_direction_combo.currentData() == TRIAL_SWAP
+            and abs(screen.preview_amount_spin.value() - 2.0) < 1e-6
+            and screen.preview_material_combo.currentData() == neph.id
+            and screen.preview_replace_combo.currentData() == silica.id
+            and not screen.preview_replace_widget.isHidden()
+            and "Trial: swap 2.0% Silica for Nepheline Syenite in the clay body recipe "
+            "(Swap Body Mix). The recipe total stays the same." in screen.preview_label.text(),
+            screen.preview_label.text(),
+        )
+        screen.preview_direction_combo.setCurrentIndex(screen.preview_direction_combo.findData(1))
+        screen.preview_target_combo.setCurrentIndex(screen.preview_target_combo.findData(TRIAL_TARGET_BODY))
+        screen.preview_amount_spin.setValue(2.0)
+        screen.preview_material_combo.setCurrentIndex(screen.preview_material_combo.findText("Silica"))
         app.processEvents()
 
         select("Red Body")

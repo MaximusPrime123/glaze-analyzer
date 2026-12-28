@@ -65,6 +65,17 @@ class ClayBodyAdvice:
     whiteness_advice: Optional[str] = None
 
 
+@dataclass(frozen=True)
+class FitTrialSuggestion:
+    """One clickable fit suggestion for the trial change preview."""
+
+    label: str
+    target: str
+    material_id: int
+    amount_pct: float
+    replace_material_id: Optional[int] = None
+
+
 @dataclass
 class GlazeFitAdvice:
     glaze_coe: Optional[float] = None
@@ -75,6 +86,7 @@ class GlazeFitAdvice:
     direction: Optional[str] = None
     summary: str = ""
     suggestions: list[str] = field(default_factory=list)
+    trials: list[FitTrialSuggestion] = field(default_factory=list)
     caveat: str = ""
 
 
@@ -553,6 +565,158 @@ def _fit_suggestions(
     ]
 
 
+def _trial_material(conn, *names: str):
+    """Return the first named saved material with oxide analysis."""
+    from core.models import get_material_by_name
+
+    for name in names:
+        material = get_material_by_name(conn, name)
+        if material is not None and material.oxide_analysis:
+            return material
+    return None
+
+
+def _trial_add(
+    target: str, side_name: str, material, amount_pct: float
+) -> Optional[FitTrialSuggestion]:
+    if material is None or not material.oxide_analysis:
+        return None
+    return FitTrialSuggestion(
+        label=f"Try in preview: add {amount_pct:.1f}% {material.name} to the {side_name}",
+        target=target,
+        material_id=material.id,
+        amount_pct=amount_pct,
+    )
+
+
+def _trial_swap(
+    target: str,
+    side_name: str,
+    pairs: list[tuple[object, float]],
+    source,
+    new_material,
+    amount_pct: float,
+) -> Optional[FitTrialSuggestion]:
+    """Build an equal-weight swap trial when the source is in the recipe."""
+    if source is None or new_material is None or source.id == new_material.id:
+        return None
+    if not new_material.oxide_analysis:
+        return None
+    total = sum(amount for _material, amount in pairs)
+    source_amount = next((amount for m, amount in pairs if m.id == source.id), 0.0)
+    if total <= 0 or source_amount <= 0:
+        return None
+    share = source_amount / total * 100.0
+    amount = min(amount_pct, int(share * 10.0 + 1e-9) / 10.0)
+    if amount < 0.1:
+        return None
+    return FitTrialSuggestion(
+        label=(
+            f"Try in preview: swap {amount:.1f}% {source.name} for "
+            f"{new_material.name} in the {side_name}"
+        ),
+        target=target,
+        material_id=new_material.id,
+        amount_pct=amount,
+        replace_material_id=source.id,
+    )
+
+
+def _fit_trials(
+    conn,
+    body_recipe_id: int,
+    glaze_id: int,
+    position: FabbriFioriPosition,
+    risk_zone: str,
+    direction: Optional[str],
+    diff: Optional[float],
+) -> list[FitTrialSuggestion]:
+    """Build a safe, ready-to-preview trial from the first fit suggestion."""
+    if risk_zone not in ("low", "moderate", "high"):
+        return []
+    _, body_pairs = _recipe_pairs(conn, body_recipe_id)
+    if not body_pairs:
+        return []
+    flux = _trial_material(conn, "Nepheline Syenite", "Custer Feldspar")
+    silica = _trial_material(conn, "Silica")
+    body_silica = next(
+        (
+            material
+            for material, _amount in body_pairs
+            if material.category == "silica"
+        ),
+        None,
+    )
+    body_kaolin = next(
+        (
+            material
+            for material, _amount in body_pairs
+            if material.category == "clay" and "kaolin" in material.name.lower()
+        ),
+        None,
+    )
+    body_flux = next(
+        (
+            material
+            for material, _amount in body_pairs
+            if material.category == "feldspar"
+            or material.name in ("Nepheline Syenite", "Custer Feldspar")
+        ),
+        None,
+    )
+
+    if risk_zone == "low":
+        if not diff:
+            return []
+        if diff > 0:
+            source, new_material = body_silica or body_kaolin, flux
+        else:
+            source, new_material = body_flux, silica
+        trial = _trial_swap(
+            TRIAL_TARGET_BODY,
+            "clay body",
+            body_pairs,
+            source,
+            new_material,
+            1.0,
+        )
+        if trial is None:
+            trial = _trial_add(TRIAL_TARGET_BODY, "clay body", new_material, 1.0)
+        return [trial] if trial else []
+
+    if direction == "crazing":
+        if position.other_pct < 20.0 and flux is not None:
+            trial = _trial_swap(
+                TRIAL_TARGET_BODY,
+                "clay body",
+                body_pairs,
+                body_silica or body_kaolin,
+                flux,
+                2.0,
+            )
+            if trial is not None:
+                return [trial]
+        trial = _trial_add(TRIAL_TARGET_GLAZE, "glaze", silica, 2.0)
+        return [trial] if trial else []
+
+    if direction == "shivering":
+        if position.other_pct >= 9.0:
+            trial = _trial_swap(
+                TRIAL_TARGET_BODY,
+                "clay body",
+                body_pairs,
+                body_flux,
+                silica,
+                2.0,
+            )
+            if trial is not None:
+                return [trial]
+        trial = _trial_add(TRIAL_TARGET_GLAZE, "glaze", flux, 2.0)
+        return [trial] if trial else []
+
+    return []
+
+
 def glaze_fit_advice(
     conn,
     body_recipe_id: int,
@@ -623,6 +787,15 @@ def glaze_fit_advice(
         f"{body_coe:.1f} ({source}). Glaze minus body: {diff:+.1f} x10⁻⁷/°C. {verdict}"
     )
     result.suggestions = _fit_suggestions(position, compat.risk_zone, compat.direction)
+    result.trials = _fit_trials(
+        conn,
+        body_recipe_id,
+        glaze_id,
+        position,
+        compat.risk_zone,
+        compat.direction,
+        compat.diff,
+    )
     if result.body_coe_estimated:
         result.caveat = (
             "Both COE numbers are estimates from oxide analysis, not dilatometer readings. "
