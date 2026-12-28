@@ -34,6 +34,7 @@ import re
 import sqlite3
 import zipfile
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Optional
 from xml.etree import ElementTree
@@ -73,7 +74,13 @@ _FIELD_SYNONYMS: dict[str, tuple[str, ...]] = {
 }
 
 _XLSX_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+_PKG_REL_NS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 _COLUMN_RE = re.compile(r"^([A-Z]+)")
+_CELL_REF_RE = re.compile(r"^([A-Z]+)(\d+)$")
+_MERGE_REF_RE = re.compile(r"^([A-Z]+)(\d+):([A-Z]+)(\d+)$")
+# Built-in Excel number formats that show a date or a time.
+_DATE_FORMAT_IDS = set(range(14, 23)) | set(range(27, 37)) | set(range(45, 48))
 
 
 @dataclass
@@ -87,13 +94,17 @@ class Table:
     headers: list[str]
     rows: list[list[str]]
     source_name: str = ""
+    first_row_number: int = 2  # spreadsheet row of rows[0]; 1 when there is no header
+    title: str = ""  # a single title row above the header, when there is one
+    sheet_name: str = ""  # the worksheet this table came from, for .xlsx
+    available_sheets: list[str] = field(default_factory=list)
 
 
 @dataclass
 class ImportIssue:
     """One row that could not be turned into a material, and why."""
 
-    row_number: int  # spreadsheet row (header is 1), for the user to find it
+    row_number: int  # spreadsheet row (row 1 is the header when there is one)
     name: str
     problem: str
 
@@ -183,16 +194,198 @@ def _xlsx_shared_strings(archive: zipfile.ZipFile, names: set[str]) -> list[str]
     return strings
 
 
-def _xlsx_sheet_name(names: set[str]) -> str:
-    if "xl/worksheets/sheet1.xml" in names:
-        return "xl/worksheets/sheet1.xml"
-    candidates = sorted(name for name in names if name.startswith("xl/worksheets/") and name.endswith(".xml"))
-    if not candidates:
+def _xlsx_sheet_paths(archive: zipfile.ZipFile, names: set[str]) -> list[tuple[str, str]]:
+    """[(worksheet name, zip path)] in workbook order."""
+    rels: dict[str, str] = {}
+    if "xl/_rels/workbook.xml.rels" in names:
+        try:
+            rel_root = ElementTree.fromstring(archive.read("xl/_rels/workbook.xml.rels"))
+            for rel in rel_root.findall(f"{_PKG_REL_NS}Relationship"):
+                rid = rel.get("Id")
+                target = rel.get("Target", "")
+                if not rid or not target:
+                    continue
+                if target.startswith("/"):
+                    rels[rid] = target.lstrip("/")
+                elif target.startswith("xl/"):
+                    rels[rid] = target
+                else:
+                    rels[rid] = "xl/" + target
+        except (ElementTree.ParseError, KeyError, zipfile.BadZipFile, EOFError):
+            rels = {}
+    sheets: list[tuple[str, str]] = []
+    if "xl/workbook.xml" in names:
+        try:
+            workbook = ElementTree.fromstring(archive.read("xl/workbook.xml"))
+            for sheet in workbook.iter(f"{_XLSX_NS}sheet"):
+                name = sheet.get("name") or f"Sheet {len(sheets) + 1}"
+                path = rels.get(sheet.get(f"{_REL_NS}id") or "")
+                if path in names:
+                    sheets.append((name, path))
+        except (ElementTree.ParseError, KeyError, zipfile.BadZipFile, EOFError):
+            sheets = []
+    if not sheets:
+        candidates = sorted(
+            name for name in names if name.startswith("xl/worksheets/") and name.endswith(".xml")
+        )
+        sheets = [(f"Sheet {index + 1}", name) for index, name in enumerate(candidates)]
+    if not sheets:
         raise ValueError("That .xlsx file has no worksheets")
-    return candidates[0]
+    return sheets
 
 
-def _read_xlsx(path: Path) -> list[list[str]]:
+def _is_date_format_code(code: str) -> bool:
+    """True when a custom number format shows a date or time, not a number."""
+    stripped = re.sub(r'"[^"]*"', "", code or "")
+    stripped = re.sub(r"\[[^\]]*\]", "", stripped)
+    stripped = re.sub(r"\\.", "", stripped)
+    return bool(re.search(r"[ymdhs]", stripped, re.IGNORECASE))
+
+
+def _xlsx_date_styles(archive: zipfile.ZipFile, names: set[str]) -> list[bool]:
+    """One flag per cell style: True when that style shows a date or time."""
+    if "xl/styles.xml" not in names:
+        return []
+    try:
+        root = ElementTree.fromstring(archive.read("xl/styles.xml"))
+    except (ElementTree.ParseError, KeyError, zipfile.BadZipFile, EOFError):
+        return []
+    custom: dict[int, str] = {}
+    for node in root.iter(f"{_XLSX_NS}numFmt"):
+        try:
+            custom[int(node.get("numFmtId", "-1"))] = node.get("formatCode", "")
+        except ValueError:
+            continue
+    cell_xfs = root.find(f"{_XLSX_NS}cellXfs")
+    if cell_xfs is None:
+        return []
+    flags: list[bool] = []
+    for xf in cell_xfs.findall(f"{_XLSX_NS}xf"):
+        try:
+            num_id = int(xf.get("numFmtId", "0"))
+        except ValueError:
+            num_id = 0
+        if num_id in _DATE_FORMAT_IDS:
+            flags.append(True)
+        elif num_id in custom:
+            flags.append(_is_date_format_code(custom[num_id]))
+        else:
+            flags.append(False)
+    return flags
+
+
+def _excel_date_text(serial: float, date1904: bool = False) -> str:
+    """An Excel date serial as an ISO date, with a time when one is stored."""
+    base = date(1904, 1, 1) if date1904 else date(1899, 12, 30)
+    whole = math.floor(serial)
+    fraction = serial - whole
+    try:
+        day = base + timedelta(days=whole)
+    except OverflowError:
+        return f"{serial:g}"
+    if fraction > 0.0001:
+        minutes = round(fraction * 24 * 60)
+        return f"{day.isoformat()} {minutes // 60:02d}:{minutes % 60:02d}"
+    return day.isoformat()
+
+
+def _cell_position(reference: str) -> tuple[int, int]:
+    """'C7' -> (row 7, column index 2), both zero-based row is returned as 1-based."""
+    match = _CELL_REF_RE.match(reference or "")
+    if not match:
+        return 0, 0
+    return int(match.group(2)), _column_index(reference)
+
+
+def _read_xlsx_sheet(
+    archive: zipfile.ZipFile,
+    sheet_path: str,
+    shared: list[str],
+    date_styles: list[bool],
+    date1904: bool,
+) -> list[list[str]]:
+    root = ElementTree.fromstring(archive.read(sheet_path))
+    grid: dict[int, dict[int, str]] = {}
+    next_row = 1
+    for row in root.iter(f"{_XLSX_NS}row"):
+        try:
+            row_no = int(row.get("r", ""))
+        except ValueError:
+            row_no = next_row
+        next_row = row_no + 1
+        next_col = 0
+        for cell in row.findall(f"{_XLSX_NS}c"):
+            index = _column_index(cell.get("r", "")) if cell.get("r") else next_col
+            next_col = index + 1
+            kind = cell.get("t")
+            value_node = cell.find(f"{_XLSX_NS}v")
+            if kind == "inlineStr":
+                inline = cell.find(f"{_XLSX_NS}is")
+                text = "" if inline is None else "".join(
+                    node.text or "" for node in inline.iter(f"{_XLSX_NS}t")
+                )
+            elif kind == "s" and value_node is not None:
+                try:
+                    text = shared[int(value_node.text or "0")]
+                except (IndexError, ValueError):
+                    text = ""
+            else:
+                text = value_node.text if value_node is not None else ""
+                if kind in (None, "n") and (text or "").strip():
+                    try:
+                        style_index = int(cell.get("s", "-1"))
+                    except ValueError:
+                        style_index = -1
+                    if 0 <= style_index < len(date_styles) and date_styles[style_index]:
+                        try:
+                            text = _excel_date_text(float(text), date1904)
+                        except ValueError:
+                            pass
+            grid.setdefault(row_no, {})[index] = (text or "").strip()
+
+    # A merged block holds its value in the top-left cell only; copy it to
+    # every cell the block covers, so each row reads the value it sits under.
+    for merge in root.iter(f"{_XLSX_NS}mergeCell"):
+        match = _MERGE_REF_RE.match(merge.get("ref", ""))
+        if not match:
+            continue
+        start_row, start_col = _cell_position(match.group(1) + match.group(2))
+        end_row, end_col = _cell_position(match.group(3) + match.group(4))
+        value = grid.get(start_row, {}).get(start_col, "")
+        if not value:
+            continue
+        for row_no in range(start_row, end_row + 1):
+            for col_no in range(start_col, end_col + 1):
+                grid.setdefault(row_no, {}).setdefault(col_no, value)
+                if not grid[row_no][col_no]:
+                    grid[row_no][col_no] = value
+
+    max_row = max(grid) if grid else 0
+    rows: list[list[str]] = []
+    for row_no in range(1, max_row + 1):
+        values = grid.get(row_no, {})
+        width = max(values) + 1 if values else 0
+        rows.append([values.get(index, "") for index in range(width)])
+    return rows
+
+
+def _xlsx_date1904(archive: zipfile.ZipFile, names: set[str]) -> bool:
+    if "xl/workbook.xml" not in names:
+        return False
+    try:
+        workbook = ElementTree.fromstring(archive.read("xl/workbook.xml"))
+    except (ElementTree.ParseError, KeyError, zipfile.BadZipFile, EOFError):
+        return False
+    props = workbook.find(f"{_XLSX_NS}workbookPr")
+    return props is not None and props.get("date1904") in ("1", "true", "True")
+
+
+def _xlsx_sheet_rows(raw_rows: list[list[str]]) -> int:
+    return sum(1 for row in raw_rows if any(cell.strip() for cell in row))
+
+
+def _xlsx_choose_sheet(path: Path, sheet: Optional[str]) -> tuple[list[list[str]], str, list[str]]:
+    """Read the requested worksheet, or the first one that looks like a table."""
     try:
         archive = zipfile.ZipFile(path)
     except zipfile.BadZipFile as exc:
@@ -200,48 +393,78 @@ def _read_xlsx(path: Path) -> list[list[str]]:
     with archive:
         names = set(archive.namelist())
         try:
-            shared = _xlsx_shared_strings(archive, names)
-            root = ElementTree.fromstring(archive.read(_xlsx_sheet_name(names)))
-        except (ElementTree.ParseError, KeyError, zipfile.BadZipFile, EOFError) as exc:
-            raise ValueError("That .xlsx file isn't a readable workbook") from exc
+            sheets = _xlsx_sheet_paths(archive, names)
+        except ValueError:
+            raise
+        sheet_names = [name for name, _path in sheets]
+        if sheet is not None:
+            match = next((item for item in sheets if item[0] == sheet), None)
+            if match is None:
+                match = next(
+                    (item for item in sheets if item[0].casefold() == sheet.casefold()), None
+                )
+            if match is None:
+                raise ValueError(f"That .xlsx file has no worksheet named {sheet!r}")
+            choices = [match]
+        else:
+            choices = sheets
+        shared = _xlsx_shared_strings(archive, names)
+        date_styles = _xlsx_date_styles(archive, names)
+        date1904 = _xlsx_date1904(archive, names)
+        first_rows: list[list[str]] | None = None
+        first_name = sheet_names[0]
+        for name, sheet_path in choices:
+            try:
+                rows = _read_xlsx_sheet(archive, sheet_path, shared, date_styles, date1904)
+            except (ElementTree.ParseError, KeyError, zipfile.BadZipFile, EOFError) as exc:
+                raise ValueError("That .xlsx file isn't a readable workbook") from exc
+            if first_rows is None:
+                first_rows, first_name = rows, name
+            width = max((len(row) for row in rows), default=0)
+            non_empty_cols = max(
+                (sum(1 for cell in row if cell.strip()) for row in rows), default=0
+            )
+            if width >= 2 and non_empty_cols >= 2 and _xlsx_sheet_rows(rows) >= 2:
+                return rows, name, sheet_names
+        if first_rows is None:
+            raise ValueError("That .xlsx file has no worksheets")
+        return first_rows, first_name, sheet_names
 
-        rows: list[list[str]] = []
-        for row in root.iter(f"{_XLSX_NS}row"):
-            values: dict[int, str] = {}
-            for cell in row.findall(f"{_XLSX_NS}c"):
-                index = _column_index(cell.get("r", ""))
-                kind = cell.get("t")
-                value_node = cell.find(f"{_XLSX_NS}v")
-                if kind == "inlineStr":
-                    inline = cell.find(f"{_XLSX_NS}is")
-                    text = "" if inline is None else "".join(
-                        node.text or "" for node in inline.iter(f"{_XLSX_NS}t")
-                    )
-                elif kind == "s" and value_node is not None:
-                    try:
-                        text = shared[int(value_node.text or "0")]
-                    except (IndexError, ValueError):
-                        text = ""
-                else:
-                    text = value_node.text if value_node is not None else ""
-                values[index] = (text or "").strip()
-            width = max(values) + 1 if values else 0
-            rows.append([values.get(index, "") for index in range(width)])
-    return rows
+
+def list_sheets(path: Path | str) -> list[str]:
+    """Worksheet names of an .xlsx file, in workbook order; [] for other files."""
+    path = Path(path)
+    if path.suffix.lower() != ".xlsx":
+        return []
+    try:
+        with zipfile.ZipFile(path) as archive:
+            return [name for name, _path in _xlsx_sheet_paths(archive, set(archive.namelist()))]
+    except (zipfile.BadZipFile, ValueError):
+        return []
 
 
-def read_table(path: Path | str) -> Table:
+def _looks_like_data_row(row: list[str]) -> bool:
+    return any(_to_float(cell) is not None for cell in row if cell)
+
+
+def read_table(path: Path | str, sheet: Optional[str] = None) -> Table:
     """Read a .csv/.txt or .xlsx file into a Table.
 
-    The first row that has any content is the header. Blank leading rows are
-    common in exported sheets and shouldn't become the column names.
+    Blank leading rows are skipped. The first row with content is the header
+    unless it contains a number, which means the table has no header row: all
+    rows are then data and first_row_number is 1. A single-value row above a
+    real header (a merged title, for example) is kept as `title`. For .xlsx,
+    `sheet` picks a worksheet by name; with None the first worksheet that
+    looks like a table is used.
     """
     path = Path(path)
     suffix = path.suffix.lower()
+    sheet_name = ""
+    sheet_names: list[str] = []
     if suffix in (".csv", ".txt", ".tsv"):
         raw_rows = _read_csv(path)
     elif suffix == ".xlsx":
-        raw_rows = _read_xlsx(path)
+        raw_rows, sheet_name, sheet_names = _xlsx_choose_sheet(path, sheet)
     else:
         raise ValueError("Only .csv and .xlsx files can be imported")
     raw_rows = [[(cell or "").strip() for cell in row] for row in raw_rows]
@@ -249,10 +472,43 @@ def read_table(path: Path | str) -> Table:
         raw_rows.pop(0)
     if not raw_rows:
         raise ValueError("That file has no rows")
-    headers = raw_rows[0]
-    width = len(headers)
-    rows = [(row + [""] * width)[:width] for row in raw_rows[1:]]
-    return Table(headers=headers, rows=rows, source_name=path.name)
+    width = max(len(row) for row in raw_rows)
+    if width == 0:
+        raise ValueError("That file has no rows")
+
+    def padded(row: list[str]) -> list[str]:
+        return (row + [""] * width)[:width]
+
+    title = ""
+    if _looks_like_data_row(raw_rows[0]):
+        # No header row: the first row is data like every other.
+        headers = [""] * width
+        data_rows = raw_rows
+        first_row_number = 1
+    else:
+        start = 0
+        first_values = {cell for cell in raw_rows[0] if cell}
+        if (
+            len(first_values) == 1
+            and len(raw_rows) > 1
+            and not _looks_like_data_row(raw_rows[1])
+            and len({cell for cell in raw_rows[1] if cell}) >= 2
+        ):
+            title = next(iter(first_values))
+            start = 1
+        headers = padded(raw_rows[start])
+        data_rows = raw_rows[start + 1:]
+        first_row_number = start + 2
+    rows = [padded(row) for row in data_rows]
+    return Table(
+        headers=headers,
+        rows=rows,
+        source_name=path.name,
+        first_row_number=first_row_number,
+        title=title,
+        sheet_name=sheet_name,
+        available_sheets=sheet_names,
+    )
 
 
 # -----------------------------------------------------------------------
@@ -332,7 +588,7 @@ def build_materials(
         return [], [ImportIssue(1, "", "No column is mapped to Name -- nothing can be imported")]
 
     for offset, row in enumerate(table.rows):
-        row_number = offset + 2  # header is row 1
+        row_number = table.first_row_number + offset
         if not any(cell.strip() for cell in row):
             continue
         name = row[name_column].strip() if name_column < len(row) else ""

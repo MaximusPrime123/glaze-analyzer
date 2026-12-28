@@ -2360,9 +2360,13 @@ field with the older and the newer value, and the old one-line diff is built
 from the same rows so the two cannot disagree. A firing photo takes a caption
 and moves earlier or later inside its own test (schema 16,
 `firing_tests.photo_captions`, keyed by photo path so a caption follows its
-photo). **Import a table...** reads a recipe out of a CSV or XLSX header row,
-reusing `core.material_import.read_table`, and lets the user re-pick the
-material and amount columns. The accessibility pass now also covers
+photo). **Import a table...** reads a recipe out of a CSV or XLSX sheet,
+reusing `core.material_import.read_table`: a table without a header row is read
+from row 1 and its columns are guessed from the numbers and text, a merged
+title becomes the recipe name, date cells show as dates, and a workbook with
+more than one worksheet picks the first sheet with a table (a worksheet picker
+switches sheets). The user can still re-pick the material and amount columns.
+The accessibility pass now also covers
 **Preferences**, the stock history window, the main window's older panels
 (recipe editor, inventory, chemistry, recipe log, materials browser) and its
 recipe sidebar (list and search box).
@@ -2460,7 +2464,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5446 automated checks pass across 95 suites.
+All 5467 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 
@@ -2473,10 +2477,11 @@ deleting an existing material's chemistry data has an edit flow
 (Materials Database tab); editing/deleting a *firing test* or a *clay body test* does too.
 
 The eighteen-item pass above removed most of the remaining list. What is
-still deliberately missing: the XLSX reader covers the first worksheet only
-(no `.xls`, merged cells or date cells); a recipe table needs a header row and
-two recognisable columns, and a badly named file is fixed by picking the
-material and amount columns rather than by mapping every column; desktop-to-
+still deliberately missing: the reader does not open old `.xls` files or pick
+several worksheets from one workbook at once (it reads one sheet per import,
+automatically the first with a table and otherwise from a picker); a recipe
+table needs two columns, and an unusual layout is fixed by picking the material
+and amount columns rather than by mapping every column; desktop-to-
 phone export writes a file the user sends themselves, because there is no
 direct transfer between the two machines; a firing photo's caption and order
 belong to the firing test that holds it, while Lookbook uploads carry their own

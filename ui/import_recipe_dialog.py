@@ -63,6 +63,7 @@ class ImportRecipeDialog(ScreenFittingDialog):
         # chosen columns instead of the paste box.
         self._table = None
         self._table_name: Optional[str] = None
+        self._table_path: Optional[Path] = None
 
         self.setWindowTitle("Import recipe from text")
         self.resize(780, 620)
@@ -135,6 +136,19 @@ class ImportRecipeDialog(ScreenFittingDialog):
         heading.addWidget(open_button)
         heading.addWidget(table_button)
 
+        # A workbook can hold several worksheets; the chosen one is re-read
+        # when the picker changes.
+        self._sheet_row = QWidget(self)
+        sheet_row = QHBoxLayout(self._sheet_row)
+        sheet_row.setContentsMargins(0, 0, 0, 0)
+        self.sheet_combo = QComboBox(self._sheet_row)
+        self.sheet_combo.setAccessibleName("Worksheet")
+        sheet_row.addWidget(QLabel("Worksheet:", self._sheet_row))
+        sheet_row.addWidget(self.sheet_combo)
+        sheet_row.addStretch(1)
+        self._sheet_row.setVisible(False)
+        self.sheet_combo.currentIndexChanged.connect(self._on_sheet_changed)
+
         # A sheet usually has more columns than the two the import needs, so
         # the guess is shown and can be corrected before the preview is used.
         self._columns_row = QWidget(self)
@@ -155,6 +169,7 @@ class ImportRecipeDialog(ScreenFittingDialog):
 
         layout = QVBoxLayout(self)
         layout.addLayout(heading)
+        layout.addWidget(self._sheet_row)
         layout.addWidget(self._columns_row)
         layout.addWidget(self.paste_hint)
         layout.addWidget(self.text_edit, 1)
@@ -203,10 +218,38 @@ class ImportRecipeDialog(ScreenFittingDialog):
         # A pasted-text parse may still be waiting to run; the sheet wins.
         self._parse_timer.stop()
         self._table = table
+        self._table_path = Path(chosen)
         self._table_name = Path(chosen).stem or None
         self._file_label.setText(Path(chosen).name)
+        self.sheet_combo.blockSignals(True)
+        self.sheet_combo.clear()
+        for name in table.available_sheets:
+            self.sheet_combo.addItem(name)
+        current_sheet = self.sheet_combo.findText(table.sheet_name)
+        if current_sheet >= 0:
+            self.sheet_combo.setCurrentIndex(current_sheet)
+        self.sheet_combo.blockSignals(False)
+        self._sheet_row.setVisible(len(table.available_sheets) > 1)
         self._fill_column_boxes(table.headers, columns)
         self._columns_row.setVisible(True)
+        self._show_parsed(parsed)
+
+    def _on_sheet_changed(self) -> None:
+        """Re-read the workbook when another worksheet is picked."""
+        if self._table is None or self._table_path is None or self.sheet_combo.count() == 0:
+            return
+        chosen_sheet = self.sheet_combo.currentText()
+        if chosen_sheet == self._table.sheet_name:
+            return
+        try:
+            table, columns, parsed = parse_recipe_file(self._table_path, sheet=chosen_sheet)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Can't read that worksheet", str(exc))
+            return
+        self._parse_timer.stop()
+        self._table = table
+        self._table_name = self._table_path.stem or None
+        self._fill_column_boxes(table.headers, columns)
         self._show_parsed(parsed)
 
     def _fill_column_boxes(self, headers: list[str], columns: tuple[int, int]) -> None:
@@ -239,7 +282,9 @@ class ImportRecipeDialog(ScreenFittingDialog):
         """Typing in the box goes back to reading the text, not the file."""
         if self._table is not None:
             self._table = None
+            self._table_path = None
             self._columns_row.setVisible(False)
+            self._sheet_row.setVisible(False)
 
     def _rebuild_preview(self) -> None:
         recipes = parse_glazy(self.text_edit.toPlainText())

@@ -335,13 +335,21 @@ def _looks_like_header(header: str, words: tuple[str, ...]) -> bool:
     return any(normalized == word or normalized.startswith(word + " ") for word in words)
 
 
-def guess_columns(headers: list[str]) -> tuple[int, int]:
+def _looks_like_date(text: str) -> bool:
+    return bool(re.match(r"^\d{4}-\d{2}-\d{2}", (text or "").strip()))
+
+
+def guess_columns(
+    headers: list[str], rows: Optional[list[list[str]]] = None
+) -> tuple[int, int]:
     """Best guess at the (material, amount) columns of a recipe table.
 
-    Header names win. When neither header is recognized the first two columns
-    are used, which is how a plain two-column paste looks in a sheet; the
-    dialog shows the guess and lets the user correct it, so a wrong guess is
-    visible rather than silently imported.
+    Header names win. When a header is not recognized, `rows` (the data) is
+    used: the amount column is the one with the most number amounts, and the
+    name column is the nearest column with text that is not a date. Without
+    rows, or when nothing fits, the first two columns are used -- the dialog
+    shows the guess and lets the user correct it, so a wrong guess is visible
+    rather than silently imported.
     """
     name_column = next(
         (index for index, header in enumerate(headers) if _looks_like_header(header, _NAME_HEADERS)),
@@ -351,6 +359,41 @@ def guess_columns(headers: list[str]) -> tuple[int, int]:
         (index for index, header in enumerate(headers) if _looks_like_header(header, _AMOUNT_HEADERS)),
         None,
     )
+    width = max([len(headers)] + [len(row) for row in rows or []])
+    if amount_column is None and rows:
+        best_count = 0
+        for index in range(width):
+            count = sum(
+                1
+                for row in rows
+                if index < len(row) and amount_from_cell(row[index]) is not None
+            )
+            if count > best_count:
+                best_count = count
+                amount_column = index
+    if name_column is None and rows:
+        best_index: Optional[int] = None
+        best_key: Optional[tuple[int, int]] = None
+        for index in range(width):
+            if index == amount_column:
+                continue
+            count = sum(
+                1
+                for row in rows
+                if index < len(row)
+                and row[index].strip()
+                and amount_from_cell(row[index]) is None
+                and not _looks_like_date(row[index])
+            )
+            if count == 0:
+                continue
+            distance = abs(index - amount_column) if amount_column is not None else index
+            key = (count, -distance)
+            if best_key is None or key > best_key:
+                best_key = key
+                best_index = index
+        if best_index is not None:
+            name_column = best_index
     if name_column is None:
         name_column = 0
     if amount_column is None:
@@ -400,7 +443,7 @@ def parse_recipe_table(
 
     parsed = ParsedRecipe(name=recipe_name)
     for offset, row in enumerate(table.rows):
-        row_no = offset + 2
+        row_no = table.first_row_number + offset
         if not any(cell.strip() for cell in row):
             continue
         raw = " ".join(cell.strip() for cell in row if cell.strip())
@@ -436,6 +479,7 @@ def parse_recipe_file(
     name_column: Optional[int] = None,
     amount_column: Optional[int] = None,
     recipe_name: Optional[str] = None,
+    sheet: Optional[str] = None,
 ) -> tuple[Table, tuple[int, int], ParsedRecipe]:
     """Read a .csv/.xlsx recipe table and parse it.
 
@@ -445,18 +489,18 @@ def parse_recipe_file(
     all. Nothing is written here, so a rejected file leaves the library
     exactly as it was.
     """
-    table = read_table(path)
+    table = read_table(path, sheet=sheet)
     if len(table.headers) < 2:
         raise ValueError("That file needs a material column and an amount column")
 
-    guessed_name, guessed_amount = guess_columns(table.headers)
+    guessed_name, guessed_amount = guess_columns(table.headers, table.rows)
     chosen_name = guessed_name if name_column is None else name_column
     chosen_amount = guessed_amount if amount_column is None else amount_column
     if chosen_name == chosen_amount:
         raise ValueError("The material and amount columns must be different")
 
     if recipe_name is None:
-        recipe_name = Path(path).stem or None
+        recipe_name = table.title or Path(path).stem or None
     parsed = parse_recipe_table(table, chosen_name, chosen_amount, recipe_name)
     if not parsed.rows:
         raise ValueError(
