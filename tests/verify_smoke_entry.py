@@ -104,6 +104,12 @@ check(
     set(payload.get("tabs_checked") or []) >= {"Kiln Log", "Variants", "Materials Audit"},
     str(payload.get("tabs_checked")),
 )
+check(
+    "the report says the Add Material dialog was opened",
+    payload.get("dialog_checked") == "Add Material",
+    str(payload.get("dialog_checked")),
+)
+check("the marker names the dialog check", "dialog=ok" in result.stdout, result.stdout[-400:])
 
 print("== it never touches the live library ==")
 smoke_db = payload.get("database")

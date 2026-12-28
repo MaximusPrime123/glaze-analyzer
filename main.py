@@ -13,9 +13,9 @@ Smoke test (used by build.ps1 -Smoke and tools/release_check.ps1):
     python main.py --smoke-test [--smoke-report PATH]
 
 Opens a throwaway database in the system temp folder, builds the real
-MainWindow against it, and checks the schema and the expected tabs. It never
-reads or writes data/ beside this file, needs no display, and exits 0 only if
-all of that worked. `--smoke-report` additionally writes the same result as
+MainWindow against it, checks the schema and the expected tabs, and opens the
+Add Material dialog. It never reads or writes data/ beside this file, needs no
+display, and exits 0 only if all of that worked. `--smoke-report` additionally writes the same result as
 JSON -- the packaged exe is built without a console (`console=False` in
 GlazeAnalyzer.spec), so a file is the only way a build script can read it.
 """
@@ -138,6 +138,22 @@ def smoke_test(report_path: Path | None = None) -> int:
                         "window is missing tab(s): " + ", ".join(missing_tabs)
                     )
                 tab_count = len(labels)
+                from ui.add_material_dialog import AddMaterialDialog
+
+                material_dialog = AddMaterialDialog(window.cache)
+                try:
+                    if material_dialog.windowTitle() != "Add New Material":
+                        raise RuntimeError(
+                            "the Add Material dialog has the wrong title: "
+                            + material_dialog.windowTitle()
+                        )
+                    if material_dialog.oxide_table.columnCount() == 0:
+                        raise RuntimeError(
+                            "the Add Material dialog did not build its oxide table"
+                        )
+                finally:
+                    material_dialog.close()
+                    material_dialog.deleteLater()
             finally:
                 window.close()
                 if window_conn is not None:
@@ -146,7 +162,7 @@ def smoke_test(report_path: Path | None = None) -> int:
         finally:
             conn.close()
 
-        marker = f"SMOKE OK schema={version} tabs={tab_count}"
+        marker = f"SMOKE OK schema={version} tabs={tab_count} dialog=ok"
         payload.update(
             {
                 "ok": True,
@@ -156,6 +172,7 @@ def smoke_test(report_path: Path | None = None) -> int:
                 "database": str(db_path),
                 "tables_checked": list(REQUIRED_TABLES),
                 "tabs_checked": list(REQUIRED_TABS),
+                "dialog_checked": "Add Material",
             }
         )
         print(marker)
