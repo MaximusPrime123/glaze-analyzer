@@ -7,9 +7,9 @@ could arrive unnamed and only a screen-reader user would notice. This walks
 each of those widgets and asks Qt for the name it would announce, which is the
 same value a screen reader reads -- no display and no reader needed.
 
-Scope: the screens and dialogs the pass covered. The main window's older
-panels (editor, inventory, chemistry, recipe log) were never named and are
-not asserted here; that is a known gap, stated in the README.
+Scope: the screens and dialogs the pass covered, plus the main window's
+older panels (recipe editor, inventory, chemistry, recipe log) that a later
+pass named.
 
 Run: python tests/verify_accessible_names.py
 """
@@ -33,21 +33,29 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QPlainTextEdit,
+    QPushButton,
     QSpinBox,
     QTableWidget,
+    QTextEdit,
     QWidget,
 )
 
 from core.database import init_db
+from core.models import Recipe, save_recipe
 from core.seed import seed_materials
 from ui.backup_verify_dialog import BackupVerifyDialog
 from ui.bench_mode_dialog import BenchModeDialog
 from ui.chemistry_filter_dialog import ChemistryFilterDialog
+from ui.chemistry_panel import ChemistryPanel
 from ui.defect_guide_dialog import DefectGuideDialog
 from ui.fit_record_panel import FitRecordPanel
 from ui.global_search_dialog import GlobalSearchDialog
+from ui.inventory_panel import InventoryPanel
 from ui.kiln_log_screen import KilnLogScreen
+from ui.materials_cache import MaterialsCache
 from ui.photo_cleanup_dialog import PhotoCleanupDialog
+from ui.recipe_editor import RecipeEditor
+from ui.recipe_log_screen import RecipeLogScreen
 
 passed: list[str] = []
 failures: list[str] = []
@@ -61,6 +69,7 @@ INTERACTIVE = (
     QDoubleSpinBox,
     QComboBox,
     QPlainTextEdit,
+    QTextEdit,
     QTableWidget,
     QListWidget,
 )
@@ -93,6 +102,59 @@ def unnamed_inputs(root: QWidget) -> list[str]:
     return missing
 
 
+def unnamed_buttons(root: QWidget) -> list[str]:
+    return [
+        button.text()
+        for button in root.findChildren(QPushButton)
+        if not (button.accessibleName() or "").strip()
+    ]
+
+
+def check_names(panel_label: str, named: dict[str, tuple[QWidget, str]]) -> None:
+    for label, (widget, expected) in named.items():
+        check(
+            f"{panel_label}: the {label} announces its name",
+            widget.accessibleName() == expected,
+            widget.accessibleName(),
+        )
+
+
+def check_controls(label: str, widget: QWidget, minimum: int, buttons: bool = False) -> None:
+    controls = [
+        child
+        for child in widget.findChildren(QWidget)
+        if isinstance(child, INTERACTIVE) and not is_spin_internal(child)
+    ]
+    check(
+        f"{label} still builds its controls",
+        len(controls) >= minimum,
+        f"{len(controls)} found, expected at least {minimum}",
+    )
+    missing = unnamed_inputs(widget)
+    check(
+        f"{label}: every control announces a name",
+        missing == [],
+        f"{len(missing)} unnamed: {', '.join(missing[:6])}",
+    )
+    if buttons:
+        unnamed = unnamed_buttons(widget)
+        check(
+            f"{label}: every button announces a name",
+            unnamed == [],
+            ", ".join(unnamed),
+        )
+
+
+def row_names(editor: RecipeEditor, table: QTableWidget, row: int) -> tuple[str, ...]:
+    field = table.cellWidget(row, editor.COL_MATERIAL)
+    return (
+        field.line_edit.accessibleName(),
+        field.add_button.accessibleName(),
+        table.cellWidget(row, editor.COL_AMOUNT).accessibleName(),
+        table.cellWidget(row, editor.COL_REMOVE).accessibleName(),
+    )
+
+
 def main() -> int:
     workdir = Path(tempfile.mkdtemp(prefix="glaze_accessible_names_"))
     app = QApplication.instance() or QApplication([])
@@ -117,22 +179,90 @@ def main() -> int:
         for label, factory, minimum in screens:
             widget = factory()
             built.append(widget)
-            controls = [
-                child
-                for child in widget.findChildren(QWidget)
-                if isinstance(child, INTERACTIVE) and not is_spin_internal(child)
-            ]
-            check(
-                f"{label} still builds its controls",
-                len(controls) >= minimum,
-                f"{len(controls)} found, expected at least {minimum}",
-            )
-            missing = unnamed_inputs(widget)
-            check(
-                f"{label}: every control announces a name",
-                missing == [],
-                f"{len(missing)} unnamed: {', '.join(missing[:6])}",
-            )
+            check_controls(label, widget, minimum)
+
+        print()
+        print("== the main-window panels ==")
+        cache = MaterialsCache(conn)
+
+        editor = RecipeEditor(cache)
+        built.append(editor)
+        check_controls("the recipe editor", editor, 8, buttons=True)
+        check_names("the recipe editor", {
+            "recipe name": (editor.name_edit, "Recipe name"),
+            "target cone": (editor.target_cone_edit, "Target cone"),
+            "tags": (editor.tags_edit, "Tags"),
+            "amount unit": (editor.unit_combo, "Amount unit"),
+            "batch weight": (editor.batch_weight_spin, "Batch weight"),
+            "batch weight unit": (editor.batch_weight_unit_combo, "Batch weight unit"),
+            "notes": (editor.notes_edit, "Notes"),
+            "glaze materials table": (editor.base_table, "Glaze materials"),
+            "colorants table": (editor.addition_table, "Colorants"),
+        })
+        check(
+            "the recipe editor: the first row is named by row number",
+            row_names(editor, editor.base_table, 0)
+            == ("Material, row 1", "Add new material from row 1", "Amount, row 1", "Remove row 1"),
+            str(row_names(editor, editor.base_table, 0)),
+        )
+        editor.add_row(editor.base_table)
+        check(
+            "the recipe editor: a new row gets its own row number",
+            row_names(editor, editor.base_table, 1)
+            == ("Material, row 2", "Add new material from row 2", "Amount, row 2", "Remove row 2"),
+            str(row_names(editor, editor.base_table, 1)),
+        )
+        editor._remove_row(editor.base_table, editor.base_table.cellWidget(0, editor.COL_REMOVE))
+        check(
+            "the recipe editor: removing a row renumbers the rows below it",
+            editor.base_table.rowCount() == 1
+            and row_names(editor, editor.base_table, 0)
+            == ("Material, row 1", "Add new material from row 1", "Amount, row 1", "Remove row 1"),
+            str(row_names(editor, editor.base_table, 0)),
+        )
+
+        inventory = InventoryPanel(conn, cache)
+        built.append(inventory)
+        check_controls("the inventory panel", inventory, 4, buttons=True)
+        check_names("the inventory panel", {
+            "batch size": (inventory.batch_size_spin, "Batch size"),
+            "batch size unit": (inventory.batch_unit_combo, "Batch size unit"),
+            "needs table": (inventory.needs_table, "Materials on hand versus needed"),
+            "shopping table": (inventory.shopping_table, "Shopping list"),
+        })
+
+        chemistry = ChemistryPanel(conn)
+        built.append(chemistry)
+        check_controls("the chemistry panel", chemistry, 3, buttons=True)
+        check_names("the chemistry panel", {
+            "clay body picker": (chemistry.clay_body_combo, "Compare to clay body"),
+            "limit set picker": (chemistry.limits_combo, "Glaze limit set"),
+            "UMF table": (chemistry.umf_table, "UMF oxide table"),
+            "warnings box": (chemistry.warnings_text, "Estimate warnings"),
+            "Stull chart": (chemistry.stull_chart, "Stull chart"),
+            "durability triangle": (chemistry.triangle_chart, "Durability triangle chart"),
+            "boron chart": (chemistry.boron_chart, "Boron chart"),
+        })
+
+        save_recipe(conn, Recipe(id=None, name="Accessible Log Glaze", target_cone="cone 6"), [])
+        recipe_log = RecipeLogScreen(conn)
+        built.append(recipe_log)
+        check_controls("the recipe log", recipe_log, 5, buttons=True)
+        check_names("the recipe log", {
+            "search box": (recipe_log.search_edit, "Search recipes in the recipe log"),
+            "cone filter": (recipe_log.cone_combo, "Filter recipe log by cone"),
+            "material filter": (recipe_log.material_combo, "Filter recipe log by material"),
+            "result tag filter": (recipe_log.tag_combo, "Filter recipe log by result tag"),
+            "test type filter": (recipe_log.test_type_combo, "Filter recipe log by test type"),
+            "test result filter": (recipe_log.test_result_combo, "Filter recipe log by test result"),
+            "table": (recipe_log.table, "Recipe log"),
+        })
+        open_button = recipe_log.table.cellWidget(0, 6)
+        check(
+            "the recipe log: each row's Open button names its recipe",
+            open_button is not None and open_button.accessibleName() == "Open Accessible Log Glaze",
+            "" if open_button is None else open_button.accessibleName(),
+        )
     finally:
         for widget in built:
             widget.deleteLater()

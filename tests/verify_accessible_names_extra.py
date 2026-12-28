@@ -7,7 +7,7 @@ checked them afterwards, so this walks both and asks Qt for the name a screen
 reader would announce -- the same value, with no display and no reader.
 
 Scope: Preferences and the stock history dialog only. The main window's older
-panels are still unnamed and still listed as a gap in the README.
+panels are covered by verify_accessible_names.py.
 
 Run: python tests/verify_accessible_names_extra.py
 """

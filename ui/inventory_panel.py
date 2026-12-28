@@ -97,12 +97,14 @@ class InventoryPanel(QWidget):
 
         # -- batch size ------------------------------------------------------
         self.batch_size_spin = QDoubleSpinBox(self)
+        self.batch_size_spin.setAccessibleName("Batch size")
         self.batch_size_spin.setRange(0.0, 1_000_000.0)
         self.batch_size_spin.setDecimals(1)
         self.batch_size_spin.setValue(1000.0)
         self.batch_size_spin.valueChanged.connect(self._recompute)
 
         self.batch_unit_combo = QComboBox(self)
+        self.batch_unit_combo.setAccessibleName("Batch size unit")
         self.batch_unit_combo.addItems(BATCH_UNITS)
         self.batch_unit_combo.currentIndexChanged.connect(self._recompute)
 
@@ -120,6 +122,7 @@ class InventoryPanel(QWidget):
 
         # -- needs table -------------------------------------------------------
         self.needs_table = QTableWidget(0, 4, self)
+        self.needs_table.setAccessibleName("Materials on hand versus needed")
         self.needs_table.setHorizontalHeaderLabels(["Material", "Needed", "On hand", "Status"])
         # The material name takes the room; the quantities and status need only
         # their own width.
@@ -135,6 +138,7 @@ class InventoryPanel(QWidget):
         # -- shopping list ------------------------------------------------------
         shopping_box = QGroupBox("Shopping list (shortfall for this batch)", self)
         self.shopping_table = QTableWidget(0, 2, self)
+        self.shopping_table.setAccessibleName("Shopping list")
         self.shopping_table.setHorizontalHeaderLabels(["Material", "Need to buy"])
         compact_table(self.shopping_table, fit_columns=(1,), stretch_columns=(0,))
         self.shopping_table.verticalHeader().setVisible(False)
@@ -159,6 +163,7 @@ class InventoryPanel(QWidget):
 
         # -- stock ledger actions ------------------------------------------------
         self.stock_history_btn = QPushButton("Stock history…", self)
+        self.stock_history_btn.setAccessibleName("Stock history for the selected material")
         self.stock_history_btn.setToolTip(
             "Every purchase, batch deduction and adjustment behind this material's "
             "on-hand quantity"
@@ -167,6 +172,7 @@ class InventoryPanel(QWidget):
         self.stock_history_btn.clicked.connect(self._on_history_clicked)
 
         self.add_stock_btn = QPushButton("Add stock…", self)
+        self.add_stock_btn.setAccessibleName("Add stock for the selected material")
         self.add_stock_btn.setToolTip(
             "Record stock arriving, at the price paid, so the cost estimate follows it"
         )
@@ -185,6 +191,7 @@ class InventoryPanel(QWidget):
         self.reconcile_label.setVisible(False)
 
         self.reconcile_details_btn = QPushButton("What isn't explained?", self)
+        self.reconcile_details_btn.setAccessibleName("What isn't explained? Show unexplained stock changes")
         self.reconcile_details_btn.setVisible(False)
         self.reconcile_details_btn.clicked.connect(self._on_reconcile_details)
 
@@ -193,6 +200,7 @@ class InventoryPanel(QWidget):
         layout.addWidget(self.batch_size_note)
         layout.addWidget(self.empty_label)
         self.scale_btn = QPushButton("Scale batch to stock…", self)
+        self.scale_btn.setAccessibleName("Scale batch to stock on hand")
         self.scale_btn.setToolTip(
             "Work backwards from what is left of one material to the batch size "
             "that would use it up exactly"
@@ -206,6 +214,7 @@ class InventoryPanel(QWidget):
         self.limit_label.setVisible(False)
 
         self.deduct_btn = QPushButton("Subtract this batch from inventory", self)
+        self.deduct_btn.setAccessibleName("Subtract this batch from inventory")
         self.deduct_btn.setToolTip(
             "Deduct the grams listed above from on-hand stock and save the new quantities."
         )

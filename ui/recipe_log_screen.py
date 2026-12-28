@@ -60,18 +60,24 @@ class RecipeLogScreen(QWidget):
         self._entries = []
 
         self.search_edit = QLineEdit(self)
+        self.search_edit.setAccessibleName("Search recipes in the recipe log")
         self.search_edit.setPlaceholderText("Search by recipe name…")
         self.search_edit.textChanged.connect(self._apply_filters)
 
         self.cone_combo = QComboBox(self)
+        self.cone_combo.setAccessibleName("Filter recipe log by cone")
         self.cone_combo.currentIndexChanged.connect(self._apply_filters)
         self.material_combo = QComboBox(self)
+        self.material_combo.setAccessibleName("Filter recipe log by material")
         self.material_combo.currentIndexChanged.connect(self._apply_filters)
         self.tag_combo = QComboBox(self)
+        self.tag_combo.setAccessibleName("Filter recipe log by result tag")
         self.tag_combo.currentIndexChanged.connect(self._apply_filters)
         self.test_type_combo = QComboBox(self)
+        self.test_type_combo.setAccessibleName("Filter recipe log by test type")
         self.test_type_combo.currentIndexChanged.connect(self._apply_filters)
         self.test_result_combo = QComboBox(self)
+        self.test_result_combo.setAccessibleName("Filter recipe log by test result")
         self.test_result_combo.currentIndexChanged.connect(self._apply_filters)
 
         filters_row = QHBoxLayout()
@@ -94,6 +100,7 @@ class RecipeLogScreen(QWidget):
         self.count_label.setStyleSheet("color: #666;")
 
         self.table = QTableWidget(0, 7, self)
+        self.table.setAccessibleName("Recipe log")
         self.table.setHorizontalHeaderLabels(
             ["Recipe", "Target Cone", "Firings", "Last Fired Cone", "Last Surface", "Last Defects", ""]
         )
@@ -180,6 +187,7 @@ class RecipeLogScreen(QWidget):
             self.table.setItem(row, COL_LAST_DEFECTS, QTableWidgetItem(defects_text))
 
             open_btn = QPushButton("Open", self.table)
+            open_btn.setAccessibleName(f"Open {entry.recipe.name}")
             open_btn.clicked.connect(lambda checked=False, rid=entry.recipe.id: self.recipeOpenRequested.emit(rid))
             self.table.setCellWidget(row, COL_OPEN, open_btn)
         self.table.resizeRowsToContents()

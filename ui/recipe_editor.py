@@ -139,28 +139,34 @@ class RecipeEditor(QWidget):
         self._last_redo_available = False
 
         self.name_edit = QLineEdit(self)
+        self.name_edit.setAccessibleName("Recipe name")
         self.name_edit.setPlaceholderText("e.g. \"Cone 6 Clear\"")
         self.name_edit.textChanged.connect(self._on_header_changed)
 
         self.target_cone_edit = QLineEdit(self)
+        self.target_cone_edit.setAccessibleName("Target cone")
         self.target_cone_edit.setPlaceholderText("e.g. \"cone 6\" (free text)")
         self.target_cone_edit.textChanged.connect(lambda _text: self._note_edit())
 
         self.unit_combo = QComboBox(self)
+        self.unit_combo.setAccessibleName("Amount unit")
         self.unit_combo.addItem("Percent", PERCENT)
         self.unit_combo.addItem("Grams", GRAMS)
         self.unit_combo.currentIndexChanged.connect(self._on_unit_changed)
 
         self.batch_weight_spin = QDoubleSpinBox(self)
+        self.batch_weight_spin.setAccessibleName("Batch weight")
         self.batch_weight_spin.setRange(0.0, 1_000_000.0)
         self.batch_weight_spin.setDecimals(1)
         self.batch_weight_spin.setValue(1000.0)
         self.batch_weight_spin.valueChanged.connect(self._on_batch_weight_changed)
         self.batch_weight_unit_combo = QComboBox(self)
+        self.batch_weight_unit_combo.setAccessibleName("Batch weight unit")
         for unit_key in ("g", "kg", "lb", "oz"):
             self.batch_weight_unit_combo.addItem(unit_key, unit_key)
         self.batch_weight_unit_combo.currentIndexChanged.connect(self._on_batch_weight_changed)
         sg_calculator_btn = QPushButton("SG Calculator…", self)
+        sg_calculator_btn.setAccessibleName("Open SG Calculator")
         sg_calculator_btn.clicked.connect(self._on_open_sg_calculator)
         batch_weight_row = QHBoxLayout()
         batch_weight_row.addWidget(self.batch_weight_spin)
@@ -168,11 +174,13 @@ class RecipeEditor(QWidget):
         batch_weight_row.addWidget(sg_calculator_btn)
 
         self.tags_edit = QLineEdit(self)
+        self.tags_edit.setAccessibleName("Tags")
         self.tags_edit.setPlaceholderText("e.g. matte, food safe, customer name (comma-separated)")
         self.tags_edit.textChanged.connect(lambda _text: self.recipeChanged.emit())
         self.tags_edit.textChanged.connect(lambda _text: self._note_edit())
 
         self.notes_edit = QTextEdit(self)
+        self.notes_edit.setAccessibleName("Notes")
         self.notes_edit.setFixedHeight(50)
         self.notes_edit.setPlaceholderText("Notes")
         self.notes_edit.textChanged.connect(self._note_edit)
@@ -195,6 +203,7 @@ class RecipeEditor(QWidget):
 
         # -- base glaze materials (larger, ~100%) --------------------------------
         self.base_table = self._build_table()
+        self.base_table.setAccessibleName("Glaze materials")
         # A floor so the table doesn't get squeezed down to a sliver by
         # the layout when space is tight -- main_window.py wraps this
         # whole editor in a QScrollArea, so anything beyond this height
@@ -204,6 +213,7 @@ class RecipeEditor(QWidget):
         self.base_table.setMinimumHeight(180)
 
         add_base_btn = QPushButton("+ Add material row", self)
+        add_base_btn.setAccessibleName("Add material row")
         add_base_btn.clicked.connect(lambda: self.add_row(self.base_table))
 
         self.base_total_label = QLabel(self)
@@ -215,9 +225,11 @@ class RecipeEditor(QWidget):
 
         # -- colorants / additions (smaller, added on top of the base) ------------
         self.addition_table = self._build_table()
+        self.addition_table.setAccessibleName("Colorants")
         self.addition_table.setMinimumHeight(70)
 
         add_addition_btn = QPushButton("+ Add colorant row", self)
+        add_addition_btn.setAccessibleName("Add colorant row")
         add_addition_btn.clicked.connect(lambda: self.add_row(self.addition_table))
 
         self.addition_total_label = QLabel(self)
@@ -373,8 +385,22 @@ class RecipeEditor(QWidget):
         remove_btn.setFixedWidth(28)
         remove_btn.clicked.connect(lambda checked=False, t=table, btn=remove_btn: self._remove_row(t, btn))
         table.setCellWidget(row, self.COL_REMOVE, remove_btn)
+        self._name_table_rows(table)
 
         self._on_row_changed()
+
+    def _name_table_rows(self, table: QTableWidget) -> None:
+        """Give each row's controls a name that says which row they belong to.
+
+        Called after a row is added or removed, so the numbers stay right
+        when rows shift up.
+        """
+        for row in range(table.rowCount()):
+            field = table.cellWidget(row, self.COL_MATERIAL)
+            field.line_edit.setAccessibleName(f"Material, row {row + 1}")
+            field.add_button.setAccessibleName(f"Add new material from row {row + 1}")
+            table.cellWidget(row, self.COL_AMOUNT).setAccessibleName(f"Amount, row {row + 1}")
+            table.cellWidget(row, self.COL_REMOVE).setAccessibleName(f"Remove row {row + 1}")
 
     def replace_rows(self, rows: list[tuple[Material, float, bool]], unit: str) -> None:
         """Replace both tables with `rows` -- used by the paste-in importer.
@@ -402,6 +428,7 @@ class RecipeEditor(QWidget):
         row = self._row_of_widget(table, button)
         if row is not None:
             table.removeRow(row)
+            self._name_table_rows(table)
             self._on_row_changed()
 
     def _on_add_material_requested(self, field: MaterialSearchField, typed_text: str) -> None:

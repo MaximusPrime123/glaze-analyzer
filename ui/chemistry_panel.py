@@ -114,6 +114,7 @@ class ChemistryPanel(QWidget):
         self.cone_label = QLabel(self)
         self.cone_label.setWordWrap(True)
         self.clay_body_combo = QComboBox(self)
+        self.clay_body_combo.setAccessibleName("Compare to clay body")
         self.clay_body_combo.currentIndexChanged.connect(self._on_clay_body_changed)
         self.compatibility_label = QLabel(self)
         self.compatibility_label.setWordWrap(True)
@@ -148,6 +149,7 @@ class ChemistryPanel(QWidget):
         summary_form.addRow("Limit check", self.limits_status)
 
         self.stull_chart = StullChartWidget(self)
+        self.stull_chart.setAccessibleName("Stull chart")
         self.stull_legend = QLabel(self)
         self.stull_legend.setTextFormat(Qt.TextFormat.RichText)
         self.stull_legend.setWordWrap(True)
@@ -163,6 +165,7 @@ class ChemistryPanel(QWidget):
         self.stull_caption.setStyleSheet("color: #666;")
 
         self.triangle_chart = DurabilityTriangleWidget(self)
+        self.triangle_chart.setAccessibleName("Durability triangle chart")
         self.triangle_caption = QLabel(self)
         self.triangle_caption.setWordWrap(True)
 
@@ -190,6 +193,7 @@ class ChemistryPanel(QWidget):
         boron_intro.setWordWrap(True)
         boron_intro.setStyleSheet("color: #666; font-size: 11px;")
         self.boron_chart = BoronChartWidget(self)
+        self.boron_chart.setAccessibleName("Boron chart")
         self.boron_caption = QLabel(self)
         self.boron_caption.setWordWrap(True)
         self.boron_caption.setStyleSheet("color: #666;")
@@ -202,6 +206,7 @@ class ChemistryPanel(QWidget):
 
         warnings_tab = QWidget(self)
         self.warnings_text = QTextEdit(self)
+        self.warnings_text.setAccessibleName("Estimate warnings")
         self.warnings_text.setReadOnly(True)
         self.warnings_text.setStyleSheet("color: #8a5a00;")
         warnings_layout = QVBoxLayout(warnings_tab)
@@ -213,6 +218,7 @@ class ChemistryPanel(QWidget):
 
         # -- UMF table -- the main content, now with the room the tabs above used to take
         self.umf_table = QTableWidget(0, 3, self)
+        self.umf_table.setAccessibleName("UMF oxide table")
         self.umf_table.setHorizontalHeaderLabels(["Group", "Oxide", "UMF"])
         # Group and oxide names share the width; the UMF number fits its text.
         compact_table(self.umf_table, fit_columns=(2,), stretch_columns=(0, 1))
