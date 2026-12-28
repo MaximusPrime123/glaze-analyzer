@@ -323,10 +323,16 @@ def main() -> int:
             def success(dialog):
                 load(dialog, good_csv)
                 dialog.guessed_mapping = dialog.current_mapping()
+                dialog.preview_text = dialog.plan_label.text()
+                name_combo = dialog._mapping_combos[0]
+                name_combo.setCurrentIndex(name_combo.findData("ignore"))
+                dialog.preview_without_name = dialog.plan_label.text()
+                name_combo.setCurrentIndex(name_combo.findData("name"))
                 combo = dialog._mapping_combos[2]  # Al2O3
                 combo.setCurrentIndex(combo.findData("ignore"))
                 dialog.import_was_enabled = dialog.import_btn.isEnabled()
                 dialog.import_btn.click()
+                dialog.preview_hidden_after_import = dialog.plan_label.isHidden()
 
             dialog = run(success)
             check(
@@ -359,6 +365,24 @@ def main() -> int:
                 "a chosen file enables Import",
                 dialog.import_was_enabled,
                 str(dialog.import_was_enabled),
+            )
+            check(
+                "loading a file previews what Import would create, update and skip",
+                dialog.preview_text
+                == "Preview: 2 to create, 0 to update, 0 to skip. "
+                "1 row(s) cannot be read and will be left out.",
+                dialog.preview_text,
+            )
+            check(
+                "changing the mapping refreshes the preview",
+                dialog.preview_without_name
+                == "Preview: nothing can be read with this mapping.",
+                dialog.preview_without_name,
+            )
+            check(
+                "the preview is hidden once the import has run",
+                dialog.preview_hidden_after_import,
+                str(dialog.preview_hidden_after_import),
             )
             summary = dialog.summary_label.text()
             check(
@@ -473,6 +497,7 @@ def main() -> int:
 
             def all_existing(dialog):
                 load(dialog, good_csv)
+                dialog.preview_all_existing = dialog.plan_label.text()
                 dialog.import_btn.click()
 
             dialog = run(all_existing)
@@ -482,6 +507,13 @@ def main() -> int:
                 and "Update existing" in dialog.summary_label.text()
                 and dialog.result_summary == "",
                 dialog.summary_label.text(),
+            )
+            check(
+                "the preview counts the names that will be skipped",
+                dialog.preview_all_existing
+                == "Preview: 0 to create, 0 to update, 2 to skip. "
+                "1 row(s) cannot be read and will be left out.",
+                dialog.preview_all_existing,
             )
             check(
                 "a no-op import is not reported or journalled",
@@ -494,9 +526,11 @@ def main() -> int:
 
             def update(dialog):
                 load(dialog, update_csv)
+                dialog.preview_add_mode = dialog.plan_label.text()
                 dialog.mode_combo.setCurrentIndex(
                     dialog.mode_combo.findData("update")
                 )
+                dialog.preview_update_mode = dialog.plan_label.text()
                 dialog.import_btn.click()
 
             dialog = run(update)
@@ -506,6 +540,13 @@ def main() -> int:
                 len(BoxRecorder.questions) == 1
                 and BoxRecorder.questions[0][0] == "Update existing materials?",
                 str(BoxRecorder.questions),
+            )
+            check(
+                "the preview follows the add or update mode before Import",
+                dialog.preview_add_mode == "Preview: 0 to create, 0 to update, 1 to skip."
+                and dialog.preview_update_mode
+                == "Preview: 0 to create, 1 to update, 0 to skip.",
+                f"add={dialog.preview_add_mode!r} update={dialog.preview_update_mode!r}",
             )
             check(
                 "a confirmed update rewrites the material's analysis",

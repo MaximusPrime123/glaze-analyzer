@@ -819,7 +819,9 @@ the analysis. That flag is what the audit screen looks at.
 spreadsheet or CSV. It previews what it will add and what it will skip. A
 workbook with more than one worksheet shows a **Worksheet** picker. If no
 header names a Name column, the program guesses the first column that holds
-text as Name. Check the mapping before you press Import.
+text as Name. Check the mapping before you press Import. A preview line shows
+how many materials the import will create, update and skip for the current
+mapping and mode.
 
 **Tools → Import the bundled material list…** opens the Ceramic_materials.xlsx
 file that comes with the program in the same preview. The list is optional:

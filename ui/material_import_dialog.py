@@ -119,9 +119,15 @@ class MaterialImportDialog(ScreenFittingDialog):
         mapping_scroll.setWidget(self.mapping_container)
         mapping_scroll.setMinimumHeight(160)
 
+        self.plan_label = QLabel(self)
+        self.plan_label.setWordWrap(True)
+        self.plan_label.setStyleSheet("color: #333;")
+        self.plan_label.setVisible(False)
+
         self.mode_combo = QComboBox(self)
         self.mode_combo.addItem("Add new materials (skip names that already exist)", MODE_ADD)
         self.mode_combo.addItem("Update existing materials by name", MODE_UPDATE)
+        self.mode_combo.currentIndexChanged.connect(self._update_plan_preview)
 
         self.summary_label = QLabel(self)
         self.summary_label.setWordWrap(True)
@@ -143,6 +149,7 @@ class MaterialImportDialog(ScreenFittingDialog):
         layout.addWidget(self.preview_table)
         layout.addWidget(QLabel("Column mapping", self))
         layout.addWidget(mapping_scroll, 1)
+        layout.addWidget(self.plan_label)
         layout.addWidget(QLabel("When a name already exists in the library:", self))
         layout.addWidget(self.mode_combo)
         layout.addWidget(self.summary_label)
@@ -203,6 +210,7 @@ class MaterialImportDialog(ScreenFittingDialog):
         self.import_btn.setEnabled(True)
         self.summary_label.setVisible(False)
         self.result_summary = ""
+        self._update_plan_preview()
 
     def _fill_preview(self, table: Table) -> None:
         self.preview_table.clear()
@@ -245,12 +253,36 @@ class MaterialImportDialog(ScreenFittingDialog):
             self.mapping_layout.addWidget(header_label, index, 0)
             self.mapping_layout.addWidget(combo, index, 1)
             self._mapping_combos[index] = combo
+            combo.currentIndexChanged.connect(self._update_plan_preview)
         self.mapping_layout.setRowStretch(len(table.headers), 1)
 
     # -- importing ---------------------------------------------------------
 
     def current_mapping(self) -> dict[int, str]:
         return {index: combo.currentData() for index, combo in self._mapping_combos.items()}
+
+    def _update_plan_preview(self) -> None:
+        """Show how many materials Import would create, update and skip."""
+        if self._table is None:
+            self.plan_label.setVisible(False)
+            return
+        materials, issues = build_materials(
+            self._table, self.current_mapping(), self._table.source_name
+        )
+        if not materials:
+            text = "Preview: nothing can be read with this mapping."
+        else:
+            plan = plan_import(
+                materials, self._cache.materials, mode=self.mode_combo.currentData()
+            )
+            text = (
+                f"Preview: {len(plan.to_create)} to create, "
+                f"{len(plan.to_update)} to update, {len(plan.skipped)} to skip."
+            )
+            if issues:
+                text += f" {len(issues)} row(s) cannot be read and will be left out."
+        self.plan_label.setText(text)
+        self.plan_label.setVisible(True)
 
     def _on_import(self) -> None:
         if self._table is None:
@@ -316,6 +348,7 @@ class MaterialImportDialog(ScreenFittingDialog):
         self.result_summary = lines[0]
         self.import_btn.setEnabled(False)
         self.mode_combo.setEnabled(False)
+        self.plan_label.setVisible(False)
 
     def _show_summary(self, text: str, error: bool = False) -> None:
         self.summary_label.setText(text)
