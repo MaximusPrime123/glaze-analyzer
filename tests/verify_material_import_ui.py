@@ -225,6 +225,12 @@ def main() -> int:
     nothing_csv.write_text(
         "Material,SiO2\nBroken,not-a-number\n", encoding="utf-8"
     )
+    large_csv = workdir / "large.csv"
+    large_csv.write_text(
+        "Material,SiO2\n"
+        + "".join(f"Preview Frit {index:03d},50\n" for index in range(1, 121)),
+        encoding="utf-8",
+    )
     many_issues_csv = workdir / "many-issues.csv"
     many_issues_csv.write_text(
         "Material,SiO2\nTest Frit D,40\n"
@@ -286,6 +292,8 @@ def main() -> int:
                 dialog.bundled_mapping = dialog.current_mapping().get(0)
                 dialog.bundled_stock_mapping = dialog.current_mapping().get(1)
                 dialog.bundled_preview = dialog.plan_label.text()
+                dialog.bundled_names = dialog.plan_names_label.text()
+                dialog.bundled_names_shown = not dialog.plan_names_scroll.isHidden()
                 dialog.stock_choice_offered = any(
                     combo.findData("stock") >= 0
                     for combo in dialog._mapping_combos.values()
@@ -316,6 +324,17 @@ def main() -> int:
                 f"fill={getattr(imported, 'fill_stock_requested', None)} "
                 f"mapping={getattr(imported, 'bundled_stock_mapping', None)} "
                 f"preview={getattr(imported, 'bundled_preview', '')!r}",
+            )
+            bundled_names = getattr(imported, "bundled_names", "")
+            check(
+                "the bundled preview lists names to create and skip",
+                "Will create: " in bundled_names
+                and "Alberta Slip" in bundled_names.split("Will skip:")[0]
+                and "Will skip: " in bundled_names
+                and "Bentonite" in bundled_names.split("Will skip:")[1]
+                and "Alberta Slip" not in bundled_names.split("Will skip:")[1]
+                and getattr(imported, "bundled_names_shown", False) is True,
+                bundled_names,
             )
             check(
                 "pressing Import adds a material from the bundled list",
@@ -377,15 +396,24 @@ def main() -> int:
                 load(dialog, good_csv)
                 dialog.guessed_mapping = dialog.current_mapping()
                 dialog.preview_text = dialog.plan_label.text()
+                dialog.preview_names = dialog.plan_names_label.text()
                 name_combo = dialog._mapping_combos[0]
                 name_combo.setCurrentIndex(name_combo.findData("ignore"))
                 dialog.preview_without_name = dialog.plan_label.text()
+                dialog.names_without_name_hidden = (
+                    dialog.plan_names_scroll.isHidden()
+                    and not dialog.plan_names_label.isVisible()
+                )
                 name_combo.setCurrentIndex(name_combo.findData("name"))
                 combo = dialog._mapping_combos[2]  # Al2O3
                 combo.setCurrentIndex(combo.findData("ignore"))
                 dialog.import_was_enabled = dialog.import_btn.isEnabled()
                 dialog.import_btn.click()
                 dialog.preview_hidden_after_import = dialog.plan_label.isHidden()
+                dialog.names_hidden_after_import = (
+                    dialog.plan_names_scroll.isHidden()
+                    and not dialog.plan_names_label.isVisible()
+                )
 
             dialog = run(success)
             check(
@@ -441,6 +469,19 @@ def main() -> int:
                 "the preview is hidden once the import has run",
                 dialog.preview_hidden_after_import,
                 str(dialog.preview_hidden_after_import),
+            )
+            check(
+                "the preview lists the names it will create",
+                dialog.preview_names == "Will create: Test Frit A, Test Frit B"
+                and "Broken Frit" not in dialog.preview_names,
+                dialog.preview_names,
+            )
+            check(
+                "the names list hides with the preview",
+                dialog.names_without_name_hidden
+                and dialog.names_hidden_after_import,
+                f"without name={dialog.names_without_name_hidden} "
+                f"after={dialog.names_hidden_after_import}",
             )
             summary = dialog.summary_label.text()
             check(
@@ -550,12 +591,41 @@ def main() -> int:
                 str(dialog.book_csv_picker_hidden),
             )
 
+            print("== a long names list scrolls instead of clipping ==")
+
+            def large_preview(dialog):
+                load(dialog, large_csv)
+                bar = dialog.plan_names_scroll.verticalScrollBar()
+                dialog.large_names_text = dialog.plan_names_label.text()
+                dialog.large_scroll_max = bar.maximum()
+                dialog.large_scroll_height = dialog.plan_names_scroll.height()
+                dialog.large_label_height = dialog.plan_names_label.height()
+                dialog.large_viewport_height = dialog.plan_names_scroll.viewport().height()
+                bar.setValue(bar.maximum())
+                app.processEvents()
+                dialog.large_scroll_value = bar.value()
+
+            dialog = run(large_preview)
+            check(
+                "a long names list scrolls instead of clipping",
+                "Preview Frit 001" in dialog.large_names_text
+                and "Preview Frit 120" in dialog.large_names_text
+                and dialog.large_scroll_max > 0
+                and dialog.large_scroll_height <= 150
+                and dialog.large_label_height > dialog.large_viewport_height
+                and dialog.large_scroll_value == dialog.large_scroll_max,
+                f"max={dialog.large_scroll_max} value={dialog.large_scroll_value} "
+                f"scroll={dialog.large_scroll_height} label={dialog.large_label_height} "
+                f"viewport={dialog.large_viewport_height}",
+            )
+
             print("== add mode with every name already present ==")
             status_before = window.statusBar().currentMessage()
 
             def all_existing(dialog):
                 load(dialog, good_csv)
                 dialog.preview_all_existing = dialog.plan_label.text()
+                dialog.preview_all_names = dialog.plan_names_label.text()
                 dialog.import_btn.click()
 
             dialog = run(all_existing)
@@ -574,6 +644,11 @@ def main() -> int:
                 dialog.preview_all_existing,
             )
             check(
+                "the preview lists the names it will skip",
+                dialog.preview_all_names == "Will skip: Test Frit A, Test Frit B",
+                dialog.preview_all_names,
+            )
+            check(
                 "a no-op import is not reported or journalled",
                 window.statusBar().currentMessage() == status_before
                 and len(list_undo_points(window.conn)) == undo_after_success,
@@ -585,10 +660,12 @@ def main() -> int:
             def update(dialog):
                 load(dialog, update_csv)
                 dialog.preview_add_mode = dialog.plan_label.text()
+                dialog.preview_add_names = dialog.plan_names_label.text()
                 dialog.mode_combo.setCurrentIndex(
                     dialog.mode_combo.findData("update")
                 )
                 dialog.preview_update_mode = dialog.plan_label.text()
+                dialog.preview_update_names = dialog.plan_names_label.text()
                 dialog.import_btn.click()
 
             dialog = run(update)
@@ -605,6 +682,13 @@ def main() -> int:
                 and dialog.preview_update_mode
                 == "Preview: 0 to create, 1 to update, 0 to skip.",
                 f"add={dialog.preview_add_mode!r} update={dialog.preview_update_mode!r}",
+            )
+            check(
+                "the preview names the material that will be skipped or updated",
+                dialog.preview_add_names == "Will skip: Test Frit A"
+                and dialog.preview_update_names == "Will update: Test Frit A",
+                f"add={dialog.preview_add_names!r} "
+                f"update={dialog.preview_update_names!r}",
             )
             check(
                 "a confirmed update rewrites the material's analysis",

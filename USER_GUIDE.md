@@ -821,7 +821,9 @@ workbook with more than one worksheet shows a **Worksheet** picker. If no
 header names a Name column, the program guesses the first column that holds
 text as Name. Check the mapping before you press Import. A preview line shows
 how many materials the import will create, update and skip for the current
-mapping and mode.
+mapping and mode. Lines below it list the names the import will create, update
+and skip, so you can check exactly what will change before you press Import.
+A long list scrolls inside its own box.
 
 A material with no oxide analysis adds nothing to the chemistry. When a recipe
 uses one, the recipe editor and the Chemistry page show an orange warning that

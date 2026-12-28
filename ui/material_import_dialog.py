@@ -62,6 +62,7 @@ MODE_ADD = "add"
 MODE_UPDATE = "update"
 
 PREVIEW_ROWS = 6
+PREVIEW_NAMES_MAX_HEIGHT = 150
 
 
 class MaterialImportDialog(ScreenFittingDialog):
@@ -132,6 +133,22 @@ class MaterialImportDialog(ScreenFittingDialog):
         self.plan_label.setStyleSheet("color: #333;")
         self.plan_label.setVisible(False)
 
+        self.plan_names_label = QLabel(self)
+        self.plan_names_label.setWordWrap(True)
+        self.plan_names_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self.plan_names_label.setStyleSheet("color: #555;")
+        self.plan_names_scroll = QScrollArea(self)
+        self.plan_names_scroll.setAccessibleName("Materials affected by this import")
+        self.plan_names_scroll.setWidgetResizable(True)
+        self.plan_names_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.plan_names_scroll.setMaximumHeight(PREVIEW_NAMES_MAX_HEIGHT)
+        self.plan_names_scroll.setWidget(self.plan_names_label)
+        self.plan_names_scroll.setVisible(False)
+
         self.mode_combo = QComboBox(self)
         self.mode_combo.addItem("Add new materials (skip names that already exist)", MODE_ADD)
         self.mode_combo.addItem("Update existing materials by name", MODE_UPDATE)
@@ -158,6 +175,7 @@ class MaterialImportDialog(ScreenFittingDialog):
         layout.addWidget(QLabel("Column mapping", self))
         layout.addWidget(mapping_scroll, 1)
         layout.addWidget(self.plan_label)
+        layout.addWidget(self.plan_names_scroll)
         layout.addWidget(QLabel("When a name already exists in the library:", self))
         layout.addWidget(self.mode_combo)
         layout.addWidget(self.summary_label)
@@ -277,14 +295,16 @@ class MaterialImportDialog(ScreenFittingDialog):
         return {index: combo.currentData() for index, combo in self._mapping_combos.items()}
 
     def _update_plan_preview(self) -> None:
-        """Show how many materials Import would create, update and skip."""
+        """Show what Import would create, update and skip, and the names."""
         if self._table is None:
             self.plan_label.setVisible(False)
+            self.plan_names_scroll.setVisible(False)
             return
         mapping = self.current_mapping()
         materials, issues = build_materials(
             self._table, mapping, self._table.source_name
         )
+        name_lines: list[str] = []
         if not materials:
             text = "Preview: nothing can be read with this mapping."
         else:
@@ -300,8 +320,21 @@ class MaterialImportDialog(ScreenFittingDialog):
             if "stock" in mapping.values():
                 pending = stock_fill_count(self._cache.conn, materials)
                 text += f" Stock fills {pending} row(s) where no stock is tracked."
+            if plan.to_create:
+                name_lines.append(
+                    "Will create: " + ", ".join(m.name for m in plan.to_create)
+                )
+            if plan.to_update:
+                name_lines.append(
+                    "Will update: "
+                    + ", ".join(existing.name for existing, _incoming in plan.to_update)
+                )
+            if plan.skipped:
+                name_lines.append("Will skip: " + ", ".join(plan.skipped))
         self.plan_label.setText(text)
         self.plan_label.setVisible(True)
+        self.plan_names_label.setText("\n".join(name_lines))
+        self.plan_names_scroll.setVisible(bool(name_lines))
 
     def _on_import(self) -> None:
         if self._table is None:
@@ -385,6 +418,7 @@ class MaterialImportDialog(ScreenFittingDialog):
         self.import_btn.setEnabled(False)
         self.mode_combo.setEnabled(False)
         self.plan_label.setVisible(False)
+        self.plan_names_scroll.setVisible(False)
 
     def _show_summary(self, text: str, error: bool = False) -> None:
         self.summary_label.setText(text)
