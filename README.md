@@ -1324,7 +1324,10 @@ re-point, aliases combine, inventory is summed only when the units match, all
 in one transaction (`core/material_merge.py`). The import suites also read
 workbooks saved by Microsoft Excel (`tests/fixtures/materials_excel.xlsx` and
 `recipes_excel.xlsx`), so the reader is tested on Excel's own shared strings
-and styles, not only on test-built files.
+and styles, not only on test-built files. A material with no oxide analysis
+triggers a visible warning on the recipe editor and the Chemistry page, and
+the Chemistry warning list names it, so an incomplete result is not mistaken
+for a complete one.
 
 **Editing without fear.** The recipe editor now has **undo/redo** over its
 whole state -- header fields, both tables, unit and batch weight -- as
@@ -2477,7 +2480,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5499 automated checks pass across 95 suites.
+All 5509 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 

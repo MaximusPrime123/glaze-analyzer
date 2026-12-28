@@ -75,6 +75,8 @@ from ui.recipe_editor_logic import (
     validate_rows_for_save,
     rows_to_db_items,
     row_weight_grams,
+    materials_without_analysis,
+    missing_analysis_warning,
 )
 from ui.editor_history import (
     EditorHistory,
@@ -109,6 +111,9 @@ class RecipeEditor(QWidget):
     def __init__(self, cache: MaterialsCache, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self._cache = cache
+        # A library change (for example adding oxides to a material) must
+        # refresh the missing-analysis warning without a row edit.
+        self._cache.changed.connect(self._on_materials_cache_changed)
         # Snapshot of everything the user can change, as of the last load or
         # save -- see is_modified(). None until a recipe has been loaded or
         # cleared, which reads as "nothing to lose yet".
@@ -254,6 +259,13 @@ class RecipeEditor(QWidget):
         layout.addWidget(addition_section_label)
         layout.addWidget(self.addition_table)
         layout.addLayout(addition_buttons)
+
+        self.analysis_warning_label = QLabel(self)
+        self.analysis_warning_label.setAccessibleName("Missing oxide analysis warning")
+        self.analysis_warning_label.setWordWrap(True)
+        self.analysis_warning_label.setStyleSheet("color: #b35900;")
+        self.analysis_warning_label.setVisible(False)
+        layout.addWidget(self.analysis_warning_label)
 
         self.add_row(self.base_table)  # start with one empty base row for convenience
         self._update_total_labels()
@@ -677,11 +689,20 @@ class RecipeEditor(QWidget):
             self.addition_table, is_addition=True
         )
 
+    def _on_materials_cache_changed(self) -> None:
+        """The material library changed; re-check the totals and warnings."""
+        self._update_total_labels()
+
     def _update_total_labels(self) -> None:
         rows = self.row_states()
         base_total = base_total_amount(rows)
         addition_total = addition_total_amount(rows)
         combined_total = total_amount(rows)
+
+        missing = materials_without_analysis(rows, self._cache.as_dict())
+        if missing:
+            self.analysis_warning_label.setText(missing_analysis_warning(missing))
+        self.analysis_warning_label.setVisible(bool(missing))
 
         if self.amount_unit == PERCENT:
             balanced = is_percent_total_balanced(base_total)

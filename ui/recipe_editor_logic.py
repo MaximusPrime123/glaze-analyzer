@@ -104,6 +104,34 @@ def build_umf_items(
     return items, skipped
 
 
+def materials_without_analysis(
+    rows: list[RowState],
+    materials_by_id: dict[int, Material],
+) -> list[str]:
+    """Names of used materials that have no oxide analysis on file."""
+    names: list[str] = []
+    for row in rows:
+        if row.material_id is None or row.amount <= 0:
+            continue
+        material = materials_by_id.get(row.material_id)
+        if (
+            material is not None
+            and not material.oxide_analysis
+            and material.name not in names
+        ):
+            names.append(material.name)
+    return names
+
+
+def missing_analysis_warning(names: list[str]) -> str:
+    """One plain sentence for a recipe that leaves out unanalysed materials."""
+    return (
+        "No oxide analysis on file for: "
+        + ", ".join(names)
+        + ". The result leaves out these materials and is incomplete."
+    )
+
+
 def validate_rows_for_save(rows: list[RowState]) -> list[str]:
     """Checks specific to SAVING (stricter than build_umf_items, which
     is deliberately lenient for live preview). Phase 1's schema has a

@@ -823,6 +823,11 @@ text as Name. Check the mapping before you press Import. A preview line shows
 how many materials the import will create, update and skip for the current
 mapping and mode.
 
+A material with no oxide analysis adds nothing to the chemistry. When a recipe
+uses one, the recipe editor and the Chemistry page show an orange warning that
+names the material, and the Chemistry **Warnings** tab repeats it. Add the
+oxides to the material to clear the warning.
+
 **Tools → Import the bundled material list…** opens the Ceramic_materials.xlsx
 file that comes with the program in the same preview. The list is optional:
 nothing is added until you press Import, and the change can be undone with

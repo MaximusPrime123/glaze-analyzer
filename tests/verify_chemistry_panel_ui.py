@@ -99,6 +99,50 @@ def main() -> int:
             f"top {last_top}, bottom {last_bottom} of {table.viewport().height()}"
             f", scroll max {bar.maximum()}",
         )
+
+        print("== a material with no oxide analysis ==")
+        from core.models import Material
+
+        no_analysis = Material(id=9001, name="Unanalysed Frit", oxide_analysis={})
+        panel.update_from_items(
+            [(custer, 500.0), (epk, 250.0), (silica, 250.0), (no_analysis, 10.0)]
+        )
+        app.processEvents()
+        check(
+            "the page shows a warning that names the unanalysed material",
+            not panel.missing_analysis_label.isHidden()
+            and "Unanalysed Frit" in panel.missing_analysis_label.text()
+            and "incomplete" in panel.missing_analysis_label.text(),
+            panel.missing_analysis_label.text(),
+        )
+        check(
+            "the warning is also in the Warnings tab",
+            "Unanalysed Frit" in panel.warnings_text.toPlainText()
+            and "incomplete" in panel.warnings_text.toPlainText(),
+            panel.warnings_text.toPlainText(),
+        )
+        check(
+            "the analysed part of the recipe still gives a UMF",
+            table.rowCount() > 0 and not table.isHidden(),
+            f"rows={table.rowCount()} hidden={table.isHidden()}",
+        )
+        panel.update_from_items([(no_analysis, 100.0)])
+        app.processEvents()
+        check(
+            "a recipe of only unanalysed materials keeps the warning visible",
+            not panel.missing_analysis_label.isHidden()
+            and "Unanalysed Frit" in panel.missing_analysis_label.text()
+            and "Unanalysed Frit" in panel.warnings_text.toPlainText(),
+            panel.missing_analysis_label.text(),
+        )
+        panel.update_from_items([(custer, 500.0), (epk, 250.0), (silica, 250.0)])
+        app.processEvents()
+        check(
+            "a fully analysed recipe hides the warning",
+            panel.missing_analysis_label.isHidden()
+            and "No oxide analysis" not in panel.warnings_text.toPlainText(),
+            panel.missing_analysis_label.text(),
+        )
         panel.close()
     finally:
         conn.close()
