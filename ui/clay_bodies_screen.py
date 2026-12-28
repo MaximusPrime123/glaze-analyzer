@@ -11,7 +11,7 @@ When a clay body links a saved recipe, the selected row is placed on the
 Fabbri & Fiori geochemical ternary diagram under the table. Below the
 diagram are an analysis of that position, cone 6 / cone 10 vitrification
 advice, white-body colour advice when the body lands in the white field,
-and a glaze picker with fit advice.
+and a glaze picker with fit advice and a trial change preview.
 """
 
 from __future__ import annotations
@@ -30,17 +30,21 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QMessageBox,
     QComboBox,
+    QDoubleSpinBox,
 )
 
 from core.chemistry.clay_body_advice import (
     ANALYSIS_CAVEAT,
     ANALYSIS_SECTION_TITLES,
+    TRIAL_TARGET_BODY,
+    TRIAL_TARGET_GLAZE,
     GlazeFitAdvice,
     analyze_clay_body,
     glaze_fit_advice,
+    preview_fit_change,
 )
 from core.chemistry.fabbri_fiori import FabbriFioriPosition, fabbri_fiori_for_recipe
-from core.models import list_clay_bodies, delete_clay_body, list_recipes
+from core.models import list_clay_bodies, delete_clay_body, list_materials, list_recipes
 from ui.error_reporting import report_write_failure
 from ui.clay_body_dialog import ClayBodyDialog
 from ui.fabbri_fiori_widget import FabbriFioriWidget
@@ -177,6 +181,61 @@ class ClayBodiesScreen(QWidget):
         self.glaze_fit_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         fit_layout.addWidget(self.glaze_fit_label)
 
+        preview_hint = QLabel(
+            "See how adding or removing a material changes estimated COE and fit risk.",
+            self.fit_widget,
+        )
+        preview_hint.setWordWrap(True)
+        preview_hint.setStyleSheet("color: #666; font-size: 10px;")
+        preview_title = QLabel("<b>Trial change preview</b>", self.fit_widget)
+        preview_title.setAccessibleName("Trial change preview")
+        fit_layout.addWidget(preview_title)
+        fit_layout.addWidget(preview_hint)
+
+        preview_row = QHBoxLayout()
+        preview_row.addWidget(QLabel("Change:", self.fit_widget))
+        self.preview_target_combo = QComboBox(self.fit_widget)
+        self.preview_target_combo.setAccessibleName("Trial change target")
+        self.preview_target_combo.setAccessibleDescription(
+            "Choose the clay body recipe or the glaze recipe for the trial change."
+        )
+        self.preview_target_combo.addItem("Clay body recipe", TRIAL_TARGET_BODY)
+        self.preview_target_combo.addItem("Glaze recipe", TRIAL_TARGET_GLAZE)
+        self.preview_target_combo.currentIndexChanged.connect(self._update_preview)
+        preview_row.addWidget(self.preview_target_combo, 1)
+        self.preview_direction_combo = QComboBox(self.fit_widget)
+        self.preview_direction_combo.setAccessibleName("Trial change direction")
+        self.preview_direction_combo.addItem("Add", 1)
+        self.preview_direction_combo.addItem("Remove", -1)
+        self.preview_direction_combo.currentIndexChanged.connect(self._update_preview)
+        preview_row.addWidget(self.preview_direction_combo)
+        self.preview_amount_spin = QDoubleSpinBox(self.fit_widget)
+        self.preview_amount_spin.setAccessibleName("Trial amount")
+        self.preview_amount_spin.setRange(0.1, 50.0)
+        self.preview_amount_spin.setDecimals(1)
+        self.preview_amount_spin.setSingleStep(0.5)
+        self.preview_amount_spin.setValue(2.0)
+        self.preview_amount_spin.setSuffix(" %")
+        self.preview_amount_spin.valueChanged.connect(self._update_preview)
+        preview_row.addWidget(self.preview_amount_spin)
+        fit_layout.addLayout(preview_row)
+
+        material_row = QHBoxLayout()
+        material_row.addWidget(QLabel("Material:", self.fit_widget))
+        self.preview_material_combo = QComboBox(self.fit_widget)
+        self.preview_material_combo.setAccessibleName("Material for trial change")
+        self.preview_material_combo.setAccessibleDescription(
+            "Pick a saved material with an oxide analysis to add or remove in the trial."
+        )
+        self.preview_material_combo.currentIndexChanged.connect(self._update_preview)
+        material_row.addWidget(self.preview_material_combo, 1)
+        fit_layout.addLayout(material_row)
+
+        self.preview_label = QLabel(self.fit_widget)
+        self.preview_label.setWordWrap(True)
+        self.preview_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        fit_layout.addWidget(self.preview_label)
+
         layout = QVBoxLayout(self)
         layout.addLayout(header_row)
         layout.addWidget(self.count_label)
@@ -197,6 +256,7 @@ class ClayBodiesScreen(QWidget):
         recipes = list_recipes(self._conn)
         self._recipe_names = {recipe.id: recipe.name for recipe in recipes}
         self._refresh_glaze_combo(recipes)
+        self._refresh_material_combo()
         self.count_label.setText(f"{len(bodies)} clay bod{'y' if len(bodies) == 1 else 'ies'}")
 
         wanted_id = select_id
@@ -253,6 +313,18 @@ class ClayBodiesScreen(QWidget):
         index = self.glaze_combo.findData(previous)
         self.glaze_combo.setCurrentIndex(index if index >= 0 else 0)
         self.glaze_combo.blockSignals(False)
+
+    def _refresh_material_combo(self) -> None:
+        previous = self.preview_material_combo.currentData()
+        self.preview_material_combo.blockSignals(True)
+        self.preview_material_combo.clear()
+        self.preview_material_combo.addItem("(choose a material…)", None)
+        for material in sorted(list_materials(self._conn), key=lambda item: item.name.lower()):
+            if material.oxide_analysis:
+                self.preview_material_combo.addItem(material.name, material.id)
+        index = self.preview_material_combo.findData(previous)
+        self.preview_material_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.preview_material_combo.blockSignals(False)
 
     def _selected_body_id(self) -> Optional[int]:
         row = self.table.currentRow()
@@ -312,6 +384,7 @@ class ClayBodiesScreen(QWidget):
             self.analysis_widget.setVisible(False)
             self.fit_widget.setVisible(False)
             self.glaze_fit_label.setText("")
+            self.preview_label.setText("")
             return
 
         advice = analyze_clay_body(position)
@@ -336,11 +409,13 @@ class ClayBodiesScreen(QWidget):
         if body is None or body.recipe_id is None or position is None or not position.in_triangle:
             self._current_glaze_advice = None
             self.glaze_fit_label.setText("")
+            self._update_preview()
             return
         glaze_id = self.glaze_combo.currentData()
         if glaze_id is None:
             self._current_glaze_advice = None
             self.glaze_fit_label.setText(NO_GLAZE_HINT)
+            self._update_preview()
             return
         advice = glaze_fit_advice(
             self._conn, body.recipe_id, body.coe, glaze_id, position=position
@@ -351,6 +426,42 @@ class ClayBodiesScreen(QWidget):
         if advice.caveat:
             parts.append(advice.caveat)
         self.glaze_fit_label.setText("\n\n".join(part for part in parts if part))
+        self._update_preview()
+
+    def _update_preview(self) -> None:
+        body = self._selected_body()
+        glaze_id = self.glaze_combo.currentData()
+        material_id = self.preview_material_combo.currentData()
+        if body is None or body.recipe_id is None:
+            self.preview_label.setText("")
+            return
+        if glaze_id is None:
+            self.preview_label.setText(
+                "Pick a saved glaze above, then choose a material to preview a trial change."
+            )
+            return
+        if material_id is None:
+            self.preview_label.setText(
+                "Choose a material to preview a trial change to the clay body recipe or "
+                "the glaze recipe."
+            )
+            return
+        amount = self.preview_amount_spin.value() * float(
+            self.preview_direction_combo.currentData() or 1
+        )
+        preview = preview_fit_change(
+            self._conn,
+            body.recipe_id,
+            body.coe,
+            glaze_id,
+            self.preview_target_combo.currentData() or TRIAL_TARGET_BODY,
+            material_id,
+            amount,
+        )
+        parts = [preview.summary]
+        if preview.caveat:
+            parts.append(preview.caveat)
+        self.preview_label.setText("\n\n".join(part for part in parts if part))
 
     def _on_glaze_changed(self, _index: int = 0) -> None:
         self._update_glaze_fit()

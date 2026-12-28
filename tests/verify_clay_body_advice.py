@@ -20,10 +20,14 @@ from PySide6.QtWidgets import QApplication
 
 from core.chemistry.clay_body_advice import (
     ANALYSIS_SECTION_TITLES,
+    TRIAL_TARGET_BODY,
+    TRIAL_TARGET_GLAZE,
     analyze_clay_body,
     estimated_cone_range,
     glaze_fit_advice,
+    preview_fit_change,
 )
+from core.chemistry.compatibility import check_glaze_body_compatibility
 from core.chemistry.fabbri_fiori import (
     RED_STONEWARE,
     STRUCTURAL_CERAMIC,
@@ -32,7 +36,16 @@ from core.chemistry.fabbri_fiori import (
     fabbri_fiori_position,
 )
 from core.chemistry.umf import UMFResult
-from core.models import ClayBody, Material, Recipe, add_clay_body, add_material, save_recipe
+from core.models import (
+    ClayBody,
+    Material,
+    Recipe,
+    add_clay_body,
+    add_material,
+    get_material_by_name,
+    get_recipe,
+    save_recipe,
+)
 from tests.support import seeded_conn
 from ui.clay_bodies_screen import ClayBodiesScreen
 
@@ -235,6 +248,177 @@ def test_glaze_fit() -> None:
         conn.close()
 
 
+def test_fit_preview() -> None:
+    print("== fit preview: trial flux or silica change ==")
+    conn = seeded_conn("cb_preview")
+    try:
+        body_material = add_material(conn, Material(id=None, name="Preview Body Clay", oxide_analysis=dict(FIT_BODY_OXIDES)))
+        body_recipe = save_recipe(
+            conn,
+            Recipe(id=None, name="Preview Body Recipe", target_cone="cone 6"),
+            [(body_material, 100.0, "percent", False)],
+        )
+        high_material = add_material(conn, Material(id=None, name="Preview High Frit", oxide_analysis=dict(HIGH_COE_OXIDES)))
+        high_glaze = save_recipe(
+            conn,
+            Recipe(id=None, name="Preview High Glaze", target_cone="cone 6"),
+            [(high_material, 100.0, "percent", False)],
+        )
+        silica = get_material_by_name(conn, "Silica")
+        flux = get_material_by_name(conn, "Custer Feldspar")
+        mixed_material = add_material(conn, Material(id=None, name="Preview Mixed Frit", oxide_analysis=dict(HIGH_COE_OXIDES)))
+        mixed_glaze = save_recipe(
+            conn,
+            Recipe(id=None, name="Preview Mixed Glaze", target_cone="cone 6"),
+            [(mixed_material, 80.0, "percent", False), (silica.id, 20.0, "percent", False)],
+        )
+
+        body_flux = preview_fit_change(
+            conn, body_recipe, None, high_glaze, TRIAL_TARGET_BODY, flux.id, 10.0
+        )
+        check("body flux trial preview succeeds", body_flux.ok, body_flux.summary)
+        check("body flux trial leaves glaze COE unchanged", body_flux.glaze_before == body_flux.glaze_after)
+        check(
+            "body flux trial raises the estimated body COE",
+            body_flux.body_after is not None
+            and body_flux.body_before is not None
+            and body_flux.body_after > body_flux.body_before,
+            f"{body_flux.body_before} -> {body_flux.body_after}",
+        )
+        check(
+            "body flux trial narrows the COE gap",
+            body_flux.diff_after is not None
+            and body_flux.diff_before is not None
+            and body_flux.diff_after < body_flux.diff_before,
+            f"{body_flux.diff_before} -> {body_flux.diff_after}",
+        )
+        check(
+            "body flux preview names the body recipe and material",
+            "Trial: add 10.0% Custer Feldspar to the clay body recipe (Preview Body Recipe)" in body_flux.summary,
+            body_flux.summary,
+        )
+        check(
+            "body flux preview shows both estimated COE lines and fit risk",
+            "Glaze COE (estimated):" in body_flux.summary
+            and "Body COE (estimated):" in body_flux.summary
+            and "Glaze minus body:" in body_flux.summary
+            and "Fit risk:" in body_flux.summary,
+            body_flux.summary,
+        )
+        check(
+            "body flux preview risk matches the recalculated COE gap",
+            body_flux.risk_after
+            == check_glaze_body_compatibility(body_flux.glaze_after, body_flux.body_after).risk_zone,
+        )
+        saved_body = get_recipe(conn, body_recipe)
+        check(
+            "the saved body recipe is not changed by the preview",
+            saved_body is not None and len(saved_body.items) == 1 and saved_body.items[0].amount == 100.0,
+        )
+
+        glaze_silica = preview_fit_change(
+            conn, body_recipe, None, high_glaze, TRIAL_TARGET_GLAZE, silica.id, 50.0
+        )
+        check("glaze silica trial preview succeeds", glaze_silica.ok, glaze_silica.summary)
+        check(
+            "glaze silica trial lowers the estimated glaze COE",
+            glaze_silica.glaze_after is not None
+            and glaze_silica.glaze_before is not None
+            and glaze_silica.glaze_after < glaze_silica.glaze_before,
+            f"{glaze_silica.glaze_before} -> {glaze_silica.glaze_after}",
+        )
+        check("glaze silica trial leaves body COE unchanged", glaze_silica.body_before == glaze_silica.body_after)
+        check(
+            "glaze silica trial moves fit risk from high to moderate crazing",
+            glaze_silica.risk_before == "high"
+            and glaze_silica.risk_after == "moderate"
+            and "high crazing risk -> moderate crazing risk" in glaze_silica.summary,
+            glaze_silica.summary,
+        )
+        check(
+            "glaze silica preview names the glaze recipe and material",
+            "Trial: add 50.0% Silica to the glaze recipe (Preview High Glaze)" in glaze_silica.summary,
+            glaze_silica.summary,
+        )
+        saved_glaze = get_recipe(conn, high_glaze)
+        check(
+            "the saved glaze recipe is not changed by the preview",
+            saved_glaze is not None and len(saved_glaze.items) == 1 and saved_glaze.items[0].amount == 100.0,
+        )
+
+        removed_silica = preview_fit_change(
+            conn, body_recipe, None, mixed_glaze, TRIAL_TARGET_GLAZE, silica.id, -10.0
+        )
+        check("glaze removal trial succeeds", removed_silica.ok, removed_silica.summary)
+        check(
+            "removing silica raises the estimated glaze COE",
+            removed_silica.glaze_after is not None
+            and removed_silica.glaze_before is not None
+            and removed_silica.glaze_after > removed_silica.glaze_before,
+            f"{removed_silica.glaze_before} -> {removed_silica.glaze_after}",
+        )
+        check(
+            "glaze removal preview says remove from the glaze recipe",
+            "Trial: remove 10.0% Silica from the glaze recipe (Preview Mixed Glaze)" in removed_silica.summary,
+            removed_silica.summary,
+        )
+        saved_mixed = get_recipe(conn, mixed_glaze)
+        check(
+            "the saved mixed glaze still has both materials",
+            saved_mixed is not None and len(saved_mixed.items) == 2,
+        )
+
+        missing = preview_fit_change(
+            conn, body_recipe, None, high_glaze, TRIAL_TARGET_GLAZE, silica.id, -10.0
+        )
+        check(
+            "removing a material not in the recipe is refused",
+            not missing.ok and "not in this recipe" in missing.summary,
+            missing.summary,
+        )
+        too_much = preview_fit_change(
+            conn, body_recipe, None, mixed_glaze, TRIAL_TARGET_GLAZE, silica.id, -50.0
+        )
+        check(
+            "removing more than the recipe holds is refused with the share",
+            not too_much.ok and "only 20.0% of the recipe is Silica" in too_much.summary,
+            too_much.summary,
+        )
+
+        entered_body = preview_fit_change(
+            conn, body_recipe, 60.0, high_glaze, TRIAL_TARGET_BODY, flux.id, 10.0
+        )
+        check(
+            "a body trial with an entered COE previews from recipe estimates and says so",
+            entered_body.ok
+            and "entered COE of 60.0" in entered_body.summary
+            and "Body COE (estimated):" in entered_body.summary,
+            entered_body.summary,
+        )
+        entered_glaze = preview_fit_change(
+            conn, body_recipe, 60.0, high_glaze, TRIAL_TARGET_GLAZE, silica.id, 10.0
+        )
+        check(
+            "a glaze trial keeps the entered body COE",
+            entered_glaze.ok
+            and entered_glaze.body_after == 60.0
+            and "Body COE (entered): 60.0 -> 60.0" in entered_glaze.summary,
+            entered_glaze.summary,
+        )
+
+        no_analysis = add_material(conn, Material(id=None, name="Preview No Analysis", oxide_analysis={}))
+        unusable = preview_fit_change(
+            conn, body_recipe, None, high_glaze, TRIAL_TARGET_BODY, no_analysis, 2.0
+        )
+        check(
+            "a trial material without oxide analysis is refused",
+            not unusable.ok and "no oxide analysis" in unusable.summary,
+            unusable.summary,
+        )
+    finally:
+        conn.close()
+
+
 def test_ui() -> None:
     print("== UI: Clay Bodies analysis, cone advice, whiteness and glaze picker ==")
     app = QApplication.instance() or QApplication([])
@@ -308,6 +492,50 @@ def test_ui() -> None:
             screen.glaze_fit_label.text(),
         )
 
+        check(
+            "preview material list includes flux and silica materials with analysis",
+            screen.preview_material_combo.findText("Silica") >= 0
+            and screen.preview_material_combo.findText("Custer Feldspar") >= 0,
+        )
+        check(
+            "preview asks for a material before showing a trial",
+            "Choose a material" in screen.preview_label.text(),
+            screen.preview_label.text(),
+        )
+        screen.preview_material_combo.setCurrentIndex(screen.preview_material_combo.findText("Silica"))
+        app.processEvents()
+        check(
+            "choosing silica previews a trial on the body recipe",
+            "Trial: add 2.0% Silica to the clay body recipe (White Body Mix)" in screen.preview_label.text()
+            and "Body COE (estimated):" in screen.preview_label.text()
+            and "Preview only: the recipe is not changed." in screen.preview_label.text(),
+            screen.preview_label.text(),
+        )
+
+        screen.preview_target_combo.setCurrentIndex(screen.preview_target_combo.findData(TRIAL_TARGET_GLAZE))
+        screen.preview_amount_spin.setValue(50.0)
+        app.processEvents()
+        check(
+            "glaze silica trial previews a lower glaze COE and keeps the body COE",
+            "Trial: add 50.0% Silica to the glaze recipe (High COE Glaze)" in screen.preview_label.text()
+            and "Glaze COE (estimated): 89.0 -> 61.1 (-27.9)" in screen.preview_label.text()
+            and "Body COE (estimated): 30.7 -> 30.7 (+0.0)" in screen.preview_label.text()
+            and "Fit risk:" in screen.preview_label.text(),
+            screen.preview_label.text(),
+        )
+
+        screen.preview_direction_combo.setCurrentIndex(screen.preview_direction_combo.findData(-1))
+        app.processEvents()
+        check(
+            "a removal that is not in the glaze says so in the preview",
+            "not in this recipe" in screen.preview_label.text(),
+            screen.preview_label.text(),
+        )
+        screen.preview_direction_combo.setCurrentIndex(screen.preview_direction_combo.findData(1))
+        screen.preview_target_combo.setCurrentIndex(screen.preview_target_combo.findData(TRIAL_TARGET_BODY))
+        screen.preview_amount_spin.setValue(2.0)
+        app.processEvents()
+
         select("Red Body")
         check("red body hides the whiteness section", screen.whiteness_label.isHidden())
         check(
@@ -326,6 +554,12 @@ def test_ui() -> None:
             "already flux-rich" in screen.glaze_fit_label.text(),
             screen.glaze_fit_label.text(),
         )
+        check(
+            "preview follows the selected body recipe",
+            "clay body recipe (Red Body Mix)" in screen.preview_label.text()
+            and "Body COE (estimated):" in screen.preview_label.text(),
+            screen.preview_label.text(),
+        )
 
         select("Entered COE Body")
         check(
@@ -334,6 +568,21 @@ def test_ui() -> None:
             and screen._current_glaze_advice.body_coe == 60.0
             and "value entered" in screen.glaze_fit_label.text(),
             screen.glaze_fit_label.text(),
+        )
+        screen.preview_target_combo.setCurrentIndex(screen.preview_target_combo.findData(TRIAL_TARGET_GLAZE))
+        app.processEvents()
+        check(
+            "preview keeps the entered body COE for a glaze trial",
+            "Body COE (entered): 60.0 -> 60.0" in screen.preview_label.text(),
+            screen.preview_label.text(),
+        )
+        screen.preview_target_combo.setCurrentIndex(screen.preview_target_combo.findData(TRIAL_TARGET_BODY))
+        app.processEvents()
+        check(
+            "preview explains that a body trial uses the recipe estimate",
+            "entered COE of 60.0" in screen.preview_label.text()
+            and "Body COE (estimated):" in screen.preview_label.text(),
+            screen.preview_label.text(),
         )
 
         screen.glaze_combo.setCurrentIndex(screen.glaze_combo.findData(low_glaze))
@@ -362,6 +611,7 @@ def test_ui() -> None:
 def main() -> int:
     test_analysis()
     test_glaze_fit()
+    test_fit_preview()
     test_ui()
     print()
     print(f"{len(PASS)} passed, {len(FAIL)} failed")

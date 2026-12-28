@@ -866,6 +866,8 @@ The **Clay Bodies** tab stores your clay bodies: name, COE, firing range, linked
 
 **Glaze fit.** Pick a saved recipe in the **Glaze** list. The tab compares the glaze's estimated COE with the clay body's COE. If you entered a COE for the body, it uses that value. If not, it estimates the body COE from the linked recipe. The tab shows the difference, the risk of crazing or shivering, and steps to change the body mix to improve fit. It also says when a glaze change may be safer. COE values are estimates, not dilatometer readings. Confirm fit with a fired test tile.
 
+**Trial change preview.** Under **Glaze fit**, you can test a flux or silica change before you edit a recipe. Pick a material in the **Material** list, such as a feldspar, nepheline syenite or Silica. Pick **Clay body recipe** or **Glaze recipe**. Then pick **Add** or **Remove** and set the amount as a percent of the recipe. The preview recalculates the estimated glaze COE and the estimated body COE for the trial mix. It shows the new COE gap and the new fit risk. The preview does not change or save either recipe. If you pick **Remove** for a material that is not in the recipe, the preview says so. A body trial estimates the body COE from the recipe before and after the trial, even if you entered a body COE. A glaze trial keeps the body COE you entered. COE values are estimates. Confirm fit with a fired test tile.
+
 Use the scroll bar on the right to reach the sections below the diagram.
 
 The Chemistry tab's **Compare to clay body** uses this list for the

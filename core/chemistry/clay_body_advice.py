@@ -483,18 +483,26 @@ def analyze_clay_body(position: FabbriFioriPosition) -> ClayBodyAdvice:
     return advice
 
 
-def _recipe_umf(conn, recipe_id: int):
-    """Return (recipe, UMFResult) for a saved recipe, or (None, None)."""
+def _recipe_pairs(conn, recipe_id: int):
+    """Return (recipe, [(Material, amount), ...]) for a saved recipe."""
     from core.models import get_material, get_recipe  # local: avoid import cycles at module load
 
     recipe = get_recipe(conn, recipe_id)
     if recipe is None:
-        return None, None
+        return None, []
     items = []
     for item in recipe.items:
         material = get_material(conn, item.material_id)
         if material is not None and item.amount > 0:
             items.append((material, item.amount))
+    return recipe, items
+
+
+def _recipe_umf(conn, recipe_id: int):
+    """Return (recipe, UMFResult) for a saved recipe, or (None, None)."""
+    recipe, items = _recipe_pairs(conn, recipe_id)
+    if recipe is None:
+        return None, None
     return recipe, compute_umf(items)
 
 
@@ -627,3 +635,205 @@ def glaze_fit_advice(
             "analysis. Confirm glaze fit with a fired test tile."
         )
     return result
+
+
+TRIAL_TARGET_BODY = "body"
+TRIAL_TARGET_GLAZE = "glaze"
+
+FIT_PREVIEW_CAVEAT = (
+    "Preview only: the recipe is not changed. COE values are estimates from oxide "
+    "analysis unless marked as entered. Confirm fit with a fired test tile."
+)
+
+
+@dataclass
+class FitPreview:
+    """Before-and-after result for a trial material change in one recipe."""
+
+    ok: bool = False
+    glaze_before: Optional[float] = None
+    glaze_after: Optional[float] = None
+    body_before: Optional[float] = None
+    body_after: Optional[float] = None
+    diff_before: Optional[float] = None
+    diff_after: Optional[float] = None
+    risk_before: str = "unknown"
+    risk_after: str = "unknown"
+    summary: str = ""
+    caveat: str = ""
+
+
+def fit_risk_label(risk_zone: str, direction: Optional[str]) -> str:
+    """Short readable fit risk, for example 'high crazing risk'."""
+    if risk_zone == "low":
+        return "low risk"
+    if risk_zone in ("moderate", "high") and direction:
+        return f"{risk_zone} {direction} risk"
+    return "unknown risk"
+
+
+def _apply_trial_change(
+    pairs: list[tuple[object, float]], material, signed_amount_pct: float
+) -> tuple[Optional[list[tuple[object, float]]], str]:
+    """Return the trial recipe rows, or an error message if the change is invalid."""
+    total = sum(amount for _material, amount in pairs)
+    if total <= 0:
+        return None, "the recipe has no materials to change."
+    delta = total * abs(signed_amount_pct) / 100.0
+    trial = [(m, amount) for m, amount in pairs]
+    index = next((i for i, (m, _amount) in enumerate(trial) if m.id == material.id), None)
+
+    if signed_amount_pct > 0:
+        if index is None:
+            trial.append((material, delta))
+        else:
+            existing_material, existing_amount = trial[index]
+            trial[index] = (existing_material, existing_amount + delta)
+        return trial, ""
+
+    if index is None:
+        return None, f"{material.name} is not in this recipe, so it cannot be removed."
+    existing_material, existing_amount = trial[index]
+    if delta > existing_amount + 1e-9:
+        share = existing_amount / total * 100.0
+        return (
+            None,
+            f"cannot remove {abs(signed_amount_pct):.1f}% {material.name}: "
+            f"only {share:.1f}% of the recipe is {material.name}.",
+        )
+    remaining = existing_amount - delta
+    if remaining <= 1e-9:
+        trial.pop(index)
+    else:
+        trial[index] = (existing_material, remaining)
+    if not trial:
+        return None, "the trial would leave the recipe empty."
+    return trial, ""
+
+
+def preview_fit_change(
+    conn,
+    body_recipe_id: int,
+    body_coe: Optional[float],
+    glaze_id: int,
+    target: str,
+    material_id: int,
+    amount_pct: float,
+) -> FitPreview:
+    """Recalculate estimated COE and fit risk for a trial recipe change.
+
+    `amount_pct` is a signed share of the recipe total: positive adds the
+    material, negative removes it. The saved recipes are never modified.
+    """
+    from core.models import get_material
+
+    if target not in (TRIAL_TARGET_BODY, TRIAL_TARGET_GLAZE):
+        raise ValueError(f"Unknown trial target: {target!r}")
+    if amount_pct == 0:
+        raise ValueError("Trial amount must not be zero.")
+
+    material = get_material(conn, material_id)
+    if material is None:
+        return FitPreview(summary="The trial material was not found.")
+    if not material.oxide_analysis:
+        return FitPreview(
+            summary=f"{material.name} has no oxide analysis on file, so the trial cannot be estimated."
+        )
+
+    body_recipe, body_pairs = _recipe_pairs(conn, body_recipe_id)
+    if body_recipe is None:
+        return FitPreview(summary="The clay body has no linked recipe for a trial change.")
+    glaze_recipe, glaze_pairs = _recipe_pairs(conn, glaze_id)
+    if glaze_recipe is None:
+        return FitPreview(summary="The selected glaze was not found.")
+
+    is_body = target == TRIAL_TARGET_BODY
+    side_recipe, side_pairs = (body_recipe, body_pairs) if is_body else (glaze_recipe, glaze_pairs)
+    trial_pairs, change_error = _apply_trial_change(side_pairs, material, amount_pct)
+    if change_error:
+        return FitPreview(summary=f"Cannot preview this change: {change_error}")
+
+    glaze_umf = compute_umf(glaze_pairs)
+    if not glaze_umf.fired_oxide_wt_pct:
+        return FitPreview(
+            summary=(
+                f"{glaze_recipe.name} has no usable oxide analysis, so the trial "
+                "cannot be compared."
+            )
+        )
+    base_glaze = estimate_coe(glaze_umf).coe_x10_7_per_c
+
+    base_body = body_coe
+    if is_body or body_coe is None:
+        body_umf = compute_umf(body_pairs)
+        if not body_umf.fired_oxide_wt_pct:
+            if is_body:
+                message = (
+                    "The clay body recipe has no usable oxide analysis, so the trial "
+                    "cannot be estimated."
+                )
+            else:
+                message = (
+                    "This clay body has no COE and its linked recipe has no usable "
+                    "oxide analysis, so the trial fit cannot be estimated."
+                )
+            return FitPreview(summary=message)
+        base_body = estimate_coe(body_umf).coe_x10_7_per_c
+
+    trial_umf = compute_umf(trial_pairs)
+    if not trial_umf.fired_oxide_wt_pct:
+        return FitPreview(
+            summary=(
+                "Cannot preview this change: the recipe has no usable oxide "
+                "analysis after the trial."
+            )
+        )
+    trial_coe = estimate_coe(trial_umf).coe_x10_7_per_c
+
+    note = ""
+    if is_body:
+        glaze_before = glaze_after = base_glaze
+        body_before, body_after = base_body, trial_coe
+        body_source = "estimated"
+        if body_coe is not None:
+            note = (
+                f"This clay body has an entered COE of {body_coe:.1f}. The fit above uses "
+                "that value. This preview estimates the body COE from the recipe before "
+                "and after the trial."
+            )
+    else:
+        glaze_before, glaze_after = base_glaze, trial_coe
+        body_before = body_after = base_body
+        body_source = "estimated" if body_coe is None else "entered"
+
+    before = check_glaze_body_compatibility(glaze_before, body_before)
+    after = check_glaze_body_compatibility(glaze_after, body_after)
+    action = "add" if amount_pct > 0 else "remove"
+    preposition = "to" if amount_pct > 0 else "from"
+    side = "clay body" if is_body else "glaze"
+    lines = [
+        f"Trial: {action} {abs(amount_pct):.1f}% {material.name} {preposition} the "
+        f"{side} recipe ({side_recipe.name}).",
+        f"Glaze COE (estimated): {glaze_before:.1f} -> {glaze_after:.1f} "
+        f"({glaze_after - glaze_before:+.1f})",
+        f"Body COE ({body_source}): {body_before:.1f} -> {body_after:.1f} "
+        f"({body_after - body_before:+.1f})",
+        f"Glaze minus body: {before.diff:+.1f} -> {after.diff:+.1f}",
+        f"Fit risk: {fit_risk_label(before.risk_zone, before.direction)} -> "
+        f"{fit_risk_label(after.risk_zone, after.direction)}",
+    ]
+    if note:
+        lines.append(note)
+    return FitPreview(
+        ok=True,
+        glaze_before=glaze_before,
+        glaze_after=glaze_after,
+        body_before=body_before,
+        body_after=body_after,
+        diff_before=before.diff,
+        diff_after=after.diff,
+        risk_before=before.risk_zone,
+        risk_after=after.risk_zone,
+        summary="\n".join(lines),
+        caveat=FIT_PREVIEW_CAVEAT,
+    )
