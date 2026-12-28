@@ -64,10 +64,12 @@ class MaterialsBrowser(QWidget):
         self._cache = cache
 
         self.search_edit = QLineEdit(self)
+        self.search_edit.setAccessibleName("Search materials by name or alias")
         self.search_edit.setPlaceholderText("Search by name or alias…")
         self.search_edit.textChanged.connect(self._refresh)
 
         add_btn = QPushButton("+ Add material…", self)
+        add_btn.setAccessibleName("Add a new material")
         add_btn.clicked.connect(self._on_add_clicked)
 
         search_row = QHBoxLayout()
@@ -75,9 +77,11 @@ class MaterialsBrowser(QWidget):
         search_row.addWidget(add_btn)
 
         self.count_label = QLabel(self)
+        self.count_label.setAccessibleName("Count of materials shown")
         self.count_label.setStyleSheet("color: #666;")
 
         self.table = QTableWidget(0, 7, self)
+        self.table.setAccessibleName("Materials database")
         self.table.setHorizontalHeaderLabels(
             ["Name", "", "", "Category", "Verified", "Oxide analysis", "Cost"]
         )
@@ -125,10 +129,12 @@ class MaterialsBrowser(QWidget):
             # safe -- no stale-row-index risk the way a persistent,
             # incrementally-edited table would have.
             edit_btn = QPushButton("Edit", self.table)
+            edit_btn.setAccessibleName(f"Edit {m.name}")
             edit_btn.clicked.connect(lambda checked=False, mid=m.id: self._on_edit_clicked(mid))
             self.table.setCellWidget(row, COL_EDIT, edit_btn)
 
             delete_btn = QPushButton("✕", self.table)
+            delete_btn.setAccessibleName(f"Delete {m.name}")
             delete_btn.setToolTip(f"Delete {m.name}")
             delete_btn.clicked.connect(lambda checked=False, mid=m.id: self._on_delete_clicked(mid))
             self.table.setCellWidget(row, COL_DELETE, delete_btn)

@@ -54,6 +54,7 @@ from ui.global_search_dialog import GlobalSearchDialog
 from ui.inventory_panel import InventoryPanel
 from ui.kiln_log_screen import KilnLogScreen
 from ui.main_window import MainWindow
+from ui.materials_browser import MaterialsBrowser
 from ui.materials_cache import MaterialsCache
 from ui.photo_cleanup_dialog import PhotoCleanupDialog
 from ui.recipe_editor import RecipeEditor
@@ -263,6 +264,25 @@ def main() -> int:
             "durability triangle": (chemistry.triangle_chart, "Durability triangle chart"),
             "boron chart": (chemistry.boron_chart, "Boron chart"),
         })
+
+        browser = MaterialsBrowser(cache)
+        built.append(browser)
+        check_controls("the materials browser", browser, 2, buttons=True)
+        check_names("the materials browser", {
+            "search box": (browser.search_edit, "Search materials by name or alias"),
+            "table": (browser.table, "Materials database"),
+            "count label": (browser.count_label, "Count of materials shown"),
+        })
+        first_name = browser.table.item(0, 0).text()
+        edit_button = browser.table.cellWidget(0, 1)
+        delete_button = browser.table.cellWidget(0, 2)
+        check(
+            "the materials browser: row buttons name their material",
+            first_name != ""
+            and edit_button.accessibleName() == f"Edit {first_name}"
+            and delete_button.accessibleName() == f"Delete {first_name}",
+            f"{first_name}: {edit_button.accessibleName()} / {delete_button.accessibleName()}",
+        )
 
         save_recipe(conn, Recipe(id=None, name="Accessible Log Glaze", target_cone="cone 6"), [])
         recipe_log = RecipeLogScreen(conn)

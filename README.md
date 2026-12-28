@@ -1478,10 +1478,10 @@ accessible names/descriptions on custom widgets and tables, mnemonics, tab
 order and default/escape behaviour, without layout or behaviour changes. This
 was checked offscreen (names present, a focused widget after `show()`), not
 with a real screen reader; the two dialogs created after that pass
-(Preferences, Stock history) were not included, and the main window's original
-panels (editor, inventory, chemistry, recipe log, materials browser) were never
-named at all -- `verify_accessible_names` asserts the screens that were, and
-would fail on a control added to them without a name.
+(Preferences, Stock history) and the main window's original panels (editor,
+inventory, chemistry, recipe log, materials browser) were named in later
+passes. `verify_accessible_names` and `verify_accessible_names_extra` assert
+those names, and fail on a control added to them without a name.
 
 New suites (14): `verify_revision_chemistry`, `verify_undo_journal`,
 `verify_undo_ui`, `verify_inventory_ledger`, `verify_inventory_ui`,
@@ -2364,8 +2364,8 @@ photo). **Import a table...** reads a recipe out of a CSV or XLSX header row,
 reusing `core.material_import.read_table`, and lets the user re-pick the
 material and amount columns. The accessibility pass now also covers
 **Preferences**, the stock history window, the main window's older panels
-(recipe editor, inventory, chemistry, recipe log) and its recipe sidebar
-(list and search box).
+(recipe editor, inventory, chemistry, recipe log, materials browser) and its
+recipe sidebar (list and search box).
 **Export…** on the Compare Recipes page writes every table on show -- glaze
 materials, the prediction and last firing, the clay bodies and the glaze fit --
 to a PDF or a self-contained HTML page, through
@@ -2460,7 +2460,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5436 automated checks pass across 95 suites.
+All 5443 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 
@@ -2494,4 +2494,5 @@ The unified archive deliberately leaves out
 every session), the `suppliers` table and its inventory link (a supplier list
 is local to one studio's buying habits) and orphan photos. And the accessibility pass now covers Preferences,
 the stock history window, the main window's older panels (recipe editor,
-inventory, chemistry, recipe log) and the recipe sidebar's list and search box.
+inventory, chemistry, recipe log, materials browser) and the recipe sidebar's
+list and search box.
