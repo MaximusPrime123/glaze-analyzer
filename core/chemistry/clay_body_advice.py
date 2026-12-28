@@ -639,6 +639,7 @@ def glaze_fit_advice(
 
 TRIAL_TARGET_BODY = "body"
 TRIAL_TARGET_GLAZE = "glaze"
+TRIAL_SWAP = "swap"
 
 FIT_PREVIEW_CAVEAT = (
     "Preview only: the recipe is not changed. COE values are estimates from oxide "
@@ -711,6 +712,44 @@ def _apply_trial_change(
     return trial, ""
 
 
+def _apply_trial_swap(
+    pairs: list[tuple[object, float]], material, replace_material_id: int, amount_pct: float
+) -> tuple[Optional[list[tuple[object, float]]], str]:
+    """Swap equal weight from one recipe material to another, or return an error."""
+    total = sum(amount for _material, amount in pairs)
+    if total <= 0:
+        return None, "the recipe has no materials to change."
+    if replace_material_id == material.id:
+        return None, "choose a different material to swap in."
+    delta = total * amount_pct / 100.0
+    trial = [(m, amount) for m, amount in pairs]
+    source_index = next(
+        (i for i, (m, _amount) in enumerate(trial) if m.id == replace_material_id), None
+    )
+    if source_index is None:
+        return None, "the material to replace is not in this recipe."
+    source_material, source_amount = trial[source_index]
+    if delta > source_amount + 1e-9:
+        share = source_amount / total * 100.0
+        return (
+            None,
+            f"cannot replace {amount_pct:.1f}% {source_material.name}: "
+            f"only {share:.1f}% of the recipe is {source_material.name}.",
+        )
+    remaining = source_amount - delta
+    if remaining <= 1e-9:
+        trial.pop(source_index)
+    else:
+        trial[source_index] = (source_material, remaining)
+    target_index = next((i for i, (m, _amount) in enumerate(trial) if m.id == material.id), None)
+    if target_index is None:
+        trial.append((material, delta))
+    else:
+        target_material, target_amount = trial[target_index]
+        trial[target_index] = (target_material, target_amount + delta)
+    return trial, ""
+
+
 def preview_fit_change(
     conn,
     body_recipe_id: int,
@@ -719,11 +758,15 @@ def preview_fit_change(
     target: str,
     material_id: int,
     amount_pct: float,
+    *,
+    replace_material_id: Optional[int] = None,
 ) -> FitPreview:
     """Recalculate estimated COE and fit risk for a trial recipe change.
 
     `amount_pct` is a signed share of the recipe total: positive adds the
-    material, negative removes it. The saved recipes are never modified.
+    material, negative removes it. When `replace_material_id` is given, the
+    amount is swapped in for that material at equal weight, so the recipe
+    total stays the same. The saved recipes are never modified.
     """
     from core.models import get_material
 
@@ -731,6 +774,8 @@ def preview_fit_change(
         raise ValueError(f"Unknown trial target: {target!r}")
     if amount_pct == 0:
         raise ValueError("Trial amount must not be zero.")
+    if replace_material_id is not None and amount_pct < 0:
+        raise ValueError("Swap amount must be greater than zero.")
 
     material = get_material(conn, material_id)
     if material is None:
@@ -749,7 +794,12 @@ def preview_fit_change(
 
     is_body = target == TRIAL_TARGET_BODY
     side_recipe, side_pairs = (body_recipe, body_pairs) if is_body else (glaze_recipe, glaze_pairs)
-    trial_pairs, change_error = _apply_trial_change(side_pairs, material, amount_pct)
+    if replace_material_id is None:
+        trial_pairs, change_error = _apply_trial_change(side_pairs, material, amount_pct)
+    else:
+        trial_pairs, change_error = _apply_trial_swap(
+            side_pairs, material, replace_material_id, amount_pct
+        )
     if change_error:
         return FitPreview(summary=f"Cannot preview this change: {change_error}")
 
@@ -808,12 +858,24 @@ def preview_fit_change(
 
     before = check_glaze_body_compatibility(glaze_before, body_before)
     after = check_glaze_body_compatibility(glaze_after, body_after)
-    action = "add" if amount_pct > 0 else "remove"
-    preposition = "to" if amount_pct > 0 else "from"
     side = "clay body" if is_body else "glaze"
+    if replace_material_id is not None:
+        source_name = next(
+            (m.name for m, _amount in side_pairs if m.id == replace_material_id), "material"
+        )
+        trial_line = (
+            f"Trial: swap {amount_pct:.1f}% {source_name} for {material.name} in the "
+            f"{side} recipe ({side_recipe.name}). The recipe total stays the same."
+        )
+    else:
+        action = "add" if amount_pct > 0 else "remove"
+        preposition = "to" if amount_pct > 0 else "from"
+        trial_line = (
+            f"Trial: {action} {abs(amount_pct):.1f}% {material.name} {preposition} the "
+            f"{side} recipe ({side_recipe.name})."
+        )
     lines = [
-        f"Trial: {action} {abs(amount_pct):.1f}% {material.name} {preposition} the "
-        f"{side} recipe ({side_recipe.name}).",
+        trial_line,
         f"Glaze COE (estimated): {glaze_before:.1f} -> {glaze_after:.1f} "
         f"({glaze_after - glaze_before:+.1f})",
         f"Body COE ({body_source}): {body_before:.1f} -> {body_after:.1f} "

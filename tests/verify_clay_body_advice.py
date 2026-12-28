@@ -20,6 +20,7 @@ from PySide6.QtWidgets import QApplication
 
 from core.chemistry.clay_body_advice import (
     ANALYSIS_SECTION_TITLES,
+    TRIAL_SWAP,
     TRIAL_TARGET_BODY,
     TRIAL_TARGET_GLAZE,
     analyze_clay_body,
@@ -27,6 +28,7 @@ from core.chemistry.clay_body_advice import (
     glaze_fit_advice,
     preview_fit_change,
 )
+from core.chemistry.coe import estimate_coe
 from core.chemistry.compatibility import check_glaze_body_compatibility
 from core.chemistry.fabbri_fiori import (
     RED_STONEWARE,
@@ -35,13 +37,14 @@ from core.chemistry.fabbri_fiori import (
     fabbri_fiori_for_recipe,
     fabbri_fiori_position,
 )
-from core.chemistry.umf import UMFResult
+from core.chemistry.umf import UMFResult, compute_umf
 from core.models import (
     ClayBody,
     Material,
     Recipe,
     add_clay_body,
     add_material,
+    get_material,
     get_material_by_name,
     get_recipe,
     save_recipe,
@@ -415,6 +418,130 @@ def test_fit_preview() -> None:
             not unusable.ok and "no oxide analysis" in unusable.summary,
             unusable.summary,
         )
+
+        print("== fit preview: equal-weight swap ==")
+        swap_body = save_recipe(
+            conn,
+            Recipe(id=None, name="Preview Swap Body", target_cone="cone 6"),
+            [
+                (body_material, 60.0, "percent", False),
+                (silica.id, 40.0, "percent", False),
+            ],
+        )
+        swap = preview_fit_change(
+            conn,
+            swap_body,
+            None,
+            high_glaze,
+            TRIAL_TARGET_BODY,
+            flux.id,
+            20.0,
+            replace_material_id=silica.id,
+        )
+        body_clay = get_material(conn, body_material)
+        expected_umf = compute_umf([(body_clay, 60.0), (silica, 20.0), (flux, 20.0)])
+        expected_body_coe = estimate_coe(expected_umf).coe_x10_7_per_c
+        check("body swap preview succeeds", swap.ok, swap.summary)
+        check(
+            "body swap names the replaced material, flux, and unchanged total",
+            "Trial: swap 20.0% Silica for Custer Feldspar in the clay body recipe "
+            "(Preview Swap Body). The recipe total stays the same." in swap.summary,
+            swap.summary,
+        )
+        check(
+            "body swap raises the estimate using equal weights",
+            swap.body_after is not None
+            and swap.body_before is not None
+            and swap.body_after > swap.body_before
+            and abs(swap.body_after - expected_body_coe) < 1e-6,
+            f"{swap.body_before} -> {swap.body_after}, expected {expected_body_coe}",
+        )
+        check("body swap leaves glaze COE unchanged", swap.glaze_before == swap.glaze_after)
+        saved_swap_body = get_recipe(conn, swap_body)
+        check(
+            "the saved swap body recipe is not changed",
+            saved_swap_body is not None
+            and sorted(item.amount for item in saved_swap_body.items) == [40.0, 60.0],
+        )
+
+        glaze_swap = preview_fit_change(
+            conn,
+            swap_body,
+            None,
+            mixed_glaze,
+            TRIAL_TARGET_GLAZE,
+            flux.id,
+            10.0,
+            replace_material_id=silica.id,
+        )
+        check("glaze swap preview succeeds", glaze_swap.ok, glaze_swap.summary)
+        check(
+            "glaze swap replaces silica with flux at equal weight",
+            glaze_swap.glaze_after is not None
+            and glaze_swap.glaze_before is not None
+            and glaze_swap.glaze_after > glaze_swap.glaze_before,
+            f"{glaze_swap.glaze_before} -> {glaze_swap.glaze_after}",
+        )
+        check("glaze swap leaves body COE unchanged", glaze_swap.body_before == glaze_swap.body_after)
+        check(
+            "glaze swap names the glaze recipe and unchanged total",
+            "Trial: swap 10.0% Silica for Custer Feldspar in the glaze recipe "
+            "(Preview Mixed Glaze). The recipe total stays the same." in glaze_swap.summary,
+            glaze_swap.summary,
+        )
+        saved_swap_glaze = get_recipe(conn, mixed_glaze)
+        check(
+            "the saved swap glaze recipe is not changed",
+            saved_swap_glaze is not None
+            and sorted(item.amount for item in saved_swap_glaze.items) == [20.0, 80.0],
+        )
+
+        same = preview_fit_change(
+            conn,
+            swap_body,
+            None,
+            high_glaze,
+            TRIAL_TARGET_BODY,
+            silica.id,
+            10.0,
+            replace_material_id=silica.id,
+        )
+        check(
+            "swapping a material for itself is refused",
+            not same.ok and "choose a different material to swap in" in same.summary,
+            same.summary,
+        )
+        too_much_swap = preview_fit_change(
+            conn,
+            swap_body,
+            None,
+            mixed_glaze,
+            TRIAL_TARGET_GLAZE,
+            flux.id,
+            50.0,
+            replace_material_id=silica.id,
+        )
+        check(
+            "swapping out more than the recipe holds is refused with the share",
+            not too_much_swap.ok
+            and "cannot replace 50.0% Silica: only 20.0% of the recipe is Silica" in too_much_swap.summary,
+            too_much_swap.summary,
+        )
+        missing_swap = preview_fit_change(
+            conn,
+            body_recipe,
+            None,
+            high_glaze,
+            TRIAL_TARGET_GLAZE,
+            flux.id,
+            10.0,
+            replace_material_id=silica.id,
+        )
+        check(
+            "swapping out a material not in the recipe is refused",
+            not missing_swap.ok and "the material to replace is not in this recipe" in missing_swap.summary,
+            missing_swap.summary,
+        )
     finally:
         conn.close()
 
@@ -493,6 +620,11 @@ def test_ui() -> None:
         )
 
         check(
+            "trial preview hint mentions adding, removing, and swapping",
+            "adding, removing, or swapping a material" in screen.preview_hint.text(),
+            screen.preview_hint.text(),
+        )
+        check(
             "preview material list includes flux and silica materials with analysis",
             screen.preview_material_combo.findText("Silica") >= 0
             and screen.preview_material_combo.findText("Custer Feldspar") >= 0,
@@ -530,6 +662,38 @@ def test_ui() -> None:
             "a removal that is not in the glaze says so in the preview",
             "not in this recipe" in screen.preview_label.text(),
             screen.preview_label.text(),
+        )
+        check(
+            "the replace list is hidden for add and remove",
+            screen.preview_replace_widget.isHidden(),
+        )
+        screen.preview_target_combo.setCurrentIndex(screen.preview_target_combo.findData(TRIAL_TARGET_BODY))
+        screen.preview_direction_combo.setCurrentIndex(screen.preview_direction_combo.findData(TRIAL_SWAP))
+        screen.preview_amount_spin.setValue(2.0)
+        app.processEvents()
+        check(
+            "swap shows the replace list for the body recipe",
+            not screen.preview_replace_widget.isHidden()
+            and screen.preview_material_label.text() == "With:"
+            and screen.preview_replace_combo.findText("White Body Mix Material") >= 0,
+        )
+        screen.preview_replace_combo.setCurrentIndex(
+            screen.preview_replace_combo.findText("White Body Mix Material")
+        )
+        app.processEvents()
+        check(
+            "choosing a material to replace shows an equal-weight swap preview",
+            "Trial: swap 2.0% White Body Mix Material for Silica in the clay body recipe "
+            "(White Body Mix). The recipe total stays the same." in screen.preview_label.text()
+            and "Glaze minus body:" in screen.preview_label.text(),
+            screen.preview_label.text(),
+        )
+        screen.preview_target_combo.setCurrentIndex(screen.preview_target_combo.findData(TRIAL_TARGET_GLAZE))
+        app.processEvents()
+        check(
+            "swap replace list follows the selected glaze recipe",
+            screen.preview_replace_combo.findText("High COE Glaze Material") >= 0
+            and screen.preview_replace_combo.findText("White Body Mix Material") == -1,
         )
         screen.preview_direction_combo.setCurrentIndex(screen.preview_direction_combo.findData(1))
         screen.preview_target_combo.setCurrentIndex(screen.preview_target_combo.findData(TRIAL_TARGET_BODY))

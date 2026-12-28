@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 from core.chemistry.clay_body_advice import (
     ANALYSIS_CAVEAT,
     ANALYSIS_SECTION_TITLES,
+    TRIAL_SWAP,
     TRIAL_TARGET_BODY,
     TRIAL_TARGET_GLAZE,
     GlazeFitAdvice,
@@ -44,7 +45,7 @@ from core.chemistry.clay_body_advice import (
     preview_fit_change,
 )
 from core.chemistry.fabbri_fiori import FabbriFioriPosition, fabbri_fiori_for_recipe
-from core.models import list_clay_bodies, delete_clay_body, list_materials, list_recipes
+from core.models import get_recipe, list_clay_bodies, delete_clay_body, list_materials, list_recipes
 from ui.error_reporting import report_write_failure
 from ui.clay_body_dialog import ClayBodyDialog
 from ui.fabbri_fiori_widget import FabbriFioriWidget
@@ -76,6 +77,7 @@ class ClayBodiesScreen(QWidget):
         self._recipe_names: dict[int, str] = {}
         self._current_position: Optional[FabbriFioriPosition] = None
         self._current_glaze_advice: Optional[GlazeFitAdvice] = None
+        self._replace_combo_recipe_id: Optional[int] = None
 
         add_btn = QPushButton("+ Add clay body…", self)
         add_btn.clicked.connect(self._on_add_clicked)
@@ -181,16 +183,16 @@ class ClayBodiesScreen(QWidget):
         self.glaze_fit_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         fit_layout.addWidget(self.glaze_fit_label)
 
-        preview_hint = QLabel(
-            "See how adding or removing a material changes estimated COE and fit risk.",
+        self.preview_hint = QLabel(
+            "See how adding, removing, or swapping a material changes estimated COE and fit risk.",
             self.fit_widget,
         )
-        preview_hint.setWordWrap(True)
-        preview_hint.setStyleSheet("color: #666; font-size: 10px;")
+        self.preview_hint.setWordWrap(True)
+        self.preview_hint.setStyleSheet("color: #666; font-size: 10px;")
         preview_title = QLabel("<b>Trial change preview</b>", self.fit_widget)
         preview_title.setAccessibleName("Trial change preview")
         fit_layout.addWidget(preview_title)
-        fit_layout.addWidget(preview_hint)
+        fit_layout.addWidget(self.preview_hint)
 
         preview_row = QHBoxLayout()
         preview_row.addWidget(QLabel("Change:", self.fit_widget))
@@ -207,7 +209,8 @@ class ClayBodiesScreen(QWidget):
         self.preview_direction_combo.setAccessibleName("Trial change direction")
         self.preview_direction_combo.addItem("Add", 1)
         self.preview_direction_combo.addItem("Remove", -1)
-        self.preview_direction_combo.currentIndexChanged.connect(self._update_preview)
+        self.preview_direction_combo.addItem("Swap", TRIAL_SWAP)
+        self.preview_direction_combo.currentIndexChanged.connect(self._on_preview_direction_changed)
         preview_row.addWidget(self.preview_direction_combo)
         self.preview_amount_spin = QDoubleSpinBox(self.fit_widget)
         self.preview_amount_spin.setAccessibleName("Trial amount")
@@ -220,12 +223,27 @@ class ClayBodiesScreen(QWidget):
         preview_row.addWidget(self.preview_amount_spin)
         fit_layout.addLayout(preview_row)
 
+        self.preview_replace_widget = QWidget(self.fit_widget)
+        replace_row = QHBoxLayout(self.preview_replace_widget)
+        replace_row.setContentsMargins(0, 0, 0, 0)
+        replace_row.addWidget(QLabel("Replace:", self.preview_replace_widget))
+        self.preview_replace_combo = QComboBox(self.preview_replace_widget)
+        self.preview_replace_combo.setAccessibleName("Material to replace")
+        self.preview_replace_combo.setAccessibleDescription(
+            "Pick a material already in the selected recipe to swap out."
+        )
+        self.preview_replace_combo.currentIndexChanged.connect(self._update_preview)
+        replace_row.addWidget(self.preview_replace_combo, 1)
+        self.preview_replace_widget.setVisible(False)
+        fit_layout.addWidget(self.preview_replace_widget)
+
         material_row = QHBoxLayout()
-        material_row.addWidget(QLabel("Material:", self.fit_widget))
+        self.preview_material_label = QLabel("Material:", self.fit_widget)
+        material_row.addWidget(self.preview_material_label)
         self.preview_material_combo = QComboBox(self.fit_widget)
         self.preview_material_combo.setAccessibleName("Material for trial change")
         self.preview_material_combo.setAccessibleDescription(
-            "Pick a saved material with an oxide analysis to add or remove in the trial."
+            "Pick a saved material with an oxide analysis to add, remove, or swap in for the trial."
         )
         self.preview_material_combo.currentIndexChanged.connect(self._update_preview)
         material_row.addWidget(self.preview_material_combo, 1)
@@ -253,6 +271,7 @@ class ClayBodiesScreen(QWidget):
     def refresh(self, select_id: Optional[int] = None) -> None:
         bodies = list_clay_bodies(self._conn)
         self._bodies = bodies
+        self._replace_combo_recipe_id = None
         recipes = list_recipes(self._conn)
         self._recipe_names = {recipe.id: recipe.name for recipe in recipes}
         self._refresh_glaze_combo(recipes)
@@ -428,6 +447,40 @@ class ClayBodiesScreen(QWidget):
         self.glaze_fit_label.setText("\n\n".join(part for part in parts if part))
         self._update_preview()
 
+    def _preview_target_recipe_id(self) -> Optional[int]:
+        if (self.preview_target_combo.currentData() or TRIAL_TARGET_BODY) == TRIAL_TARGET_BODY:
+            body = self._selected_body()
+            return body.recipe_id if body is not None else None
+        return self.glaze_combo.currentData()
+
+    def _ensure_replace_combo(self) -> None:
+        recipe_id = self._preview_target_recipe_id()
+        if recipe_id == self._replace_combo_recipe_id:
+            return
+        self._replace_combo_recipe_id = recipe_id
+        previous = self.preview_replace_combo.currentData()
+        self.preview_replace_combo.blockSignals(True)
+        self.preview_replace_combo.clear()
+        self.preview_replace_combo.addItem("(choose a material…)", None)
+        recipe = get_recipe(self._conn, recipe_id) if recipe_id is not None else None
+        if recipe is not None:
+            seen: set[int] = set()
+            for item in recipe.items:
+                if item.amount <= 0 or item.material_id in seen:
+                    continue
+                seen.add(item.material_id)
+                name = item.material_name or f"Material {item.material_id}"
+                self.preview_replace_combo.addItem(name, item.material_id)
+        index = self.preview_replace_combo.findData(previous)
+        self.preview_replace_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.preview_replace_combo.blockSignals(False)
+
+    def _on_preview_direction_changed(self, _index: int = 0) -> None:
+        is_swap = self.preview_direction_combo.currentData() == TRIAL_SWAP
+        self.preview_replace_widget.setVisible(is_swap)
+        self.preview_material_label.setText("With:" if is_swap else "Material:")
+        self._update_preview()
+
     def _update_preview(self) -> None:
         body = self._selected_body()
         glaze_id = self.glaze_combo.currentData()
@@ -440,15 +493,24 @@ class ClayBodiesScreen(QWidget):
                 "Pick a saved glaze above, then choose a material to preview a trial change."
             )
             return
+        is_swap = self.preview_direction_combo.currentData() == TRIAL_SWAP
+        if is_swap:
+            self._ensure_replace_combo()
         if material_id is None:
             self.preview_label.setText(
                 "Choose a material to preview a trial change to the clay body recipe or "
                 "the glaze recipe."
             )
             return
-        amount = self.preview_amount_spin.value() * float(
-            self.preview_direction_combo.currentData() or 1
-        )
+        replace_id: Optional[int] = None
+        amount = self.preview_amount_spin.value()
+        if is_swap:
+            replace_id = self.preview_replace_combo.currentData()
+            if replace_id is None:
+                self.preview_label.setText("Choose the material to replace in the recipe.")
+                return
+        else:
+            amount *= float(self.preview_direction_combo.currentData() or 1)
         preview = preview_fit_change(
             self._conn,
             body.recipe_id,
@@ -457,6 +519,7 @@ class ClayBodiesScreen(QWidget):
             self.preview_target_combo.currentData() or TRIAL_TARGET_BODY,
             material_id,
             amount,
+            replace_material_id=replace_id,
         )
         parts = [preview.summary]
         if preview.caveat:
