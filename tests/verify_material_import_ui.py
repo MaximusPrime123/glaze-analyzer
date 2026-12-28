@@ -20,6 +20,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 
 # Must be set before PySide6 is imported, or Qt tries to reach a display.
@@ -76,6 +77,52 @@ def dialog_button(dialog, prefix: str):
         ),
         None,
     )
+
+
+def write_workbook(path: Path, sheets: list[tuple[str, list[list[object]]]]) -> None:
+    """A minimal .xlsx with named worksheets: text as inline strings, numbers as values."""
+    entries: list[str] = []
+    rels: list[str] = []
+    with zipfile.ZipFile(path, "w") as archive:
+        for number, (name, rows) in enumerate(sheets, start=1):
+            rows_xml = []
+            for row_number, row in enumerate(rows, start=1):
+                cells = []
+                for column, value in enumerate(row):
+                    ref = f"{chr(ord('A') + column)}{row_number}"
+                    if isinstance(value, (int, float)):
+                        cells.append(f'<c r="{ref}"><v>{value}</v></c>')
+                    else:
+                        text = str(value).replace("&", "&amp;").replace("<", "&lt;")
+                        cells.append(
+                            f'<c r="{ref}" t="inlineStr"><is><t>{text}</t></is></c>'
+                        )
+                rows_xml.append(f'<row r="{row_number}">{"".join(cells)}</row>')
+            archive.writestr(
+                f"xl/worksheets/sheet{number}.xml",
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                f"<sheetData>{''.join(rows_xml)}</sheetData></worksheet>",
+            )
+            entries.append(f'<sheet name="{name}" sheetId="{number}" r:id="rId{number}"/>')
+            rels.append(
+                f'<Relationship Id="rId{number}" '
+                'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
+                f'Target="worksheets/sheet{number}.xml"/>'
+            )
+        archive.writestr(
+            "xl/workbook.xml",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            f"<sheets>{''.join(entries)}</sheets></workbook>",
+        )
+        archive.writestr(
+            "xl/_rels/workbook.xml.rels",
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            f"{''.join(rels)}</Relationships>",
+        )
 
 
 class FakeFileDialog:
@@ -176,6 +223,14 @@ def main() -> int:
         "Material,SiO2\nTest Frit D,40\n"
         + "".join(f"Bad {index},x\n" for index in range(1, 14)),
         encoding="utf-8",
+    )
+    book = workdir / "book.xlsx"
+    write_workbook(
+        book,
+        [
+            ("Notes", [["Material", "SiO2"], ["Old Frit", 10]]),
+            ("Oxides", [["EPK Kaolin", 55], ["Silica", 90]]),
+        ],
     )
 
     window = MainWindow(
@@ -367,6 +422,50 @@ def main() -> int:
                 f"path={dialog.path_edit.text()!r} "
                 f"rows={dialog.preview_table.rowCount()} "
                 f"mapping={len(dialog._mapping_combos)}",
+            )
+
+            print("== a workbook with more than one worksheet ==")
+
+            def workbook(dialog):
+                dialog.load_file(book)
+                dialog.book_sheets = dialog.sheet_combo.count()
+                dialog.book_picker_shown = not dialog._sheet_row.isHidden()
+                dialog.book_sheet = dialog.sheet_combo.currentText()
+                dialog.book_rows = dialog.preview_table.rowCount()
+                dialog.sheet_combo.setCurrentText("Oxides")
+                dialog.book_other_rows = dialog.preview_table.rowCount()
+                dialog.book_other_mapping = dialog.current_mapping()
+                dialog.book_path = dialog.path_edit.text()
+                dialog.book_import_enabled = dialog.import_btn.isEnabled()
+                load(dialog, good_csv)
+                dialog.book_csv_picker_hidden = dialog._sheet_row.isHidden()
+
+            dialog = run(workbook)
+            check(
+                "the worksheet picker lists the sheets and starts on the read sheet",
+                dialog.book_sheets == 2
+                and dialog.book_picker_shown
+                and dialog.book_sheet == "Notes"
+                and dialog.book_rows == 1,
+                f"sheets={dialog.book_sheets} shown={dialog.book_picker_shown} "
+                f"current={dialog.book_sheet} rows={dialog.book_rows}",
+            )
+            check(
+                "choosing another worksheet re-reads the preview",
+                dialog.book_other_rows == 2
+                and dialog.book_path == str(book)
+                and dialog.book_import_enabled,
+                f"rows={dialog.book_other_rows} path={dialog.book_path!r}",
+            )
+            check(
+                "the switched sheet guesses Name from its text column",
+                dialog.book_other_mapping == {0: "name", 1: "ignore"},
+                str(dialog.book_other_mapping),
+            )
+            check(
+                "a CSV file keeps the worksheet picker hidden",
+                dialog.book_csv_picker_hidden,
+                str(dialog.book_csv_picker_hidden),
             )
 
             print("== add mode with every name already present ==")

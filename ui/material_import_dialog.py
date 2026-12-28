@@ -6,7 +6,9 @@ The mapping UI exists because no two supplier sheets agree on headers. Guessing
 gets a normal sheet right (see core.material_import.guess_mapping), but guessing
 wrong about which column is SiO2 would corrupt the analysis silently -- so every
 column is shown with its header text from the file and can be corrected before
-anything is imported.
+anything is imported. A workbook with more than one worksheet shows a
+Worksheet picker. A sheet whose headers name no Name column gets the first
+mostly-text column guessed as Name.
 
 Nothing is written until Import is pressed, and the summary afterwards names
 how many materials were created, updated and skipped, plus every row that could
@@ -67,6 +69,7 @@ class MaterialImportDialog(ScreenFittingDialog):
         super().__init__(parent)
         self._cache = cache
         self._table: Optional[Table] = None
+        self._path: Optional[Path] = None
         self._mapping_combos: dict[int, QComboBox] = {}
         self.result_summary = ""
 
@@ -89,6 +92,19 @@ class MaterialImportDialog(ScreenFittingDialog):
         path_row = QHBoxLayout()
         path_row.addWidget(self.path_edit, 1)
         path_row.addWidget(browse_btn)
+
+        # A workbook can hold several worksheets; the chosen one is re-read
+        # when the picker changes.
+        self._sheet_row = QWidget(self)
+        sheet_row = QHBoxLayout(self._sheet_row)
+        sheet_row.setContentsMargins(0, 0, 0, 0)
+        self.sheet_combo = QComboBox(self._sheet_row)
+        self.sheet_combo.setAccessibleName("Worksheet")
+        sheet_row.addWidget(QLabel("Worksheet:", self._sheet_row))
+        sheet_row.addWidget(self.sheet_combo)
+        sheet_row.addStretch(1)
+        self._sheet_row.setVisible(False)
+        self.sheet_combo.currentIndexChanged.connect(self._on_sheet_changed)
 
         self.preview_table = QTableWidget(0, 0, self)
         self.preview_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
@@ -122,6 +138,7 @@ class MaterialImportDialog(ScreenFittingDialog):
         layout = QVBoxLayout(self)
         layout.addWidget(intro)
         layout.addLayout(path_row)
+        layout.addWidget(self._sheet_row)
         layout.addWidget(QLabel("First rows of the file", self))
         layout.addWidget(self.preview_table)
         layout.addWidget(QLabel("Column mapping", self))
@@ -150,10 +167,38 @@ class MaterialImportDialog(ScreenFittingDialog):
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Couldn't read that file", str(exc))
             return
+        self._path = Path(path)
+        self.sheet_combo.blockSignals(True)
+        self.sheet_combo.clear()
+        for name in table.available_sheets:
+            self.sheet_combo.addItem(name)
+        current_sheet = self.sheet_combo.findText(table.sheet_name)
+        if current_sheet >= 0:
+            self.sheet_combo.setCurrentIndex(current_sheet)
+        self.sheet_combo.blockSignals(False)
+        self._sheet_row.setVisible(len(table.available_sheets) > 1)
+        self._show_table(table)
+
+    def _on_sheet_changed(self) -> None:
+        """Re-read the workbook when another worksheet is picked."""
+        if self._path is None or self.sheet_combo.count() == 0:
+            return
+        chosen_sheet = self.sheet_combo.currentText()
+        if self._table is not None and chosen_sheet == self._table.sheet_name:
+            return
+        try:
+            table = read_table(self._path, sheet=chosen_sheet)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "Can't read that worksheet", str(exc))
+            return
+        self._show_table(table)
+
+    def _show_table(self, table: Table) -> None:
         self._table = table
-        self.path_edit.setText(str(path))
+        if self._path is not None:
+            self.path_edit.setText(str(self._path))
         self._fill_preview(table)
-        self._rebuild_mapping(table, guess_mapping(table.headers))
+        self._rebuild_mapping(table, guess_mapping(table.headers, table.rows))
         self.mode_combo.setEnabled(True)
         self.import_btn.setEnabled(True)
         self.summary_label.setVisible(False)

@@ -816,7 +816,10 @@ New hand-entered materials are saved as **unverified** until someone confirms
 the analysis. That flag is what the audit screen looks at.
 
 **Tools → Import materials from a file…** brings in a list of materials from a
-spreadsheet or CSV. It previews what it will add and what it will skip.
+spreadsheet or CSV. It previews what it will add and what it will skip. A
+workbook with more than one worksheet shows a **Worksheet** picker. If no
+header names a Name column, the program guesses the first column that holds
+text as Name. Check the mapping before you press Import.
 
 **Tools → Import the bundled material list…** opens the Ceramic_materials.xlsx
 file that comes with the program in the same preview. The list is optional:

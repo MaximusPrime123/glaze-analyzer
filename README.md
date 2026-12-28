@@ -1313,11 +1313,13 @@ from CSV or XLSX** with a column-mapping preview (`core/material_import.py`
 reads both with the standard library, including the bundled
 `Ceramic_materials.xlsx`), and **Tools -> Import the bundled material list...**
 opens that bundled file in the same preview (optional; nothing is added until
-Import is pressed, and the change can be undone). Add mode also skips a name
-the library already answers to as an alias. Materials are **merged** when the
-same material was entered twice: recipe rows re-point, aliases combine,
-inventory is summed only when the units match, all in one transaction
-(`core/material_merge.py`).
+Import is pressed, and the change can be undone). A workbook with more than
+one worksheet shows a Worksheet picker, and a sheet whose headers name no
+Name column gets its first mostly-text column guessed as Name from the data.
+Add mode also skips a name the library already answers to as an alias.
+Materials are **merged** when the same material was entered twice: recipe rows
+re-point, aliases combine, inventory is summed only when the units match, all
+in one transaction (`core/material_merge.py`).
 
 **Editing without fear.** The recipe editor now has **undo/redo** over its
 whole state -- header fields, both tables, unit and batch weight -- as
@@ -2470,7 +2472,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5479 automated checks pass across 95 suites.
+All 5486 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 

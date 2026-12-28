@@ -543,11 +543,16 @@ def _oxide_in_header(header: str) -> Optional[str]:
     return None
 
 
-def guess_mapping(headers: list[str]) -> dict[int, str]:
+def guess_mapping(
+    headers: list[str], rows: Optional[list[list[str]]] = None
+) -> dict[int, str]:
     """Best guess at what each column holds; `IGNORE` where unsure.
 
     A field is only assigned to the first matching column -- two "Cost"
-    columns shouldn't both write the same field.
+    columns shouldn't both write the same field. When the headers name no
+    Name column and `rows` is given, the first unmapped column whose filled
+    cells are mostly text becomes Name. Oxide columns cannot be guessed from
+    data alone, so they still need a readable header.
     """
     mapping: dict[int, str] = {}
     used: set[str] = set()
@@ -571,6 +576,21 @@ def guess_mapping(headers: list[str]) -> dict[int, str]:
         if assigned != IGNORE:
             used.add(assigned)
         mapping[index] = assigned
+    if "name" not in used and rows:
+        for index in range(len(headers)):
+            if mapping.get(index, IGNORE) != IGNORE:
+                continue
+            cells = [
+                row[index].strip()
+                for row in rows
+                if index < len(row) and row[index].strip()
+            ]
+            if not cells:
+                continue
+            text_cells = sum(1 for cell in cells if _to_float(cell) is None)
+            if text_cells * 2 >= len(cells):
+                mapping[index] = "name"
+                break
     return mapping
 
 

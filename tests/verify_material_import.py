@@ -129,6 +129,24 @@ def run() -> bool:
         check("an unknown column is ignored", guess_mapping(["Widgets", "Name"])[0] == IGNORE)
         check("only the first Name column claims the field", list(guess_mapping(["Name", "Material name"]).values()).count("name") == 1)
         check("ZrSiO4 is not mistaken for SiO2", guess_mapping(["ZrSiO4"])[0] == IGNORE, str(guess_mapping(["ZrSiO4"])))
+        headerless_mapping = guess_mapping(["", ""], [["EPK Kaolin", "50"], ["Silica", "45"]])
+        check(
+            "a sheet with no header names gets Name from the text column",
+            headerless_mapping == {0: "name", 1: IGNORE},
+            str(headerless_mapping),
+        )
+        data_name_mapping = guess_mapping(["Item", "SiO2"], [["EPK Kaolin", "50"], ["Silica", "45"]])
+        check(
+            "an unrecognized text column is guessed as Name from the data",
+            data_name_mapping == {0: "name", 1: "SiO2"},
+            str(data_name_mapping),
+        )
+        numbers_only = guess_mapping(["A", "B"], [["10", "50"], ["20", "45"]])
+        check(
+            "a sheet of only numbers gets no Name guess",
+            numbers_only == {0: IGNORE, 1: IGNORE},
+            str(numbers_only),
+        )
 
         # -- build -----------------------------------------------------------
         print("== building materials ==")
