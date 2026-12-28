@@ -66,7 +66,9 @@ def _read(conn: sqlite3.Connection, firing_test_id: int) -> Optional[tuple[list[
         captions = {}
     if not isinstance(captions, dict):
         captions = {}
-    return [str(path) for path in paths or []], {str(k): str(v) for k, v in captions.items()}
+    if not isinstance(paths, list):
+        paths = []
+    return [str(path) for path in paths], {str(k): str(v) for k, v in captions.items()}
 
 
 def set_photo_caption(

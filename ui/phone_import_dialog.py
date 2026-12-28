@@ -7,6 +7,7 @@ before anything is written.
 
 from __future__ import annotations
 
+import sqlite3
 import threading
 from html import escape
 from pathlib import Path
@@ -1642,17 +1643,24 @@ class PhoneImportDialog(ScreenFittingDialog):
                     # wrong, and undo is not the only way back such a file.
                     copy = phone_import.keep_copy(self._conn, export.path)
                     # Linked to this import, so an undo can offer to remove it.
-                    phone_import.link_copy(self._conn, copy)
-                    if phone_import.delete_file(export.path):
+                    try:
+                        phone_import.link_copy(self._conn, copy)
+                    except sqlite3.Error as exc:
                         message += (
-                            f" The file {export.path.name} was removed, so an "
-                            "old copy cannot come back."
+                            f" The file {export.path.name} was kept because its import "
+                            f"record could not be updated ({exc})."
                         )
-                        if copy is not None:
+                    else:
+                        if phone_import.delete_file(export.path):
                             message += (
-                                f" A copy is kept in {copy.parent.name}\\{copy.name}, "
-                                "in case the import was wrong."
+                                f" The file {export.path.name} was removed, so an "
+                                "old copy cannot come back."
                             )
+                            if copy is not None:
+                                message += (
+                                    f" A copy is kept in {copy.parent.name}\\{copy.name}, "
+                                    "in case the import was wrong."
+                                )
                 else:
                     reason = phone_import.kept_reason(rows)
                     if reason:

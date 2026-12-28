@@ -200,6 +200,8 @@ class ImportRecipeDialog(ScreenFittingDialog):
             QMessageBox.warning(self, "Couldn't read that file", str(exc))
             return
 
+        # A pasted-text parse may still be waiting to run; the sheet wins.
+        self._parse_timer.stop()
         self._table = table
         self._table_name = Path(chosen).stem or None
         self._file_label.setText(Path(chosen).name)

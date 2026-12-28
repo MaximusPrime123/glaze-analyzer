@@ -45,6 +45,12 @@ class Firing:
 
     @staticmethod
     def from_row(row: sqlite3.Row) -> "Firing":
+        try:
+            schedule = json.loads(row["schedule_json"] or "[]")
+        except (TypeError, ValueError):
+            schedule = []
+        if not isinstance(schedule, list):
+            schedule = []
         return Firing(
             id=row["id"],
             date_fired=row["date_fired"] or "",
@@ -52,7 +58,7 @@ class Firing:
             atmosphere=row["atmosphere"] or "",
             kiln=row["kiln"] or "",
             notes=row["notes"] or "",
-            schedule=json.loads(row["schedule_json"]),
+            schedule=schedule,
             created_at=row["created_at"],
         )
 

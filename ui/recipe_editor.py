@@ -266,6 +266,11 @@ class RecipeEditor(QWidget):
         redo_alt.activated.connect(self.redo)
 
         self._reset_history()
+        # The blank editor is the baseline state that is_modified() compares
+        # against. Without this, a recipe typed into a fresh editor (for
+        # example at startup with an empty library) never counts as modified,
+        # so closing or switching away would not ask before losing it.
+        self.mark_clean()
 
     def _build_table(self) -> QTableWidget:
         table = QTableWidget(0, 4, self)
@@ -595,6 +600,11 @@ class RecipeEditor(QWidget):
         path = self._draft_path()
         if path is None:
             return
+        if self._clean_snapshot is not None and not self.is_modified():
+            # Undoing back to the saved state, or editing and reverting, must
+            # not leave a recovery draft that would be offered next launch.
+            clear_draft(path)
+            return
         try:
             write_draft(
                 path,
@@ -660,7 +670,7 @@ class RecipeEditor(QWidget):
                 f"Colorants: {addition_total:.1f} g  —  Recipe total (with base): {combined_total:.1f} g"
             )
 
-    def clear(self) -> None:
+    def clear(self, amount_unit: str = PERCENT) -> None:
         self._draft_recipe_id = None
         self.base_table.setRowCount(0)
         self.addition_table.setRowCount(0)
@@ -668,7 +678,8 @@ class RecipeEditor(QWidget):
         self.target_cone_edit.clear()
         self.notes_edit.clear()
         self.tags_edit.clear()
-        self.unit_combo.setCurrentIndex(0)  # Percent
+        unit_index = self.unit_combo.findData(amount_unit)
+        self.unit_combo.setCurrentIndex(unit_index if unit_index >= 0 else 0)
         self.batch_weight_spin.setValue(1000.0)
         self.batch_weight_unit_combo.setCurrentIndex(self.batch_weight_unit_combo.findData("g"))
         self.add_row(self.base_table)
@@ -791,6 +802,17 @@ class RecipeEditor(QWidget):
         again -- and so merely focusing a row is not mistaken for an edit.
         """
         return self._clean_snapshot is not None and self._state_snapshot() != self._clean_snapshot
+
+    def sync_saved_tags(self, tags: str) -> None:
+        """Show tags written elsewhere without dropping other unsaved edits."""
+        value = str(tags or "")
+        self.tags_edit.blockSignals(True)
+        self.tags_edit.setText(value)
+        self.tags_edit.blockSignals(False)
+        if self._clean_snapshot is not None:
+            snapshot = list(self._clean_snapshot)
+            snapshot[2] = value.strip()
+            self._clean_snapshot = tuple(snapshot)
 
     def confirm_and_get_errors(self) -> Optional[list[str]]:
         """Convenience for the save button: returns None if valid,

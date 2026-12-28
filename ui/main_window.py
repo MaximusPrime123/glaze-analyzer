@@ -116,7 +116,7 @@ from core.buckets import (
 from ui.recipe_comparison_screen import RecipeComparisonScreen
 from ui.line_blend_dialog import LineBlendDialog
 from ui.triaxial_dialog import TriaxialDialog
-from ui.recipe_editor_logic import build_umf_items
+from ui.recipe_editor_logic import PERCENT, build_umf_items
 from ui.revision_history_dialog import RevisionHistoryDialog
 from ui.import_recipe_dialog import ImportRecipeDialog
 from ui.unit_conversion import convert
@@ -671,6 +671,8 @@ class MainWindow(QMainWindow):
             if self.recipe_list.count() > 0:
                 self.recipe_list.setCurrentRow(0)  # fires currentItemChanged -> _on_recipe_selected, which loads it
             else:
+                if read_draft(self._draft_path()) is None:
+                    self.editor.clear(self.settings.default_amount_unit())
                 self._on_recipe_changed()  # populate chemistry panel for the blank initial state
         self._refresh_notes()
         restore_window(self, self.settings)
@@ -776,13 +778,15 @@ class MainWindow(QMainWindow):
         `headline` opens the status message; the refreshed notes sit beside it.
         """
         self.current_recipe_id = None
-        self.editor.clear()  # also marks the editor clean
+        self.editor.clear(self.settings.default_amount_unit())  # also marks the editor clean
         self.inventory_panel.adopt_batch_weight(1000.0, "g")
+        self.inventory_panel.set_recipe_context("")
         # The materials browser refreshes from this cache signal; clay bodies
         # aren't in the cache, so they need telling separately.
         self.cache.refresh()
         self.clay_bodies_screen.refresh()
         self.chem_panel.refresh_clay_bodies()
+        self.chem_panel.refresh_limits()
         self.recipe_comparison_screen.refresh_clay_body_list()
         self._refresh_library_views()
         self.firing_history_panel.set_recipe(None)
@@ -932,6 +936,9 @@ class MainWindow(QMainWindow):
         self.kiln_log_screen.refresh()
         self.materials_audit_screen.refresh()
         self.buckets_screen.refresh()
+        # Clay body diagrams, recipe names and glaze-fit advice all read the
+        # saved recipes and materials, so they follow a library change too.
+        self.clay_bodies_screen.refresh()
         # Variants follows whichever recipe its picker is showing; refresh()
         # reloads the picker, so put that recipe back afterwards.
         shown = self.variants_screen.current_recipe_id()
@@ -1059,8 +1066,9 @@ class MainWindow(QMainWindow):
         if not self._confirm_editor_not_lost():
             return
         self.current_recipe_id = None
-        self.editor.clear()
+        self.editor.clear(self.settings.default_amount_unit())
         self.inventory_panel.adopt_batch_weight(1000.0, "g")
+        self.inventory_panel.set_recipe_context("")
         # Set current to nothing rather than clearSelection(): Qt distinguishes
         # "selected" from "current", and clearSelection() alone leaves the
         # previous item as "current" -- meaning a click back onto that same
@@ -1070,6 +1078,7 @@ class MainWindow(QMainWindow):
         # handler already does what a load would do.
         self._select_recipe_silently(None)
         self.firing_history_panel.set_recipe(None)
+        self.variants_screen.set_recipe(None)
         self.statusBar().showMessage("New recipe -- not yet saved.", 3000)
         self._on_recipe_changed()
 
@@ -1124,8 +1133,10 @@ class MainWindow(QMainWindow):
             )
             return
         self.current_recipe_id = None
-        self.editor.clear()
+        self.editor.clear(self.settings.default_amount_unit())
+        self.inventory_panel.set_recipe_context("")
         self.firing_history_panel.set_recipe(None)
+        self.variants_screen.set_recipe(None)
         self._refresh_library_views()
         self.statusBar().showMessage("Recipe deleted.", 3000)
         self._on_recipe_changed()
@@ -1164,7 +1175,16 @@ class MainWindow(QMainWindow):
             self.firing_history_panel.set_recipe(self.current_recipe_id)
 
         self.editor.mark_clean()
+        self.inventory_panel.set_recipe_context(recipe.name)
         self._refresh_library_views(select_id=self.current_recipe_id)
+        if is_new:
+            # The variants picker has just been rebuilt, so it can show the
+            # newly saved recipe now.
+            self.variants_screen.set_recipe(self.current_recipe_id)
+        else:
+            # The saved revision changed, so the firing panel's "what changed
+            # since this firing" lines have to be recomputed.
+            self.firing_history_panel.refresh()
         self.statusBar().showMessage(f'Saved "{recipe.name}".', 3000)
 
     def _on_import_recipe_text(self) -> None:
@@ -1177,10 +1197,12 @@ class MainWindow(QMainWindow):
         if not self._confirm_editor_not_lost():
             return
         self.current_recipe_id = None
-        self.editor.clear()
+        self.editor.clear(self.settings.default_amount_unit())
         self.inventory_panel.adopt_batch_weight(1000.0, "g")
+        self.inventory_panel.set_recipe_context("")
         self._select_recipe_silently(None)
         self.firing_history_panel.set_recipe(None)
+        self.variants_screen.set_recipe(None)
         self.editor.replace_rows(dialog.rows, dialog.unit_mode)
         if dialog.suggested_name and not self.editor.name_edit.text().strip():
             self.editor.name_edit.setText(dialog.suggested_name)
@@ -1553,6 +1575,7 @@ class MainWindow(QMainWindow):
         self._on_recipe_changed()
         self._refresh_library_views()
         self._select_recipe_silently(self.current_recipe_id)
+        self.firing_history_panel.refresh()
         self.statusBar().showMessage("Restored an earlier version of this recipe.", 6000)
 
     def _on_copy_backup(self) -> None:
@@ -1577,6 +1600,7 @@ class MainWindow(QMainWindow):
         if self.inventory_screen is None:
             self.inventory_screen = InventoryScreen(self.conn, self.cache, self)
             self.inventory_screen.inventoryChanged.connect(self.inventory_panel.on_inventory_changed)
+            self.inventory_screen.inventoryChanged.connect(self._refresh_notes)
         else:
             self.inventory_screen.reload()
         self.inventory_screen.show()
@@ -1645,8 +1669,13 @@ class MainWindow(QMainWindow):
         discard = box.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
         box.setDefaultButton(recover)
         box.exec()
-        if box.clickedButton() is discard:
+        clicked = box.clickedButton()
+        if clicked is discard:
             clear_draft(path)
+            return False
+        if clicked is not recover:
+            # Closing the box without choosing keeps the draft for next time
+            # and does not put its edits over the current session.
             return False
 
         recipe_id = payload.get("recipe_id")
@@ -1654,9 +1683,11 @@ class MainWindow(QMainWindow):
             self.open_recipe_by_id(recipe_id)
         else:
             self.current_recipe_id = None
-            self.editor.clear()
+            self.editor.clear(self.settings.default_amount_unit())
             self._select_recipe_silently(None)
             self.firing_history_panel.set_recipe(None)
+            self.variants_screen.set_recipe(None)
+            self.inventory_panel.set_recipe_context("")
         self.editor.restore_state(state)
         clear_draft(path)
         self._on_recipe_changed()
@@ -1912,6 +1943,14 @@ class MainWindow(QMainWindow):
             return
         recipe = get_recipe(self.conn, self.current_recipe_id)
         if recipe is None:
+            self.current_recipe_id = None
+            self.editor.clear(self.settings.default_amount_unit())
+            self._select_recipe_silently(None)
+            self.firing_history_panel.set_recipe(None)
+            self.variants_screen.set_recipe(None)
+            self.inventory_panel.adopt_batch_weight(1000.0, "g")
+            self.inventory_panel.set_recipe_context("")
+            self._on_recipe_changed()
             return
         self.editor.load_recipe(recipe)
         self.inventory_panel.adopt_batch_weight(
@@ -1929,6 +1968,18 @@ class MainWindow(QMainWindow):
         # Modal, so one rebuild after it closes is enough; the dialog refreshes
         # its own tag table after each write.
         TagManagerDialog(self.conn, self).exec()
+        if self.current_recipe_id is not None:
+            recipe = get_recipe(self.conn, self.current_recipe_id)
+            if recipe is not None and not self.editor.is_modified():
+                # Tag edits can change the open recipe's tag field; reload a
+                # clean editor so a later save does not overwrite them.
+                self._reload_open_recipe()
+                self._on_recipe_changed()
+            elif recipe is not None:
+                # Keep unsaved edits, but take the tags the Tag Manager just
+                # wrote so a later save cannot put the old tags back.
+                self.editor.sync_saved_tags(recipe.tags)
+                self._on_recipe_changed()
         self._refresh_library_views(self.current_recipe_id)
 
     def _on_global_search(self) -> None:
@@ -1975,6 +2026,7 @@ class MainWindow(QMainWindow):
 
     def _on_verify_backups(self) -> None:
         dialog = BackupVerifyDialog(self.conn, self.db_path, self)
+        dialog.before_restore = self._confirm_editor_not_lost
         dialog.restored.connect(self._on_backup_restored)
         dialog.exec()
 
@@ -2054,6 +2106,11 @@ class MainWindow(QMainWindow):
         # copies of, so re-read the open recipe rather than patching rows.
         self._reload_open_recipe()
         self._on_materials_changed()  # an undo can restore stock and materials
+        self.chem_panel.refresh_clay_bodies()
+        self.chem_panel.refresh_limits()
+        self.firing_history_panel.set_recipe(self.current_recipe_id)
+        if self.inventory_screen is not None:
+            self.inventory_screen.reload()
         self._refresh_notes()
         if label:
             self.statusBar().showMessage(f"Rolled back: {label}", 8000)
@@ -2135,10 +2192,19 @@ class MainWindow(QMainWindow):
         dialog.exec()
         self._refresh_notes()
 
+    def _on_archive_imported(self) -> None:
+        """Refresh every view an archive import can add rows to."""
+        self._on_materials_changed()  # cache, chemistry, and the library views
+        self.chem_panel.refresh_clay_bodies()
+        self.chem_panel.refresh_limits()
+        if self.inventory_screen is not None:
+            self.inventory_screen.reload()
+        self.firing_history_panel.set_recipe(self.current_recipe_id)
+        self._refresh_notes()
+
     def _on_library_archive(self) -> None:
         dialog = ArchiveDialog(self.conn, self.db_path, self)
-        dialog.imported.connect(self._on_materials_changed)
-        dialog.imported.connect(self._refresh_notes)
+        dialog.imported.connect(self._on_archive_imported)
         dialog.exec()
 
     def _on_open_user_guide(self) -> None:
@@ -2200,6 +2266,7 @@ class MainWindow(QMainWindow):
         except sqlite3.Error as exc:
             report_write_failure(self, "Couldn't remember the mix date", exc)
             return
+        self.buckets_screen.refresh()
         batch_grams = convert(recipe.batch_weight, recipe.batch_weight_unit, "g")
         rows = bench_sheet_rows(recipe, self.cache.as_dict(), batch_grams)
         page = bucket_label_html(
@@ -2235,6 +2302,9 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(message, 6000)
 
     def _on_export_shopping_list(self) -> None:
+        # Flush any edit still waiting on the debounce so the exported list is
+        # the batch the editor and Inventory tab are showing now.
+        self._on_recipe_changed()
         entries = shopping_list_items(self.inventory_panel.current_needs())
         if not entries:
             QMessageBox.information(
@@ -2243,8 +2313,12 @@ class MainWindow(QMainWindow):
                 "Either inventory covers this batch or no recipe is loaded.",
             )
             return
-        batch = self.editor.batch_weight_spin.value()
-        unit = self.editor.batch_weight_unit_combo.currentData() or "g"
+        if self.editor.amount_unit == PERCENT:
+            batch = self.inventory_panel.batch_size_spin.value()
+            unit = self.inventory_panel.batch_unit_combo.currentText()
+            note = f"For a {batch:g} {unit} batch of this recipe."
+        else:
+            note = "For this recipe's amounts in grams."
         chosen, selected_filter = QFileDialog.getSaveFileName(
             self,
             "Export shopping list",
@@ -2260,9 +2334,7 @@ class MainWindow(QMainWindow):
             if wants_text:
                 text = shopping_list_text(entries)
             else:
-                text = shopping_list_html(
-                    entries, note=f"For a {batch:g} {unit} batch of this recipe."
-                )
+                text = shopping_list_html(entries, note=note)
             Path(chosen).write_text(text, encoding="utf-8")
         except OSError as exc:
             report_write_failure(self, "Couldn't export the shopping list", exc)

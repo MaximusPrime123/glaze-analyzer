@@ -192,10 +192,16 @@ def export_archive(
         "tables": tables,
     }
 
-    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr(MANIFEST_NAME, json.dumps(manifest, indent=1))
-        for relative in present:
-            archive.write(data_root / relative, PHOTO_PREFIX + relative)
+    partial = Path(str(out_zip) + ".part")
+    try:
+        with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(MANIFEST_NAME, json.dumps(manifest, indent=1))
+            for relative in present:
+                archive.write(data_root / relative, PHOTO_PREFIX + relative)
+        partial.replace(out_zip)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
 
     return ExportResult(out_zip, row_counts, len(present), missing)
 
@@ -209,9 +215,15 @@ def _read_manifest(archive: zipfile.ZipFile) -> dict[str, Any]:
         manifest = json.loads(raw)
     except ValueError as exc:
         raise ValueError("The archive's manifest is not readable JSON.") from exc
+    if not isinstance(manifest, dict):
+        raise ValueError("The archive's manifest is not a JSON object.")
     if manifest.get("format") != ARCHIVE_FORMAT:
         raise ValueError("This zip is not a glaze library archive.")
-    if int(manifest.get("version", 0)) > ARCHIVE_VERSION:
+    try:
+        version = int(manifest.get("version", 0))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("The archive's manifest has no valid format version.") from exc
+    if version > ARCHIVE_VERSION:
         raise ValueError(
             "This archive was written by a newer version of the app "
             f"(format {manifest.get('version')}, this build reads {ARCHIVE_VERSION})."
@@ -388,6 +400,8 @@ def import_archive(
     with zipfile.ZipFile(Path(zip_path)) as archive:
         manifest = _read_manifest(archive)
         tables = manifest.get("tables") or {}
+        if not isinstance(tables, dict):
+            raise ValueError("The archive's manifest has no table data.")
 
         try:
             material_map: dict[int, int] = {}
@@ -442,6 +456,7 @@ def import_archive(
                     WHERE clay_body_id = ? AND cone = ?
                       AND water_absorption IS ? AND fired_shrinkage IS ?
                       AND density IS ? AND strength IS ?
+                      AND created_at = ?
                     LIMIT 1
                     """,
                     (
@@ -451,6 +466,7 @@ def import_archive(
                         values.get("fired_shrinkage"),
                         values.get("density"),
                         values.get("strength"),
+                        values.get("created_at"),
                     ),
                 ).fetchone()
                 if exists:
@@ -561,7 +577,7 @@ def import_archive(
                 if source_id not in recipe_map:
                     continue
                 parent_id = row.get("parent_recipe_id")
-                parent_new = recipe_map.get(int(parent_id)) if parent_id else None
+                parent_new = recipe_target.get(int(parent_id)) if parent_id else None
                 conn.execute(
                     "UPDATE recipes SET parent_recipe_id = ? WHERE id = ?",
                     (parent_new, recipe_map[source_id]),
@@ -692,23 +708,6 @@ def import_archive(
                 source_recipe = int(row["recipe_id"])
                 if source_recipe not in recipe_map:
                     continue
-                dedupe = (
-                    recipe_map[source_recipe],
-                    row.get("test_type", ""),
-                    row.get("date_tested", ""),
-                    row.get("result", ""),
-                    row.get("method", ""),
-                )
-                if conn.execute(
-                    """
-                    SELECT 1 FROM test_records
-                    WHERE recipe_id = ? AND test_type = ? AND date_tested = ?
-                      AND result = ? AND method = ?
-                    LIMIT 1
-                    """,
-                    dedupe,
-                ).fetchone():
-                    continue
                 values = {
                     key: value
                     for key, value in row.items()
@@ -720,6 +719,28 @@ def import_archive(
                     if row.get("firing_test_id")
                     else None
                 )
+                dedupe = (
+                    values["recipe_id"],
+                    values["firing_test_id"],
+                    values.get("test_type", ""),
+                    values.get("date_tested", ""),
+                    values.get("result", ""),
+                    values.get("value"),
+                    values.get("unit", ""),
+                    values.get("method", ""),
+                    values.get("notes", ""),
+                )
+                if conn.execute(
+                    """
+                    SELECT 1 FROM test_records
+                    WHERE recipe_id = ? AND firing_test_id IS ?
+                      AND test_type = ? AND date_tested = ? AND result = ?
+                      AND value IS ? AND unit = ? AND method = ? AND notes = ?
+                    LIMIT 1
+                    """,
+                    dedupe,
+                ).fetchone():
+                    continue
                 _insert(conn, "test_records", values)
                 result.test_records_added += 1
 

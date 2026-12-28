@@ -17,6 +17,7 @@ action; it holds no cache, so calling refresh() after a change made elsewhere
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, Signal
@@ -47,7 +48,8 @@ from core.models import (
     split_tags,
     tag_counts,
 )
-from ui.bulk_operation import discard_undo_point, run_bulk_operation
+from ui.bulk_operation import BulkOperationError, discard_undo_point, run_bulk_operation
+from ui.error_reporting import report_write_failure
 from ui.table_cells import compact_table, tooltip_cells
 from ui.screen_fit import ScreenFittingDialog
 
@@ -314,6 +316,10 @@ class TagManagerDialog(ScreenFittingDialog):
             discard_undo_point(self._conn, point_id)
         return changed
 
+    def _report_bulk_failure(self, title: str, exc: Exception) -> None:
+        summary = None if isinstance(exc, BulkOperationError) else "No tags were changed."
+        report_write_failure(self, title, exc, summary=summary)
+
     def _on_add_to_selection(self) -> None:
         tag = self._entered_tag()
         if self._rejects_tag(tag):
@@ -322,9 +328,13 @@ class TagManagerDialog(ScreenFittingDialog):
         if not recipe_ids:
             self.status_label.setText("Check at least one recipe first.")
             return
-        changed = self._bulk_write(
-            f'Add tag "{tag}"', lambda: apply_tag(self._conn, recipe_ids, tag)
-        )
+        try:
+            changed = self._bulk_write(
+                f'Add tag "{tag}"', lambda: apply_tag(self._conn, recipe_ids, tag)
+            )
+        except (ValueError, sqlite3.Error, BulkOperationError) as exc:
+            self._report_bulk_failure("Couldn't add the tag", exc)
+            return
         if changed:
             self.tagsChanged.emit()
             self.status_label.setText(
@@ -342,10 +352,14 @@ class TagManagerDialog(ScreenFittingDialog):
         if not recipe_ids:
             self.status_label.setText("Check at least one recipe first.")
             return
-        changed = self._bulk_write(
-            f'Remove tag "{tag}"',
-            lambda: remove_tag_from_recipes(self._conn, recipe_ids, tag),
-        )
+        try:
+            changed = self._bulk_write(
+                f'Remove tag "{tag}"',
+                lambda: remove_tag_from_recipes(self._conn, recipe_ids, tag),
+            )
+        except (ValueError, sqlite3.Error, BulkOperationError) as exc:
+            self._report_bulk_failure("Couldn't remove the tag", exc)
+            return
         if changed:
             self.tagsChanged.emit()
             self.status_label.setText(
@@ -367,15 +381,22 @@ class TagManagerDialog(ScreenFittingDialog):
             self.status_label.setText("That is already the tag's name.")
             return
         merged = new in tag_counts(self._conn)
-        changed = self._bulk_write(
-            f'Rename tag "{old}" to "{new}"',
-            lambda: rename_tag(self._conn, old, new),
-        )
-        self.tagsChanged.emit()
-        suffix = " (merged into the existing tag)" if merged else ""
-        self.status_label.setText(
-            f'Renamed "{old}" to "{new}" on {changed} recipe(s){suffix}.'
-        )
+        try:
+            changed = self._bulk_write(
+                f'Rename tag "{old}" to "{new}"',
+                lambda: rename_tag(self._conn, old, new),
+            )
+        except (ValueError, sqlite3.Error, BulkOperationError) as exc:
+            self._report_bulk_failure("Couldn't rename the tag", exc)
+            return
+        if changed:
+            self.tagsChanged.emit()
+            suffix = " (merged into the existing tag)" if merged else ""
+            self.status_label.setText(
+                f'Renamed "{old}" to "{new}" on {changed} recipe(s){suffix}.'
+            )
+        else:
+            self.status_label.setText(f'No recipe has the tag "{old}".')
         self.tag_input.setCurrentText("")
         self.refresh()
 
@@ -398,9 +419,14 @@ class TagManagerDialog(ScreenFittingDialog):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 return False
-        changed = self._bulk_write(
-            f'Delete tag "{tag}"', lambda: remove_tag(self._conn, tag)
-        )
+        try:
+            changed = self._bulk_write(
+                f'Delete tag "{tag}"', lambda: remove_tag(self._conn, tag)
+            )
+        except (ValueError, sqlite3.Error, BulkOperationError) as exc:
+            self._report_bulk_failure("Couldn't delete the tag", exc)
+            self.refresh()
+            return False
         if changed:
             self.tagsChanged.emit()
             self.status_label.setText(

@@ -79,7 +79,7 @@ def _target_wt_pct_from_umf(target_umf: dict[str, float]) -> dict[str, float]:
     weighted = {}
     for oxide, umf_val in target_umf.items():
         mw = ref.MOLECULAR_WEIGHTS.get(oxide)
-        if mw is None or umf_val <= 0:
+        if mw is None or not math.isfinite(umf_val) or umf_val <= 0:
             continue
         weighted[oxide] = umf_val * mw
     total = sum(weighted.values())
@@ -88,13 +88,34 @@ def _target_wt_pct_from_umf(target_umf: dict[str, float]) -> dict[str, float]:
     return {ox: v / total * 100.0 for ox, v in weighted.items()}
 
 
-def _achieved_wt_pct(w_pct: np.ndarray, materials: list[Material]) -> dict[str, float]:
+def _effective_oxides(material: Material) -> dict[str, float]:
+    """Oxide wt% as compute_umf sees it: split quoted compounds, drop unknowns."""
+    effective: dict[str, float] = defaultdict(float)
+    for oxide, pct in material.oxide_analysis.items():
+        if not isinstance(pct, (int, float)) or not math.isfinite(pct) or pct <= 0:
+            continue
+        components = ref.COMPOUND_OXIDE_COMPONENTS.get(oxide)
+        if components is not None:
+            for component, mass_fraction in components.items():
+                effective[component] += pct * mass_fraction
+        elif oxide in ref.ALL_CLASSIFIED_OXIDES:
+            effective[oxide] += pct
+    return dict(effective)
+
+
+def _achieved_wt_pct(
+    w_pct: np.ndarray,
+    materials: list[Material],
+    effective_oxides: Optional[list[dict[str, float]]] = None,
+) -> dict[str, float]:
     raw: dict[str, float] = defaultdict(float)
-    for j, material in enumerate(materials):
+    if effective_oxides is None:
+        effective_oxides = [_effective_oxides(material) for material in materials]
+    for j, oxides in enumerate(effective_oxides):
         wf = w_pct[j] / 100.0
         if wf <= 0:
             continue
-        for oxide, pct in material.oxide_analysis.items():
+        for oxide, pct in oxides.items():
             raw[oxide] += wf * pct
     total = sum(raw.values())
     if total <= 0:
@@ -127,8 +148,9 @@ def solve_formulation(
         return result
 
     n = len(available_materials)
+    effective_oxides = [_effective_oxides(m) for m in available_materials]
     oxide_universe = set(target_wt_pct) | {
-        ox for m in available_materials for ox in m.oxide_analysis
+        ox for oxides in effective_oxides for ox in oxides
     }
 
     weights = dict(oxide_weights) if oxide_weights else {}
@@ -143,13 +165,15 @@ def solve_formulation(
     # Flag oxides the target wants that literally no available material
     # supplies -- the solver can't invent them, so surface this up front
     # rather than let it show up only as silent residual error.
-    supplied_oxides = {ox for m in available_materials for ox in m.oxide_analysis if m.oxide_analysis.get(ox, 0) > 0}
+    supplied_oxides = {
+        ox for oxides in effective_oxides for ox, pct in oxides.items() if pct > 0
+    }
     for ox, target_pct in target_wt_pct.items():
         if target_pct > 0.5 and ox not in supplied_oxides:
             result.unreachable_oxides.append(ox)
 
     def objective(w_pct: np.ndarray) -> float:
-        achieved = _achieved_wt_pct(w_pct, available_materials)
+        achieved = _achieved_wt_pct(w_pct, available_materials, effective_oxides)
         err = 0.0
         for ox in oxide_universe:
             diff = achieved.get(ox, 0.0) - target_wt_pct.get(ox, 0.0)
@@ -170,8 +194,8 @@ def solve_formulation(
     init_guesses = [np.full(n, 100.0 / n)]
 
     affinity = np.zeros(n)
-    for j, m in enumerate(available_materials):
-        score = sum(m.oxide_analysis.get(ox, 0.0) * weights.get(ox, 0.0) * target_wt_pct.get(ox, 0.0) for ox in oxide_universe)
+    for j, oxides in enumerate(effective_oxides):
+        score = sum(oxides.get(ox, 0.0) * weights.get(ox, 0.0) * target_wt_pct.get(ox, 0.0) for ox in oxide_universe)
         affinity[j] = max(score, 0.0)
     if affinity.sum() > 0:
         init_guesses.append(affinity / affinity.sum() * 100.0)
@@ -216,9 +240,18 @@ def solve_formulation(
     best = best / best.sum() * 100.0
 
     items = [(m, float(w)) for m, w in zip(available_materials, best) if w > 0]
-    result.weight_pct = {m.name: round(w, 2) for m, w in items}
     achieved_umf = compute_umf(items)
     result.achieved_umf = achieved_umf
+    for warning in achieved_umf.warnings:
+        if warning not in result.warnings:
+            result.warnings.append(warning)
+    if not achieved_umf.flux:
+        result.warnings.append(
+            "The solved mixture has no usable flux-normalized UMF, so its fit "
+            "cannot be scored or saved. Add a flux-bearing material and solve again."
+        )
+        return result
+    result.weight_pct = {m.name: round(w, 2) for m, w in items}
     result.success = True
 
     all_achieved = achieved_umf.all_oxides()
@@ -291,7 +324,8 @@ def suggest_substitutes(
     material the user doesn't have on hand). Similarity is cosine
     similarity over the union of oxide keys (weight-% analysis basis,
     missing oxides treated as 0)."""
-    target_oxides = set(target_material.oxide_analysis)
+    target_oxides_map = _effective_oxides(target_material)
+    target_oxides = set(target_oxides_map)
     candidates = [
         m for m in available_materials
         if m.id != target_material.id and m.name != target_material.name
@@ -301,11 +335,12 @@ def suggest_substitutes(
 
     suggestions: list[SubstituteSuggestion] = []
     for candidate in candidates:
-        oxide_union = target_oxides | set(candidate.oxide_analysis)
+        candidate_oxides = _effective_oxides(candidate)
+        oxide_union = target_oxides | set(candidate_oxides)
         if not oxide_union:
             continue
-        t_vec = np.array([target_material.oxide_analysis.get(ox, 0.0) for ox in oxide_union])
-        c_vec = np.array([candidate.oxide_analysis.get(ox, 0.0) for ox in oxide_union])
+        t_vec = np.array([target_oxides_map.get(ox, 0.0) for ox in oxide_union])
+        c_vec = np.array([candidate_oxides.get(ox, 0.0) for ox in oxide_union])
         t_norm = np.linalg.norm(t_vec)
         c_norm = np.linalg.norm(c_vec)
         if t_norm == 0 or c_norm == 0:
@@ -315,9 +350,9 @@ def suggest_substitutes(
             continue
 
         diffs = []
-        for ox in sorted(oxide_union, key=lambda o: -abs(target_material.oxide_analysis.get(o, 0.0) - candidate.oxide_analysis.get(o, 0.0))):
-            t_val = target_material.oxide_analysis.get(ox, 0.0)
-            c_val = candidate.oxide_analysis.get(ox, 0.0)
+        for ox in sorted(oxide_union, key=lambda o: -abs(target_oxides_map.get(o, 0.0) - candidate_oxides.get(o, 0.0))):
+            t_val = target_oxides_map.get(ox, 0.0)
+            c_val = candidate_oxides.get(ox, 0.0)
             delta = c_val - t_val
             if abs(delta) < 0.5:
                 continue

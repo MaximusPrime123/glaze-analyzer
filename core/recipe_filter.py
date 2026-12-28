@@ -11,11 +11,11 @@ Two deliberate behaviours:
 - A recipe whose chemistry cannot be computed is never silently dropped. It is
   reported in `FilterReport.excluded` with a reason and counted separately, so
   "8 of 12 matched" can be read together with "2 could not be evaluated".
-- A filter with only a cone or material condition does not touch the engine
-  until the recipe has already passed those cheap checks, and an empty filter
-  computes nothing at all. Chemistry is an estimate built from every material's
-  analysis; there is no reason to pay for it to answer a question that did not
-  ask about it.
+- Cheap conditions (cone and material presence) are checked first, so the
+  chemistry engine only runs for recipes that pass them. An empty filter
+  computes nothing at all. A cone or material condition still computes
+  chemistry for the recipes that pass, because the matched rows carry their
+  COE, Si:Al and durability zone for the dialog.
 
 Pure Python over the connection -- no Qt, so the matching is testable.
 """
@@ -249,7 +249,8 @@ def filter_recipes(conn: sqlite3.Connection, filter_: RecipeFilter) -> FilterRep
     recipes = conn.execute(
         "SELECT id, name, target_cone FROM recipes ORDER BY name COLLATE NOCASE"
     ).fetchall()
-    items_by_recipe, names = _load_items(conn)
+    items_by_recipe, _ = _load_items(conn)
+    names = _materials_in(conn)
 
     if filter_.is_empty():
         # Nothing was asked, so nothing is computed. This is also what keeps

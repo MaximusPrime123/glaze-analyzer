@@ -71,7 +71,9 @@ def referenced_photo_paths(conn: sqlite3.Connection) -> set[str]:
             paths = json.loads(row["photo_paths"])
         except (TypeError, ValueError):
             continue
-        for path in paths or []:
+        if not isinstance(paths, list):
+            continue
+        for path in paths:
             normalized = normalize_path(str(path))
             if normalized:
                 referenced.add(normalized)

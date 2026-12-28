@@ -310,8 +310,9 @@ unexpectedly, it offers to recover the last unsaved draft at the next start.
 **Duplicate** copies the recipe and nothing else: no firing history, no photos.
 The copy gets a name ending in `(copy)`.
 
-**Delete** asks first, and removes the recipe's firing tests and revisions with
-it. Photos stay on disk; **Tools → Photo cleanup…** finds those later.
+**Delete** asks first, and removes the recipe's firing tests, revisions and
+attached photos with it. Its whole photo folder goes, including Lookbook
+uploads.
 
 **Undo and Redo** in the Edit menu cover edits inside the editor, not saves.
 For bulk work there is **Edit → Undo bulk change…**, which rolls back the last
@@ -864,7 +865,7 @@ The **Clay Bodies** tab stores your clay bodies: name, COE, firing range, linked
 
 **Whiter fired body.** This section appears only when the clay body lands in the **White stoneware** field. It suggests ways to lower iron (Fe2O3) and titanium (TiO2), which colour the fired body, and to fire in oxidation.
 
-**Clay body test log.** Use this section to record what fired test bars measured at each cone. Click **+ Add test…**, enter the cone, and fill in any values you measured: **Water absorption (%)**, **Fired shrinkage (%)**, **Density (g/cm³)**, and **Strength (MPa)**. Leave a field blank if you did not measure it. The log lists tests from coolest to hottest cone. When the clay body has a linked recipe, the line above the table shows the estimated firing range and says whether each test cone is below, in, or above that range. Low water absorption and high density, shrinkage, and strength show a mature body. To correct a test, select its row and click **Edit selected test** (or double-click the row), change the cone or readings, and click **Save changes**. To remove a test, select its row and click **Delete selected test**. The log is saved for that clay body and is included in backups and library archives.
+**Clay body test log.** Use this section to record what fired test bars measured at each cone. Click **+ Add test…**, enter the cone, and fill in any values you measured: **Water absorption (%)**, **Fired shrinkage (%)**, **Density (g/cm³)**, and **Strength (MPa)**. Leave a field blank if you did not measure it. The log lists tests from coolest to hottest cone. When the clay body has a linked recipe, the line above the table shows the estimated firing range and says whether each test cone is below, in, or above that range. Low water absorption and high density, shrinkage, and strength show a mature body. To correct a test, select its row and click **Edit selected test** (or double-click the row), change the cone or readings, and click **Save changes**. Click **Cancel** to keep the old readings. To remove a test, select its row and click **Delete selected test**. A box asks **Delete the test at cone 6? This cannot be undone.** Click **Yes** to delete it, or **No** to keep it. The log is saved for that clay body and is included in backups and library archives.
 
 **Glaze fit.** Pick a saved recipe in the **Glaze** list. The tab compares the glaze's estimated COE with the clay body's COE. If you entered a COE for the body, it uses that value. If not, it estimates the body COE from the linked recipe. The tab shows the difference, the risk of crazing or shivering, and steps to change the body mix to improve fit. It also says when a glaze change may be safer. COE values are estimates, not dilatometer readings. Confirm fit with a fired test tile.
 
@@ -1336,13 +1337,15 @@ move to a new computer.
 
 ## 34. Backups
 
-Your data is one SQLite file: `data\glaze_analyzer.db`.
+Your library database is one SQLite file: `data\glaze_analyzer.db`. Your
+photos live beside it in `data\recipe_files`.
 
 - **File → Back up database now** (**Ctrl+B**) writes a dated copy into
-  `data\backups`. It is safe to do this while the program is open.
-- **File → Copy latest backup to…** writes a copy wherever you point it: a USB
-  stick, a synced folder, another drive. This is the one that survives losing
-  the computer.
+  `data\backups`, with a matching `.files` photo folder beside it. It is safe
+  to do this while the program is open.
+- **File → Copy latest backup to…** writes the backup and its matching `.files`
+  photo folder wherever you point it: a USB stick, a synced folder, another
+  drive. This is the one that survives losing the computer.
 - Backups rotate. **Edit → Preferences…** sets how many to keep.
 
 The status bar tells you when the newest backup is missing or older than the
@@ -1355,9 +1358,10 @@ its photo references. It can also restore the file into a scratch folder so you
 can look before you trust it. Buttons: **Verify**, **Restore to a scratch
 folder…**, **Restore this backup…**.
 
-**File → Restore from backup…** replaces the open database with a backup. It
-asks first. The program keeps a copy of the current file before it replaces it,
-so a wrong choice is recoverable.
+**File → Restore from backup…** replaces the open database with a backup, and
+restores the photos from its matching `.files` folder when that folder is there.
+It asks first. The program keeps a copy of the current file before it replaces
+it, so a wrong choice is recoverable.
 
 If the database fails its integrity check at startup, the program says so and
 points you at Restore. Do that before saving more work.
@@ -1365,14 +1369,15 @@ points you at Restore. Do that before saving more work.
 ## 36. Moving to a new computer
 
 1. On the old computer: **Ctrl+B** to make a fresh backup, then **File → Copy
-   latest backup to…** and point it at the USB stick.
+   latest backup to…** and point it at the USB stick. Keep both the backup
+   file and the `.files` photo folder beside it.
 2. Copy the whole program folder as well, or install a fresh copy of it.
 3. On the new computer: start the program once so it makes its data folder.
    Close it.
-4. Replace `data\glaze_analyzer.db` in the new folder with your backup file.
-   Rename it to `glaze_analyzer.db`.
-5. Copy the `data\photos` folder across too if you want the firing photos.
-6. Start the program and check that the recipe count looks right.
+4. Copy the backup file and its `.files` folder to the new computer. Open
+   **File → Restore from backup…** and pick the backup file. This restores
+   the database and brings the photos into `data\recipe_files`.
+5. Start the program and check that the recipe count looks right.
 
 Alternative for the recipes alone: **Tools → Library archive…**, export on the
 old machine, import on the new one.

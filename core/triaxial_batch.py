@@ -120,7 +120,11 @@ def aggregate_materials(cups: list[TestCupBatch]) -> list[MaterialAmount]:
     for cup in cups:
         for m in cup.materials:
             totals[m.material_id] = totals.get(m.material_id, 0.0) + m.grams
-            is_addition_by_id[m.material_id] = m.is_addition
+            # If a material is a base ingredient in any cup, list it as a
+            # base ingredient in the shopping total rather than as an addition.
+            is_addition_by_id[m.material_id] = (
+                is_addition_by_id.get(m.material_id, True) and m.is_addition
+            )
     return [
         MaterialAmount(material_id=mid, grams=grams, is_addition=is_addition_by_id[mid])
         for mid, grams in sorted(totals.items())

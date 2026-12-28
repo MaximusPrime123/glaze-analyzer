@@ -113,6 +113,7 @@ def find_analyses(
 
     matches: list[AnalysisMatch] = []
     seen: set[str] = set()
+    library_names: set[str] = set()
     ranked: list[tuple[int, int, str, AnalysisMatch]] = []
 
     def consider(rank: int | None, match: AnalysisMatch) -> None:
@@ -127,6 +128,14 @@ def find_analyses(
         ranked.append((rank, len(match.name), match.name.lower(), match))
 
     for material in materials or ():
+        if material.oxide_analysis:
+            # A library material covers all the names it answers to, so the
+            # reference entry for the same material is not offered again under
+            # another spelling.
+            library_names.add(normalize(material.name))
+            library_names.update(
+                normalize(alias) for alias in material.aliases if normalize(alias)
+            )
         consider(
             _best_rank(query, material.name, material.aliases),
             AnalysisMatch(
@@ -143,6 +152,11 @@ def find_analyses(
 
     if include_reference:
         for entry in SEED_MATERIALS:
+            entry_names = {normalize(entry["name"])} | {
+                normalize(alias) for alias in entry["aliases"]
+            }
+            if entry_names & library_names:
+                continue
             consider(
                 _best_rank(query, entry["name"], entry["aliases"]),
                 AnalysisMatch(

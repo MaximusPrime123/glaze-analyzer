@@ -145,6 +145,9 @@ def ranges_from_json(payload: str | None) -> dict[str, LimitRange]:
         return {}
     ranges: dict[str, LimitRange] = {}
     for oxide, value in raw.items():
+        name = str(oxide)
+        if name not in _KNOWN_OXIDES:
+            continue
         try:
             if isinstance(value, dict):
                 low, high = float(value["min"]), float(value["max"])
@@ -152,8 +155,8 @@ def ranges_from_json(payload: str | None) -> dict[str, LimitRange]:
                 low, high = float(value[0]), float(value[1])
         except (KeyError, TypeError, ValueError, IndexError):
             continue
-        if math.isfinite(low) and math.isfinite(high) and low <= high:
-            ranges[str(oxide)] = LimitRange(low, high)
+        if math.isfinite(low) and math.isfinite(high) and 0 <= low <= high:
+            ranges[name] = LimitRange(low, high)
     return ranges
 
 

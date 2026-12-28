@@ -129,7 +129,15 @@ def missing_photos(conn: sqlite3.Connection) -> list[MissingPhoto]:
     for row in conn.execute(
         "SELECT id, recipe_id, photo_paths FROM firing_tests ORDER BY recipe_id, id"
     ).fetchall():
-        for path in json.loads(row["photo_paths"]):
+        try:
+            paths = json.loads(row["photo_paths"] or "[]")
+        except (TypeError, ValueError):
+            paths = []
+        if not isinstance(paths, list):
+            paths = []
+        for path in paths:
+            if not isinstance(path, str) or not path:
+                continue
             if not resolve_photo_path(conn, path).is_file():
                 missing.append(MissingPhoto(row["recipe_id"], row["id"], path))
     for row in conn.execute(

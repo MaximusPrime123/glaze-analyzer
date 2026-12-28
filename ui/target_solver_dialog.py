@@ -13,6 +13,7 @@ existing solver, so the result here cannot disagree with the tested engine.
 
 from __future__ import annotations
 
+import math
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
@@ -226,6 +227,7 @@ class TargetSolverDialog(ScreenFittingDialog):
     def read_targets(self) -> tuple[dict[str, float], list[str]]:
         """The entered formula, plus plain-language input errors."""
         targets: dict[str, float] = {}
+        seen_oxides: set[str] = set()
         errors: list[str] = []
         for row in range(self.target_table.rowCount()):
             oxide_item = self.target_table.item(row, 0)
@@ -244,14 +246,19 @@ class TargetSolverDialog(ScreenFittingDialog):
             except ValueError:
                 errors.append(f"Row {row + 1}: {oxide} needs a number, not {text!r}.")
                 continue
+            if not math.isfinite(value):
+                errors.append(f"Row {row + 1}: {oxide} needs a finite number.")
+                continue
             if value < 0:
                 errors.append(f"Row {row + 1}: {oxide} cannot be negative.")
                 continue
             if value == 0:
                 continue
-            if oxide in targets:
+            oxide_key = oxide.casefold()
+            if oxide_key in seen_oxides:
                 errors.append(f"{oxide} appears more than once; keep one row.")
                 continue
+            seen_oxides.add(oxide_key)
             targets[oxide] = value
         return targets, errors
 

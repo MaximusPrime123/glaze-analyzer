@@ -9,6 +9,7 @@ shown as an em dash in the table, never as 0 g or 1.00 SG.
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from datetime import date
 from typing import Optional
@@ -35,7 +36,10 @@ def _number(text: str) -> Optional[float]:
     cleaned = text.strip().replace(",", "")
     if not cleaned:
         return None
-    return float(cleaned)
+    value = float(cleaned)
+    if not math.isfinite(value):
+        raise ValueError("amounts must be finite numbers")
+    return value
 
 
 def _text_from(value: Optional[float]) -> str:

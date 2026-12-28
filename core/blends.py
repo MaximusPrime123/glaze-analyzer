@@ -61,13 +61,18 @@ def _merge_items(
 ) -> list[BlendItem]:
     base_amounts: dict[int, float] = {}
     addition_amounts: dict[int, float] = {}
+    order: list[int] = []
+    seen: set[int] = set()
     for items, ratio in ((items_a, ratio_a), (items_b, ratio_b)):
         for it in items:
+            if it.material_id not in seen:
+                seen.add(it.material_id)
+                order.append(it.material_id)
             bucket = addition_amounts if it.is_addition else base_amounts
             bucket[it.material_id] = bucket.get(it.material_id, 0.0) + it.amount * ratio / 100.0
 
     merged: list[BlendItem] = []
-    for mid in set(base_amounts) | set(addition_amounts):
+    for mid in order:
         base_amt = base_amounts.get(mid, 0.0)
         add_amt = addition_amounts.get(mid, 0.0)
         if base_amt > 0 and add_amt > 0:

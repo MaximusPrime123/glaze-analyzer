@@ -44,6 +44,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import math
 import re
 import shutil
 import sqlite3
@@ -314,7 +315,7 @@ def _clean_item(item: object) -> Optional[dict]:
         amount = float(item.get("amount") or 0)
     except (TypeError, ValueError):
         return None
-    if not name or amount <= 0:
+    if not name or not math.isfinite(amount) or amount <= 0:
         return None
     return {
         "name": name,
@@ -327,7 +328,7 @@ def _saved_at(value: object) -> int:
     """The phone's save time in ms, or 0 when the file does not say."""
     try:
         return max(0, int(value or 0))
-    except (TypeError, ValueError):
+    except (OverflowError, TypeError, ValueError):
         return 0
 
 
@@ -356,7 +357,7 @@ def _weight(value: object) -> Optional[float]:
         number = float(value)
     except (TypeError, ValueError):
         return None
-    return number if number > 0 else None
+    return number if math.isfinite(number) and number > 0 else None
 
 
 def _batch_unit(value: object) -> Optional[str]:
@@ -432,11 +433,22 @@ def parse_export(text: str, path: Optional[Path] = None) -> PhoneExport:
             "Update the desktop program first."
         )
 
+    raw_recipes = data.get("recipes")
+    if raw_recipes is None:
+        raw_recipes = []
+    if not isinstance(raw_recipes, list):
+        raise ValueError(
+            "This file is not readable. Choose the file the phone app made, "
+            "phone-recipes-YYYY-MM-DD.json."
+        )
     recipes: list[PhoneRecipe] = []
-    for entry in data.get("recipes") or []:
+    for entry in raw_recipes:
         if not isinstance(entry, dict):
             continue
-        items = [item for item in (_clean_item(raw) for raw in entry.get("items") or []) if item]
+        raw_items = entry.get("items")
+        if not isinstance(raw_items, list):
+            raw_items = []
+        items = [item for item in (_clean_item(raw) for raw in raw_items) if item]
         raw_firings = entry.get("firings")
         firings = [
             firing
@@ -1148,9 +1160,16 @@ def apply_import(
     # One transaction for the whole file. Without it each recipe committed on
     # its own, so a failure on the third left the first two in the library
     # while the window said "Nothing was imported". A rollback now makes that
-    # sentence true, and the file is still there to try again.
-    with models._transaction(conn):
-        _write_rows(conn, export, rows, summary)
+    # sentence true, and the file is still there to try again. Photos written
+    # before a later failure are removed too, so a rollback leaves no files.
+    stored_photos: list[str] = []
+    try:
+        with models._transaction(conn):
+            _write_rows(conn, export, rows, summary, stored_photos)
+    except BaseException:
+        for relative in reversed(stored_photos):
+            recipe_files.delete_photo(conn, relative)
+        raise
     return summary
 
 
@@ -1159,6 +1178,7 @@ def _write_rows(
     export: PhoneExport,
     rows: list[PlannedRow],
     summary: ImportSummary,
+    stored_photos: Optional[list[str]] = None,
 ) -> None:
     """Write the planned rows inside the caller's transaction."""
     for row in rows:
@@ -1183,7 +1203,9 @@ def _write_rows(
                 if action == SAME:
                     # A recipe that did not change can still carry new firing
                     # results and photos from the phone.
-                    _write_firings(conn, row.recipe_id, row.recipe, summary)
+                    _write_firings(
+                        conn, row.recipe_id, row.recipe, summary, stored_photos
+                    )
             if action == OLD:
                 summary.older += 1
             elif action == SAME:
@@ -1261,7 +1283,7 @@ def _write_rows(
             row.recipe.saved_at,
             _signature_of(written) if written is not None else "",
         )
-        _write_firings(conn, recipe_id, row.recipe, summary)
+        _write_firings(conn, recipe_id, row.recipe, summary, stored_photos)
         if action == UPDATE:
             summary.updated += 1
         elif action == COPY:
@@ -1288,6 +1310,7 @@ def _write_firings(
     recipe_id: int,
     recipe: PhoneRecipe,
     summary: ImportSummary,
+    stored_photos: Optional[list[str]] = None,
 ) -> None:
     """Write this recipe's new firing results inside the caller's transaction.
 
@@ -1305,14 +1328,15 @@ def _write_firings(
         photo_paths: list[str] = []
         data = _photo_bytes(firing)
         if data:
-            photo_paths.append(
-                recipe_files.store_photo_bytes(
-                    conn,
-                    recipe_id,
-                    firing.photo_name or "firing-photo.jpg",
-                    data,
-                )
+            stored_relative = recipe_files.store_photo_bytes(
+                conn,
+                recipe_id,
+                firing.photo_name or "firing-photo.jpg",
+                data,
             )
+            photo_paths.append(stored_relative)
+            if stored_photos is not None:
+                stored_photos.append(stored_relative)
         firing_test = models.FiringTest(
             id=None,
             recipe_id=recipe_id,

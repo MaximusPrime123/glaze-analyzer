@@ -81,9 +81,9 @@ class InventoryHistoryDialog(QDialog):
         )
         self.caption_label.setStyleSheet("color: #666; font-size: 11px;")
         self.caption_label.setText(
-            "Every purchase, batch deduction and hand adjustment is recorded here. "
-            "A balance with no explanation usually means the quantity was edited "
-            "directly in the Inventory screen, which still writes the number only."
+            "Every purchase, batch deduction, hand adjustment and Inventory screen "
+            "edit is recorded here. A balance with no explanation usually means "
+            "the stock was changed outside the Inventory screen."
         )
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=self)

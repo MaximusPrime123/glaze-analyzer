@@ -154,6 +154,7 @@ class MaterialImportDialog(ScreenFittingDialog):
         self.path_edit.setText(str(path))
         self._fill_preview(table)
         self._rebuild_mapping(table, guess_mapping(table.headers))
+        self.mode_combo.setEnabled(True)
         self.import_btn.setEnabled(True)
         self.summary_label.setVisible(False)
         self.result_summary = ""

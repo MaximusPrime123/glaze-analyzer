@@ -14,6 +14,7 @@ the separate Apply button.
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Callable, Optional
 
 from PySide6.QtCore import Qt, Signal
@@ -43,6 +44,7 @@ from core.schedules import (
     list_schedules,
     update_schedule,
 )
+from ui.error_reporting import report_write_failure
 from ui.schedule_editor import ScheduleEditor
 from ui.screen_fit import ScreenFittingDialog
 
@@ -260,6 +262,9 @@ class ScheduleLibraryDialog(ScreenFittingDialog):
         except ValueError as exc:
             self._set_status(str(exc), error=True)
             return
+        except sqlite3.Error as exc:
+            report_write_failure(self, "Couldn't save the kiln schedule", exc)
+            return
         self._refresh_list(select_id=saved_id)
         self._set_status(f"Saved “{schedule.name.strip()}”.")
         self.schedulesChanged.emit()
@@ -275,6 +280,9 @@ class ScheduleLibraryDialog(ScreenFittingDialog):
         except ValueError as exc:
             self._set_status(str(exc), error=True)
             return
+        except sqlite3.Error as exc:
+            report_write_failure(self, "Couldn't duplicate the kiln schedule", exc)
+            return
         self._refresh_list(select_id=copy_id)
         self._set_status("Duplicated. Edit the copy, then save it.")
         self.schedulesChanged.emit()
@@ -285,11 +293,20 @@ class ScheduleLibraryDialog(ScreenFittingDialog):
             return
         if not self.confirm_delete():
             return
-        delete_schedule(self._conn, self._current_id)
+        try:
+            delete_schedule(self._conn, self._current_id)
+        except sqlite3.Error as exc:
+            report_write_failure(self, "Couldn't delete the kiln schedule", exc)
+            return
         self._current_id = None
         self._refresh_list()
         self._set_status("Deleted.")
         self.schedulesChanged.emit()
+
+    def reject(self) -> None:
+        """Close only after the unsaved edits are saved or discarded."""
+        if self._loading or self._maybe_discard():
+            super().reject()
 
     # -- confirmation defaults --------------------------------------------
 

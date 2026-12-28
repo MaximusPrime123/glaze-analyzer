@@ -9,8 +9,8 @@ thin Qt wrapper.
 
 Grid size is expressed as "rows" the way potters usually describe a
 triaxial blend (a triangle, not a square): `rows` points along each edge,
-giving rows*(rows+1)/2 test points total -- 3 rows = 3 tests (the pure
-corners only), 4 rows = 10, 5 rows = 15, 6 rows = 21.
+giving rows*(rows+1)/2 test points total -- 2 rows = 3 tests (the pure
+corners only), 3 rows = 6, 4 rows = 10, 5 rows = 15, 6 rows = 21.
 
 Base-glaze rows and colorant/addition rows are blended by the same
 ratio at each point (same rationale as blends.py: a material present in
@@ -79,13 +79,18 @@ def generate_triaxial_blend(
 def _merge_items(*items_and_ratios: tuple[list[BlendItem], float]) -> list[BlendItem]:
     base_amounts: dict[int, float] = {}
     addition_amounts: dict[int, float] = {}
+    order: list[int] = []
+    seen: set[int] = set()
     for items, ratio in items_and_ratios:
         for it in items:
+            if it.material_id not in seen:
+                seen.add(it.material_id)
+                order.append(it.material_id)
             bucket = addition_amounts if it.is_addition else base_amounts
             bucket[it.material_id] = bucket.get(it.material_id, 0.0) + it.amount * ratio / 100.0
 
     merged: list[BlendItem] = []
-    for mid in set(base_amounts) | set(addition_amounts):
+    for mid in order:
         base_amt = base_amounts.get(mid, 0.0)
         add_amt = addition_amounts.get(mid, 0.0)
         if base_amt > 0 and add_amt > 0:

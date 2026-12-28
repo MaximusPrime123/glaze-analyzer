@@ -14,6 +14,7 @@ wires widgets to those functions.
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
@@ -36,6 +37,7 @@ from PySide6.QtWidgets import (
 
 from core import projects
 from core.models import list_recipes, split_tags
+from ui.error_reporting import report_write_failure
 from ui.table_cells import compact_table, tooltip_cells
 from ui.screen_fit import ScreenFittingDialog
 
@@ -409,15 +411,22 @@ class ProjectsDialog(ScreenFittingDialog):
         """Write the name, notes and assignments. Returns True on success."""
         name = self.name_edit.text()
         notes = self.notes_edit.toPlainText()
+        project_written = False
         try:
             if self._new_mode:
                 project_id = projects.add_project(self._conn, name, notes)
                 existing: set[int] = set()
+                # The project row now exists. Remember it before the second
+                # write so a retry cannot add the same project twice.
+                self._project_id = project_id
+                self._new_mode = False
+                project_written = True
             else:
                 if self._project_id is None:
                     raise ValueError("Select a project first, or click New project.")
                 project_id = self._project_id
                 projects.update_project(self._conn, project_id, name, notes)
+                project_written = True
                 existing = projects.project_recipe_ids(self._conn, project_id)
 
             checked = set(self._checked_ids)
@@ -430,6 +439,26 @@ class ProjectsDialog(ScreenFittingDialog):
         except ValueError as exc:
             self.status_label.setStyleSheet("color: #a33;")
             self.status_label.setText(str(exc))
+            return False
+        except sqlite3.Error as exc:
+            saved = project_written and self._project_id is not None
+            report_write_failure(
+                self,
+                "Couldn't save the project",
+                exc,
+                summary=(
+                    "The project name was saved, but its checked recipes were not "
+                    "changed."
+                    if saved
+                    else None
+                ),
+            )
+            if saved:
+                self.refresh(select_id=self._project_id)
+                self.status_label.setStyleSheet("color: #b35900;")
+                self.status_label.setText(
+                    "Project saved, but its recipe checks were not changed."
+                )
             return False
 
         self._project_id = project_id
@@ -474,6 +503,9 @@ class ProjectsDialog(ScreenFittingDialog):
         except ValueError as exc:
             self.status_label.setStyleSheet("color: #a33;")
             self.status_label.setText(str(exc))
+            return False
+        except sqlite3.Error as exc:
+            report_write_failure(self, "Couldn't delete the project", exc)
             return False
         self._project_id = None
         self._new_mode = True

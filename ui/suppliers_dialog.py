@@ -166,4 +166,6 @@ class SuppliersDialog(QDialog):
         except sqlite3.Error as exc:
             report_write_failure(self, "Couldn't delete the supplier", exc)
             return
+        if self._editing is not None and self._editing.id == supplier_id:
+            self._reset_form()
         self.reload()

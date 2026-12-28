@@ -33,7 +33,7 @@ from pathlib import Path
 # So `python main.py` works regardless of the current working directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from core.database import DEFAULT_DB_PATH  # noqa: E402
+from core.database import DEFAULT_DB_PATH, get_connection  # noqa: E402
 
 # Tables this smoke test insists on, because they are the most recently added
 # and the easiest for a stale packaged build to be missing entirely.
@@ -178,11 +178,22 @@ def main() -> int:
         return smoke_test(report)
 
     if not DEFAULT_DB_PATH.exists():
-        print(
-            f"No database found at {DEFAULT_DB_PATH}.\n"
-            "Run `python init_db.py` first to create and seed it."
-        )
-        return 1
+        # First start: create the database and seed the starter materials, so
+        # a new copy of the app opens ready to use without a console command.
+        try:
+            from core.seed import seed_materials
+
+            conn = get_connection(DEFAULT_DB_PATH)
+            try:
+                seed_materials(conn)
+            finally:
+                conn.close()
+        except Exception as exc:  # noqa: BLE001 - shown to the user below
+            print(
+                f"Could not create the database at {DEFAULT_DB_PATH}: {exc}\n"
+                "Run `python init_db.py` to create and seed it."
+            )
+            return 1
 
     from PySide6.QtGui import QIcon
     from PySide6.QtWidgets import QApplication

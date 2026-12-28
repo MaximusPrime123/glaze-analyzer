@@ -72,11 +72,14 @@ def _referenced_photo_paths(conn: sqlite3.Connection) -> list[str]:
         rows = []
     for row in rows:
         try:
-            for path in json.loads(row["photo_paths"] or "[]"):
-                if isinstance(path, str) and path:
-                    paths.append(path)
-        except ValueError:
+            entries = json.loads(row["photo_paths"] or "[]")
+        except (TypeError, ValueError):
             continue
+        if not isinstance(entries, list):
+            continue
+        for path in entries:
+            if isinstance(path, str) and path:
+                paths.append(path)
     try:
         hero_rows = conn.execute(
             "SELECT hero_photo FROM recipes WHERE hero_photo != ''"
@@ -165,14 +168,20 @@ def verify_backup(path: Path | str) -> BackupVerification:
     manifest = None
     if manifest_path.is_file():
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             report.problems.append(f"Manifest is unreadable: {exc}")
         else:
-            report.manifest_present = True
-            report.checks.append(
-                f"Manifest present (format {manifest.get('format', '?')})"
-            )
+            if not isinstance(loaded, dict):
+                report.problems.append(
+                    "Manifest is unreadable: expected a JSON object."
+                )
+            else:
+                manifest = loaded
+                report.manifest_present = True
+                report.checks.append(
+                    f"Manifest present (format {manifest.get('format', '?')})"
+                )
     if manifest is None:
         if not report.problems:
             report.checks.append("No manifest -- checksums and photo inventory unverified")
@@ -188,7 +197,9 @@ def verify_backup(path: Path | str) -> BackupVerification:
                 f"format this app writes ({MANIFEST_FORMAT}); checked what it "
                 "does describe."
             )
-        database = manifest.get("database") or {}
+        database = manifest.get("database")
+        if not isinstance(database, dict):
+            database = {}
         expected_size = database.get("size")
         expected_hash = database.get("sha256")
         actual_size = backup.stat().st_size
@@ -207,7 +218,10 @@ def verify_backup(path: Path | str) -> BackupVerification:
         else:
             report.warnings.append("Manifest has no database hash.")
 
-        listed = ((manifest.get("photos") or {}).get("files") or {})
+        photos_section = manifest.get("photos")
+        listed = photos_section.get("files") if isinstance(photos_section, dict) else {}
+        if not isinstance(listed, dict):
+            listed = {}
         if listed:
             missing_photos = [
                 relative for relative in listed if relative not in actual
@@ -222,6 +236,7 @@ def verify_backup(path: Path | str) -> BackupVerification:
                 relative
                 for relative, entry in listed.items()
                 if relative in actual
+                and isinstance(entry, dict)
                 and entry.get("sha256")
                 and file_sha256(photos_folder / relative) != entry["sha256"]
             ]
@@ -276,17 +291,21 @@ def restore_preview(path: Path | str, scratch_dir: Path | str) -> tuple[Path, Ba
         tempfile.mkdtemp(prefix=f"preview-{source.stem}-", dir=scratch_root)
     )
     target = target_dir / source.name
-    shutil.copy2(source, target)
-    photos = photo_folder_for_backup(source)
-    if photos.is_dir():
-        shutil.copytree(photos, photo_folder_for_backup(target), dirs_exist_ok=True)
-    manifest = manifest_for_backup(source)
-    if manifest.is_file():
-        shutil.copy2(manifest, manifest_for_backup(target))
+    try:
+        shutil.copy2(source, target)
+        photos = photo_folder_for_backup(source)
+        if photos.is_dir():
+            shutil.copytree(photos, photo_folder_for_backup(target), dirs_exist_ok=True)
+        manifest = manifest_for_backup(source)
+        if manifest.is_file():
+            shutil.copy2(manifest, manifest_for_backup(target))
 
-    report = verify_backup(target)
-    if not report.ok:
-        raise ValueError(
-            "The preview copy did not verify: " + "; ".join(report.problems)
-        )
+        report = verify_backup(target)
+        if not report.ok:
+            raise ValueError(
+                "The preview copy did not verify: " + "; ".join(report.problems)
+            )
+    except BaseException:
+        shutil.rmtree(target_dir, ignore_errors=True)
+        raise
     return target, report

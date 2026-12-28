@@ -19,7 +19,9 @@ Merging is therefore explicit and reversible by policy, not by history:
   is reported rather than silently added or silently forgotten;
 * inventory is summed only when both rows use the same unit; otherwise the
   target's quantity is kept and the report says so instead of inventing a
-  conversion the app cannot make.
+  conversion the app cannot make;
+* stock movements and saved phone-name matches follow the surviving row, so
+  the stock ledger stays reconciled and phone names keep matching.
 
 Everything runs inside a single transaction (core.models._transaction's
 contract): a failure partway through leaves both materials exactly as they
@@ -172,8 +174,14 @@ def merge_materials(conn: sqlite3.Connection, target_id: int, source_id: int) ->
     aliases = _dedupe_aliases(
         _alias_list(target), [source.name, *_alias_list(source)], target.name
     )
-    analysis = dict(target.oxide_analysis) or dict(source.oxide_analysis)
-    loi = target.loi if target.loi is not None else source.loi
+    # Keep the target's analysis and LOI together. Adopting the source's LOI
+    # while keeping a different target analysis would make a mixed analysis.
+    if target.oxide_analysis:
+        analysis = dict(target.oxide_analysis)
+        loi = target.loi
+    else:
+        analysis = dict(source.oxide_analysis)
+        loi = target.loi if target.loi is not None else source.loi
 
     started_here = not conn.in_transaction
     try:
@@ -210,6 +218,7 @@ def merge_materials(conn: sqlite3.Connection, target_id: int, source_id: int) ->
                     "UPDATE inventory SET material_id = ?, updated_at = datetime('now') WHERE material_id = ?",
                     (target.id, source.id),
                 )
+                move_movements = True
             else:
                 same_unit = str(target_inventory["unit"]).strip().casefold() == str(source_inventory["unit"]).strip().casefold()
                 if same_unit:
@@ -218,7 +227,25 @@ def merge_materials(conn: sqlite3.Connection, target_id: int, source_id: int) ->
                         "WHERE material_id = ?",
                         (source_inventory["quantity"], target.id),
                     )
+                    move_movements = True
+                else:
+                    # The source balance is discarded because its unit cannot be
+                    # combined with the target's. Its movements must go too, or
+                    # they would explain a quantity that is not in the target.
+                    move_movements = False
                 conn.execute("DELETE FROM inventory WHERE material_id = ?", (source.id,))
+            if move_movements:
+                conn.execute(
+                    "UPDATE inventory_movements SET material_id = ? WHERE material_id = ?",
+                    (target.id, source.id),
+                )
+
+        # Saved phone-name answers point at the material row. Keep them
+        # working after the source row is removed.
+        conn.execute(
+            "UPDATE phone_name_matches SET material_id = ? WHERE material_id = ?",
+            (target.id, source.id),
+        )
 
         conn.execute("DELETE FROM materials WHERE id = ?", (source.id,))
         if started_here:

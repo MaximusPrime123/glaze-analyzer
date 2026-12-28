@@ -14,6 +14,7 @@ module directly.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Optional
 
@@ -166,7 +167,7 @@ def _vitrification_text(position: FabbriFioriPosition) -> str:
             "This mix is refractory and usually matures near cone 9-10. "
             "At cone 6 it can stay porous and weak."
         )
-        if other <= 8.5:
+        if other < 9.5:
             text += (
                 f" Other oxides are {_pct(other)}, below the level that usually "
                 "seals a clay body by cone 6."
@@ -985,6 +986,8 @@ def preview_fit_change(
 
     if target not in (TRIAL_TARGET_BODY, TRIAL_TARGET_GLAZE):
         raise ValueError(f"Unknown trial target: {target!r}")
+    if not math.isfinite(amount_pct):
+        raise ValueError("Trial amount must be a finite number.")
     if amount_pct == 0:
         raise ValueError("Trial amount must not be zero.")
     if replace_material_id is not None and amount_pct < 0:

@@ -440,7 +440,11 @@ class TestRecordsDialog(ScreenFittingDialog):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        delete_record(self._conn, record_id)
+        try:
+            delete_record(self._conn, record_id)
+        except sqlite3.Error as exc:
+            report_write_failure(self, "Couldn't delete the test record", exc)
+            return
         self.refresh()
 
     def _save_report(self) -> None:

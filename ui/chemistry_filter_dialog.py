@@ -283,6 +283,8 @@ class ChemistryFilterDialog(ScreenFittingDialog):
             self.summary_label.setText(str(exc))
             self.table.setRowCount(0)
             self._rows = []
+            self._report = FilterReport()
+            self.open_button.setEnabled(False)
             return None
 
     def apply_filter(self) -> FilterReport:

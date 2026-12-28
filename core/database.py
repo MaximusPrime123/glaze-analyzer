@@ -539,6 +539,14 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     CREATE TABLE IF NOT EXISTS doesn't retroactively alter an existing
     table), which is the only reason this function needs any special-
     case logic beyond just running SCHEMA."""
+    current_version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+    if current_version > SCHEMA_VERSION:
+        raise RuntimeError(
+            f"This database was made by a newer version of the app "
+            f"(schema {current_version}; this copy supports {SCHEMA_VERSION}). "
+            "Update the app before you open it."
+        )
+
     conn.executescript(SCHEMA)
     conn.commit()
 
@@ -655,7 +663,7 @@ def _record_schema_version(conn: sqlite3.Connection) -> None:
     "has this already happened?" answer.
     """
     current = conn.execute("PRAGMA user_version").fetchone()[0]
-    if current != SCHEMA_VERSION:
+    if current < SCHEMA_VERSION:
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         conn.commit()
 
@@ -668,7 +676,11 @@ def get_connection(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    _migrate_schema(conn)
+    try:
+        _migrate_schema(conn)
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 

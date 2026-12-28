@@ -55,6 +55,14 @@ python tools/coverage.py --all                   # every suite (slow)
 python tools/coverage.py --lines ui.main_window  # the lines that never ran
 ```
 
+`make_user_guide_pdf.py` renders `USER_GUIDE.md` to an A4 PDF. With no
+argument it writes `USER_GUIDE.pdf` beside the Markdown; pass a path to write
+elsewhere. `build.ps1` uses that to build the guide straight into
+`dist\GlazeAnalyzer\`, leaving the tracked source PDF unchanged.
+
+`add_seed_materials.py` previews and adds missing starter materials or starter
+aliases after a backup copy. See the top-level README for its commands.
+
 `wiring_audit.py` reads every `connect(...)` in `ui/` and says whether any test
 names the slot, plus which menu labels the tests mention. It is report-only by
 design -- a handler can be reached through a signal another object emits, or

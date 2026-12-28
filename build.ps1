@@ -87,13 +87,13 @@ Write-Host "Desktop shortcut refreshed: $shortcutPath" -ForegroundColor Green
 
 # Put the printable guide beside the exe, so a copy of this folder that you
 # hand to someone else carries it, and give the guide its own desktop shortcut.
-# The PDF is rebuilt from USER_GUIDE.md first, so the copy is never behind it.
+# The PDF is built from USER_GUIDE.md straight into the package, so the copy is
+# never behind the Markdown and the source tree is left unchanged.
 Write-Host ""
 Write-Host "Making USER_GUIDE.pdf ..."
-python "tools\make_user_guide_pdf.py"
 $guidePath = Join-Path (Split-Path $exe -Parent) "USER_GUIDE.pdf"
-if ($LASTEXITCODE -eq 0 -and (Test-Path "USER_GUIDE.pdf")) {
-    Copy-Item -Path "USER_GUIDE.pdf" -Destination $guidePath -Force
+python "tools\make_user_guide_pdf.py" "$guidePath"
+if ($LASTEXITCODE -eq 0 -and (Test-Path $guidePath)) {
     $guideShortcutPath = Join-Path $desktop "Glaze Analyzer User Guide.lnk"
     $guideShortcut = $wsh.CreateShortcut($guideShortcutPath)
     $guideShortcut.TargetPath = $guidePath

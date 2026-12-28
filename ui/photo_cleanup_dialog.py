@@ -190,14 +190,19 @@ class PhotoCleanupDialog(QDialog):
         return False
 
     def _on_delete(self) -> None:
-        if not self.orphan_count:
+        orphans = orphan_photo_paths(self._conn, self._data_dir)
+        if not orphans:
+            self.rescan()
             return
-        bytes_total = sum(
-            (self._data_dir / relative).stat().st_size
-            for relative in orphan_photo_paths(self._conn, self._data_dir)
-            if (self._data_dir / relative).is_file()
-        )
-        if not self._confirm(self.orphan_count, _human_bytes(bytes_total)):
+        bytes_total = 0
+        for relative in orphans:
+            path = self._data_dir / relative
+            try:
+                if path.is_file():
+                    bytes_total += path.stat().st_size
+            except OSError:
+                continue
+        if not self._confirm(len(orphans), _human_bytes(bytes_total)):
             return
         removed = remove_orphans(self._conn, self._data_dir)
         self.rescan()

@@ -66,7 +66,7 @@ class TrianglePosition:
     flux_pct: float = 0.0
     alumina_pct: float = 0.0
     silica_pct: float = 0.0
-    risk_zone: str = "low"  # 'low' / 'moderate' / 'high'
+    risk_zone: str = "unknown"  # 'unknown' / 'low' / 'moderate' / 'high'
     risk_reasons: list[str] = field(default_factory=list)
     oxide_flags: list[SafetyOxideFlag] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -97,6 +97,7 @@ def durability_triangle_position(umf: UMFResult) -> TrianglePosition:
     pos.flux_pct = triangle_flux / total * 100.0
     pos.alumina_pct = al2o3 / total * 100.0
     pos.silica_pct = sio2 / total * 100.0
+    pos.risk_zone = "low"
 
     if pos.flux_pct >= HIGH_RISK_FLUX_PCT and pos.silica_pct <= HIGH_RISK_SILICA_PCT:
         pos.risk_zone = "high"
@@ -144,13 +145,23 @@ def durability_triangle_position(umf: UMFResult) -> TrianglePosition:
 
     if pos.oxide_flags:
         critical = [f for f in pos.oxide_flags if f.risk_level == "critical"]
-        if critical:
+        high = [f for f in pos.oxide_flags if f.risk_level == "high"]
+        if critical or high:
             pos.risk_zone = "high"
+            groups = []
+            if critical:
+                groups.append(
+                    "a CRITICAL-risk oxide (" + ", ".join(f.oxide for f in critical) + ")"
+                )
+            if high:
+                groups.append(
+                    "a HIGH-risk oxide (" + ", ".join(f.oxide for f in high) + ")"
+                )
             pos.risk_reasons.insert(
                 0,
-                "Contains a CRITICAL-risk oxide ("
-                + ", ".join(f.oxide for f in critical)
-                + ") -- see oxide_flags for details.",
+                "Contains "
+                + " and ".join(groups)
+                + " -- see oxide_flags for details.",
             )
 
     pos.warnings.append(

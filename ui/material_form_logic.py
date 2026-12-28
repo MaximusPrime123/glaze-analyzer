@@ -73,9 +73,10 @@ def validate_new_material(
         if not symbol:
             result.errors.append("Every oxide row needs an oxide symbol.")
             continue
-        if symbol in seen_oxides:
+        symbol_key = symbol.casefold()
+        if symbol_key in seen_oxides:
             result.errors.append(f"Oxide {symbol} is entered more than once.")
-        seen_oxides.add(symbol)
+        seen_oxides.add(symbol_key)
         if not (0.0 <= entry.weight_pct <= 100.0):
             result.errors.append(f"{symbol} weight%% must be between 0 and 100 (got {entry.weight_pct}).")
         else:

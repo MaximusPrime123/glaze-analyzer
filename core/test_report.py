@@ -73,7 +73,7 @@ def physical_test_report_html(
         )
     if not rows:
         rows.append(
-            "<tr><td colspan='7' class='empty'>No physical tests recorded yet.</td></tr>"
+            "<tr><td colspan='6' class='empty'>No physical tests recorded yet.</td></tr>"
         )
 
     page = f"""<!DOCTYPE html>

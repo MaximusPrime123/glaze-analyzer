@@ -304,6 +304,7 @@ def parse_recipe_text(text: str) -> ParsedRecipe:
         elif (
             row.reason == "couldn't read an amount"
             and parsed.name is None
+            and not parsed.rows
             and len(line) <= 80
         ):
             # The first line that isn't a row is the recipe's title -- which

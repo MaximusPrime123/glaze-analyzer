@@ -14,6 +14,7 @@ same check table.
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Optional
 
 from PySide6.QtCore import Qt
@@ -55,6 +56,7 @@ from core.chemistry.limits import (
 )
 from core.chemistry.umf import UMFResult, compute_umf
 from core.models import get_recipe, list_materials
+from ui.error_reporting import report_write_failure
 from ui.table_cells import compact_table, tooltip_cells
 from ui.screen_fit import ScreenFittingDialog
 
@@ -380,8 +382,11 @@ class LimitsDialog(ScreenFittingDialog):
         except ValueError as exc:
             self.status_label.setText(str(exc))
             return False
-        self.status_label.setText("Saved.")
+        except sqlite3.Error as exc:
+            report_write_failure(self, "Couldn't save the limit set", exc)
+            return False
         self._refresh_sets(select_id=new_id)
+        self.status_label.setText("Saved.")
         return True
 
     def duplicate_current(self) -> Optional[int]:
@@ -392,6 +397,9 @@ class LimitsDialog(ScreenFittingDialog):
             new_id = duplicate_limit_set(self._conn, set_id)
         except ValueError as exc:
             self.status_label.setText(str(exc))
+            return None
+        except sqlite3.Error as exc:
+            report_write_failure(self, "Couldn't duplicate the limit set", exc)
             return None
         self._refresh_sets(select_id=new_id)
         self.status_label.setText("Duplicated. Edit and save the copy.")
@@ -415,6 +423,9 @@ class LimitsDialog(ScreenFittingDialog):
             delete_limit_set(self._conn, set_id)
         except ValueError as exc:
             self.status_label.setText(str(exc))
+            return False
+        except sqlite3.Error as exc:
+            report_write_failure(self, "Couldn't delete the limit set", exc)
             return False
         self._refresh_sets()
         return True
@@ -451,6 +462,7 @@ class LimitsDialog(ScreenFittingDialog):
     def _populate_check(self) -> None:
         self.check_table.setRowCount(0)
         self._checks = []
+        self.check_hint.setStyleSheet("color: #444;")
         umf = self._umf_for_check()
         if umf is None:
             self.check_hint.setText("No recipe loaded, so there is nothing to check.")

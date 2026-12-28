@@ -184,6 +184,13 @@ def _status_and_notes(
             "estimated. That is itself a warning about the swap."
         )
         return
+    if proposal.coe_before is None:
+        proposal.status = "chemistry undefined"
+        proposal.notes.append(
+            "The original recipe has no usable chemistry, so this swap cannot be "
+            "compared with it. That is itself a warning about the swap."
+        )
+        return
     proposal.status = "ready"
     delta = proposal.coe_delta
     if delta is not None and abs(delta) >= COE_DELTA_NOTE_THRESHOLD:
@@ -231,7 +238,7 @@ def propose_material_substitutions(
     empty).
     """
     target = materials_by_id.get(replace_material_id)
-    if target is None or max_proposals <= 0:
+    if target is None or max_proposals <= 0 or not target.oxide_analysis:
         return []
     if not any(material_id == replace_material_id and amount > 0 for material_id, amount, _u, _a in items):
         return []

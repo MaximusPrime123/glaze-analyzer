@@ -17,6 +17,7 @@ newest-first and leaves undated tests last; filtering here never reorders.
 
 from __future__ import annotations
 
+import html
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
@@ -86,11 +87,20 @@ def format_schedule(schedule: Optional[list]) -> str:
         hold = segment.get("hold_min")
         pieces: list[str] = []
         if rate not in (None, ""):
-            pieces.append(f"{float(rate):g}\u00b0C/h")
+            try:
+                pieces.append(f"{float(rate):g}\u00b0C/h")
+            except (TypeError, ValueError):
+                pass
         if target not in (None, ""):
-            pieces.append(f"to {float(target):g}\u00b0C")
+            try:
+                pieces.append(f"to {float(target):g}\u00b0C")
+            except (TypeError, ValueError):
+                pass
         if hold not in (None, "", 0):
-            pieces.append(f"hold {float(hold):g} min")
+            try:
+                pieces.append(f"hold {float(hold):g} min")
+            except (TypeError, ValueError):
+                pass
         if pieces:
             parts.append(" ".join(pieces))
     return " \u00b7 ".join(parts) if parts else "No schedule recorded."
@@ -438,20 +448,28 @@ class KilnLogScreen(QWidget):
         body_names = {body.id: body.name for body in list_clay_bodies(self._conn)}
         body = body_names.get(test.clay_body_id) if test.clay_body_id else None
 
-        heading = f"<b>{entry.recipe_name}</b> \u2014 {test.date_fired or 'undated'}"
+        heading = (
+            f"<b>{html.escape(entry.recipe_name)}</b> \u2014 "
+            f"{html.escape(test.date_fired or 'undated')}"
+        )
         if test.cone_fired:
-            heading += f" \u00b7 cone {test.cone_fired}"
+            heading += f" \u00b7 cone {html.escape(str(test.cone_fired))}"
         if test.atmosphere:
-            heading += f" \u00b7 {test.atmosphere}"
+            heading += f" \u00b7 {html.escape(str(test.atmosphere))}"
         lines = [heading]
 
         firing_id = self._test_loads.get(test.id)
         firing = self._loads.get(firing_id) if firing_id else None
         if firing is not None:
             count = self._load_counts.get(firing.id, 0)
-            load_line = f"<b>Kiln load</b> \u2014 {format_load(firing)} ({count} test{'s' if count != 1 else ''})"
+            load_line = (
+                f"<b>Kiln load</b> \u2014 {html.escape(format_load(firing))} "
+                f"({count} test{'s' if count != 1 else ''})"
+            )
             if firing.notes:
-                load_line += ": " + firing.notes.replace("\n", " ").strip()
+                load_line += ": " + html.escape(
+                    firing.notes.replace("\n", " ").strip()
+                )
             lines.append(load_line)
         else:
             lines.append("<b>Kiln load</b> \u2014 standalone; not part of a recorded load.")
@@ -467,7 +485,7 @@ class KilnLogScreen(QWidget):
             if part
         ]
         if applied:
-            lines.append("Applied: " + " \u00b7 ".join(applied))
+            lines.append("Applied: " + html.escape(" \u00b7 ".join(applied)))
         if test.top_recipe_id is not None:
             lines.append(layered_summary_html(self._conn, test.recipe_id, test))
 
@@ -482,9 +500,12 @@ class KilnLogScreen(QWidget):
         ]
         if measured:
             lines.append("Tile: " + " \u00b7 ".join(measured))
-        lines.append("Schedule: " + format_schedule(test.schedule))
+        lines.append("Schedule: " + html.escape(format_schedule(test.schedule)))
         if test.notes:
-            lines.append("Notes: " + test.notes.replace("\n", " ").strip())
+            lines.append(
+                "Notes: "
+                + html.escape(test.notes.replace("\n", " ").strip())
+            )
         self.details_box.setHtml("<br>".join(lines))
 
     # -- actions ------------------------------------------------------------------

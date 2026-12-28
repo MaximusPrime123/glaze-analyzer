@@ -51,6 +51,9 @@ class BackupVerifyDialog(ScreenFittingDialog):
         self._conn = conn
         self._db_path = Path(db_path)
         self._report: Optional[BackupVerification] = None
+        # Called before the live database is replaced. The window uses it to
+        # protect unsaved editor changes; tests can replace it directly.
+        self.before_restore: Optional[Callable[[], bool]] = None
 
         # Injectable in tests, so no file dialog or modal box is needed.
         self.ask_directory: Callable[[QWidget, str], str] = (
@@ -222,6 +225,8 @@ class BackupVerifyDialog(ScreenFittingDialog):
         report = verify_backup(path)
         self._show_report(report)
         if not report.ok:
+            return
+        if self.before_restore is not None and not self.before_restore():
             return
         if not self.confirm(
             f"Replace this library with {path.name}?\n\n"

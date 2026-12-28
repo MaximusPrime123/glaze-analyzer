@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 import re
 import sqlite3
 import zipfile
@@ -140,9 +141,10 @@ def _to_float(text: str) -> Optional[float]:
     elif clean.count(",") == 1 and re.fullmatch(r"-?\d+,\d+", clean):
         clean = clean.replace(",", ".")
     try:
-        return float(clean)
+        number = float(clean)
     except ValueError:
         return None
+    return number if math.isfinite(number) else None
 
 
 def _delimiter(sample: str) -> str:
@@ -197,8 +199,11 @@ def _read_xlsx(path: Path) -> list[list[str]]:
         raise ValueError("That file isn't a readable .xlsx workbook") from exc
     with archive:
         names = set(archive.namelist())
-        shared = _xlsx_shared_strings(archive, names)
-        root = ElementTree.fromstring(archive.read(_xlsx_sheet_name(names)))
+        try:
+            shared = _xlsx_shared_strings(archive, names)
+            root = ElementTree.fromstring(archive.read(_xlsx_sheet_name(names)))
+        except (ElementTree.ParseError, KeyError, zipfile.BadZipFile, EOFError) as exc:
+            raise ValueError("That .xlsx file isn't a readable workbook") from exc
 
         rows: list[list[str]] = []
         for row in root.iter(f"{_XLSX_NS}row"):
@@ -320,6 +325,7 @@ def build_materials(
     file_label = source_name or table.source_name or "the imported file"
     materials: list[Material] = []
     issues: list[ImportIssue] = []
+    seen_names: dict[str, int] = {}
 
     name_column = next((index for index, value in mapping.items() if value == "name"), None)
     if name_column is None:
@@ -333,13 +339,23 @@ def build_materials(
         if not name:
             issues.append(ImportIssue(row_number, "", "Row has no material name"))
             continue
-
+        key = name.casefold()
+        if key in seen_names:
+            issues.append(
+                ImportIssue(
+                    row_number,
+                    name,
+                    f"Duplicate material name (first seen on row {seen_names[key]})",
+                )
+            )
+            continue
         oxides: dict[str, float] = {}
         aliases: list[str] = []
         category = "other"
         loi: Optional[float] = None
         cost: Optional[float] = None
         cost_unit = "lb"
+        provided: set[str] = set()
         row_ok = True
 
         for index, value in mapping.items():
@@ -348,6 +364,7 @@ def build_materials(
             text = row[index].strip()
             if not text:
                 continue
+            provided.add(value)
             if value in FIELD_LABELS:
                 if value == "category":
                     category = text
@@ -360,6 +377,11 @@ def build_materials(
                     if number is None:
                         issues.append(
                             ImportIssue(row_number, name, f"{FIELD_LABELS[value]} is not a number: {text!r}")
+                        )
+                        row_ok = False
+                    elif number < 0:
+                        issues.append(
+                            ImportIssue(row_number, name, f"{FIELD_LABELS[value]} is negative: {number:g}")
                         )
                         row_ok = False
                     elif value == "loi":
@@ -381,24 +403,27 @@ def build_materials(
 
         if not row_ok:
             continue
+        seen_names[key] = row_number
 
-        materials.append(
-            Material(
-                id=None,
-                name=name,
-                aliases=aliases,
-                category=category or "other",
-                oxide_analysis=oxides,
-                loi=loi,
-                cost_per_unit=cost,
-                cost_unit=cost_unit or "lb",
-                usage_count=0,
-                source_notes=f"Imported from {file_label} (row {row_number})",
-                # Same rule as manual entry: imported data is unconfirmed until
-                # someone checks it against the supplier's own sheet.
-                verified=False,
-            )
+        material = Material(
+            id=None,
+            name=name,
+            aliases=aliases,
+            category=category or "other",
+            oxide_analysis=oxides,
+            loi=loi,
+            cost_per_unit=cost,
+            cost_unit=cost_unit or "lb",
+            usage_count=0,
+            source_notes=f"Imported from {file_label} (row {row_number})",
+            # Same rule as manual entry: imported data is unconfirmed until
+            # someone checks it against the supplier's own sheet.
+            verified=False,
         )
+        # Which fields the row actually supplied, so an update import can keep
+        # the existing value of a field the sheet does not carry.
+        material._import_carried_fields = frozenset(provided)
+        materials.append(material)
     return materials, issues
 
 
@@ -450,15 +475,26 @@ def merged_material(existing: Material, incoming: Material) -> Material:
         if alias.strip().casefold() not in lowered:
             aliases.append(alias)
             lowered.add(alias.strip().casefold())
+    carried = getattr(incoming, "_import_carried_fields", None)
+    if carried is not None and "category" not in carried:
+        category = existing.category
+    else:
+        category = incoming.category or existing.category
+    if incoming.cost_per_unit is not None:
+        cost = incoming.cost_per_unit
+        cost_unit = incoming.cost_unit or existing.cost_unit
+    else:
+        cost = existing.cost_per_unit
+        cost_unit = existing.cost_unit
     return Material(
         id=existing.id,
         name=existing.name,
         aliases=aliases,
-        category=incoming.category or existing.category,
+        category=category,
         oxide_analysis=dict(incoming.oxide_analysis) if incoming.oxide_analysis else dict(existing.oxide_analysis),
         loi=incoming.loi if incoming.loi is not None else existing.loi,
-        cost_per_unit=incoming.cost_per_unit if incoming.cost_per_unit is not None else existing.cost_per_unit,
-        cost_unit=incoming.cost_unit or existing.cost_unit,
+        cost_per_unit=cost,
+        cost_unit=cost_unit,
         usage_count=existing.usage_count,
         source_notes=incoming.source_notes or existing.source_notes,
         verified=existing.verified,
@@ -477,8 +513,8 @@ def describe_changes(existing: Material, incoming: Material) -> list[str]:
         changes.append(f"{oxide}: {before if before is not None else '—'} -> {after if after is not None else '—'}")
     if existing.loi != merged.loi:
         changes.append(f"LOI: {existing.loi if existing.loi is not None else '—'} -> {merged.loi if merged.loi is not None else '—'}")
-    if existing.cost_per_unit != merged.cost_per_unit:
-        changes.append(f"Cost: {existing.cost_per_unit if existing.cost_per_unit is not None else '—'} -> {merged.cost_per_unit if merged.cost_per_unit is not None else '—'}")
+    if existing.cost_per_unit != merged.cost_per_unit or existing.cost_unit != merged.cost_unit:
+        changes.append(f"Cost: {existing.cost_per_unit if existing.cost_per_unit is not None else '—'} -> {merged.cost_per_unit if merged.cost_per_unit is not None else '—'} {merged.cost_unit}")
     if existing.category != merged.category:
         changes.append(f"Category: {existing.category} -> {merged.category}")
     if existing.aliases != merged.aliases:

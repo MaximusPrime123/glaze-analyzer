@@ -19,24 +19,33 @@ chapter per tab and menu.
 
 ## What's here
 
+This is the original Phase 1–5 module map. Later features add more modules under
+`core/` and `ui/` (for example `core/clay_body_tests.py`,
+`core/chemistry/clay_body_advice.py`, the chart widgets and their suites); the
+sections below describe them. `tools/` holds the release check, coverage,
+wiring audit, guide builder and seed-material helper.
+
 ```
 glaze_analyzer/
   core/
     __init__.py
     database.py             # SQLite schema + connection setup + migrations (Phase 1, extended every phase since)
     models.py                # dataclasses + CRUD repository functions (Phase 1, extended every phase since)
-    recipe_files.py           # per-recipe on-disk folder for firing-test photos (Phase 5)
+    recipe_files.py           # per-recipe on-disk folder for firing-test and Lookbook photos (Phase 5)
+    clay_body_tests.py        # clay body test log: add, edit, delete, sorted list and firing-range summary
     glaze_lookbook.py        # glaze search and filters, firing details, combined photo list, upload, edit, remove and main photo
     phone_import.py           # the phone app's recipe file -> planned recipes (schema 8)
-    seed_data.py                # ~90 common studio materials with oxide analyses (Phase 1)
+    seed_data.py                # 89 common studio materials with oxide analyses (Phase 1)
     seed.py                      # idempotent seeding logic (Phase 1)
     chemistry/                # Phase 2 — pure calculation engine, built on core.models
       __init__.py
       reference_data.py        # molecular weights, oxide roles, COE factors, cone/surface/safety tables (all sourced/cited)
       umf.py                    # UMF calculator + Si:Al ratio
-      coe.py                     # thermal expansion ESTIMATE (English & Turner)
-      cone.py                     # firing-range ESTIMATE
+      coe.py                    # thermal expansion ESTIMATE (English & Turner)
+      cone.py                   # firing-range ESTIMATE
       stull.py                     # Stull chart plotting data + region estimate
+      fabbri_fiori.py              # clay body SiO2/Al2O3/other-oxide plot and guide fields
+      clay_body_advice.py          # clay body analysis, glaze fit advice and trial changes
       durability_triangle.py        # Flux:Alumina:Silica safety/durability data
       solver.py                      # formulation solver + substitution suggester
   ui/                        # Phase 3 — PySide6 desktop UI, built on core/ (never the reverse)
@@ -55,6 +64,9 @@ glaze_analyzer/
     inventory_screen.py                    # on-hand materials view/add/edit dialog (Qt, Phase 4)
     inventory_panel.py                      # recipe <-> inventory cross-reference + shopping list (Qt, Phase 4)
     materials_browser.py                     # full searchable materials database + add flow (Qt, post-Phase-4)
+    clay_bodies_screen.py                     # clay bodies, Fabbri & Fiori diagram, advice, test log and fit preview (Qt)
+    clay_body_dialog.py                       # add/edit clay body, including its linked recipe (Qt)
+    clay_body_test_dialog.py                  # add/edit one clay body test-bar reading (Qt)
     firing_test_dialog.py                     # add/edit one test-firing record, incl. photos (Qt, Phase 5)
     firing_history_panel.py                    # firing-test history for the loaded recipe (Qt, Phase 5)
     photo_gallery.py                             # cross-firing-test photo viewer w/ prev/next (Qt, post-Phase-5)
@@ -66,15 +78,17 @@ glaze_analyzer/
     verify_phase1.py   # smoke-test suite for the Phase 1 model (extended every phase since -- schema/repository layer)
     verify_phase2.py    # validation suite for the chemistry engine
     verify_phase3_logic.py  # validation suite for the UI's non-Qt logic modules
-    verify_phase4_logic.py   # validation suite for unit_conversion.py + inventory_logic.py
-    verify_phase5_logic.py    # validation suite for recipe_log_logic.py
+    verify_phase4_logic.py  # validation suite for unit_conversion.py + inventory_logic.py
+    verify_phase5_logic.py  # validation suite for recipe_log_logic.py
     verify_phone_import.py    # the phone app's recipe file: read, plan, import
     verify_phone_import_dialog.py  # the import window: table, button, press
     verify_glaze_lookbook.py    # glaze search/filters, firing details, photo thumbs, notes, upload, edit, remove and main photo
+  tools/                # release check, coverage, wiring audit, guide PDF builder, seed-material helper
   main.py              # Phase 3 desktop app entry point: `python main.py`
   init_db.py           # CLI: creates + seeds data/glaze_analyzer.db
   requirements.txt
   README.md
+  USER_GUIDE.md / USER_GUIDE.pdf
 ```
 
 `core/` (including `core/chemistry/`) has **zero UI imports** (no PyQt,
@@ -169,6 +183,7 @@ python tests/verify_reference_data.py # chemistry reference-data checks
 python tests/verify_recipe_import.py # paste-in recipe import (text -> rows)
 python main.py                         # launches the desktop app
 .\build.ps1                            # optional: standalone dist\ copy
+.\build.ps1 -Smoke                     # build, then smoke-test the packaged exe
 ```
 
 Every suite is standalone and exits non-zero on failure, so all of them can
@@ -194,17 +209,24 @@ editing it and running `python main.py` as usual:
 ```powershell
 python -m pip install --user pyinstaller   # once
 .\build.ps1
+.\build.ps1 -Smoke                          # also start the packaged exe on a temp database
 ```
 
 That writes `dist\GlazeAnalyzer\GlazeAnalyzer.exe` (+ `_internal\`), with
-PySide6, numpy and scipy bundled, and copies the current `data\` folder
-beside the exe so the packaged app opens with the real recipes. The packaged
-copy keeps its own database from then on (a snapshot, not a second live
-app); `build\` and `dist\` are git-ignored, so rebuilding is always safe.
-Both are skipped by version control, and deleting them loses nothing but
-the build itself. Each build also refreshes a **Glaze Analyzer** shortcut on
-the desktop, aimed at the new exe, so the shortcut never points at an old
-copy.
+PySide6, numpy and scipy bundled. On the first build it copies the current
+`data\` folder beside the exe so the packaged app opens with the real recipes.
+After that, a rebuild moves the packaged app's own `data\` folder aside and
+puts it back after PyInstaller finishes, so its database and photos are kept.
+The packaged copy keeps its own database (a snapshot, not a second live app);
+`build\` and `dist\` are git-ignored, so rebuilding is always safe. Both are
+skipped by version control, and deleting them loses nothing but the build
+itself. Each build also refreshes a **Glaze Analyzer** shortcut on the desktop,
+aimed at the new exe, and a **Glaze Analyzer User Guide** shortcut for the
+rebuilt `USER_GUIDE.pdf` beside the exe. It builds the PDF from `USER_GUIDE.md`
+straight into the package, so the source tree is not changed. `-Smoke` runs the
+packaged exe's schema and tab check against a throwaway database;
+`tools\release_check.ps1` runs every suite first, then that build and smoke
+check.
 
 The exe and the app window both carry the icon in `assets/icon.ico`: a cream
 bowl with celadon glaze running down it, drawn at 16 to 256 px. That one file
@@ -260,7 +282,7 @@ round-tripping (including the 100%-total case, in-place amount updates,
 and `is_addition` for colorants), inventory add/update/low-stock
 detection, and (Phase 5) firing-test CRUD, the Recipe Log's aggregate
 view, per-recipe photo storage, and that deleting a recipe cascades its
-firing tests and removes its whole file folder. All 64 checks currently
+firing tests and removes its whole file folder. All 108 checks currently
 pass.
 
 `tests/verify_phase2.py` checks the chemistry engine against: hand-
@@ -270,7 +292,7 @@ Magnesia Matte, Celadon, Tenmoku — all built from Phase 1's existing
 seed materials) for chemically sensible/internally-consistent results,
 a solver round-trip test (recovering a known recipe's weight percentages
 from its own target UMF), solver behavior when a target oxide has no
-available source, and the substitution suggester. All 35 checks
+available source, and the substitution suggester. All 44 checks
 currently pass.
 
 `tests/verify_phase3_logic.py` checks the UI's non-Qt logic: material
@@ -288,7 +310,7 @@ percent-basis (scaled against an entered batch size) and grams-basis
 (including the "no inventory record = zero on hand" and "unrecognized
 inventory unit = can't tell" cases), shopping-list derivation, and the
 cost estimate's per-material unit conversion and its handling of
-unpriced/unconvertible materials, and the batch-deduction plan. All 42 checks
+unpriced/unconvertible materials, and the batch-deduction plan. All 49 checks
 currently pass.
 
 `tests/verify_phase5_logic.py` checks the Recipe Log's search/filter
@@ -297,7 +319,7 @@ was actually fired at, result-tag matching against both surface results
 and defects across a recipe's firing history, search/cone/material/tag
 filters combining with AND semantics, the distinct-value helpers that
 populate the filter dropdowns, and picking the most recent firing test
-out of an already-sorted history. All 22 checks currently pass.
+out of an already-sorted history. All 32 checks currently pass.
 
 This session's sandbox has PySide6 installed and no blocking network
 restrictions, so unlike Phase 3, Phase 4's Qt widgets were **actually
@@ -2399,6 +2421,39 @@ with a file can be chosen, and removing the main upload clears the main photo.
 editor and clears a sidebar search or project filter that hides it. The new tab
 sits after Variants so earlier saved tab positions do not move.
 
+### Clay body links, analysis, fit preview, and test log
+
+The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
+
+- **Recipe link and Fabbri & Fiori diagram.** A clay body can link one saved
+  recipe (`ui/clay_body_dialog.py`, `core/chemistry/fabbri_fiori.py`). The tab
+  plots the recipe's SiO2, Al2O3 and remaining oxides on a ternary diagram
+  (`ui/fabbri_fiori_widget.py`), names the matching field (white stoneware, red
+  stoneware, structural ceramic), and reports when the mix falls outside the
+  diagram.
+- **Clay body analysis and advice** (`core/chemistry/clay_body_advice.py`).
+  For a placed body the tab explains vitrification, fired colour, structural
+  stability, strength, firing window and atmosphere. It adds cone 6 and cone 10
+  directions to shift the oxide balance, and whiteness advice when the body is
+  in the white stoneware field.
+- **Glaze fit and trial preview.** Pick a saved glaze to compare estimated COE
+  and see crazing or shivering risk, using the body COE you entered or one
+  estimated from its linked recipe. The advice names a suggested change, and
+  its **Try in preview** button fills the trial preview. A trial can **Add**,
+  **Remove** or **Swap** (equal weight) a material in the clay body recipe or
+  the glaze recipe. It shows the new COE gap and risk; for a body trial it also
+  shows the SiO2, Al2O3 and other-oxide shares, Fabbri & Fiori field and
+  estimated firing range before and after. A preview never changes or saves a
+  recipe.
+- **Clay body test log** (`core/clay_body_tests.py`, schema 20). One row per
+  fired test bar records its cone, water absorption, fired shrinkage, density
+  and strength (any field may be blank). Rows are sorted from coolest to
+  hottest cone. When the body has a linked recipe, a summary compares each test
+  cone with the estimated firing range. Tests can be added, edited in place
+  (keeping the row id and re-sorting), and deleted after a **Yes/No**
+  confirmation. The log is included in library archives and undo snapshots.
+  `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
+
 All 5360 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
@@ -2409,7 +2464,7 @@ skipped (flagged as such when its phase was built, per the brief's own
 durability triangle rendering, the other stretch goal flagged at the
 same time, was since added post-Phase-5 (see above). Editing or
 deleting an existing material's chemistry data has an edit flow
-(Materials Database tab); editing/deleting a *firing test* does too.
+(Materials Database tab); editing/deleting a *firing test* or a *clay body test* does too.
 
 The eighteen-item pass above removed most of the remaining list. What is
 still deliberately missing: the XLSX reader covers the first worksheet only

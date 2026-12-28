@@ -158,8 +158,12 @@ def write_manifest(backup_path: Path | str, conn: sqlite3.Connection | None = No
     }
     path = manifest_for_backup(target)
     partial = Path(str(path) + ".part")
-    partial.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
-    partial.replace(path)
+    try:
+        partial.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+        partial.replace(path)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
     return path
 
 
@@ -186,12 +190,16 @@ def _write_snapshot(conn: sqlite3.Connection, target: Path) -> Path:
     leave a half-written file that later looks like a real backup.
     """
     partial = Path(str(target) + ".part")
-    dest = sqlite3.connect(partial)
     try:
-        conn.backup(dest)
-    finally:
-        dest.close()
-    partial.replace(target)
+        dest = sqlite3.connect(partial)
+        try:
+            conn.backup(dest)
+        finally:
+            dest.close()
+        partial.replace(target)
+    except BaseException:
+        partial.unlink(missing_ok=True)
+        raise
     return target
 
 
@@ -222,16 +230,25 @@ def create_backup(
         counter += 1
         target = folder / f"{_PREFIX}{stamp}-{counter:03d}{_SUFFIX}"
 
-    # Photos first: if copying them fails there is no point writing a `.db`
-    # that would advertise a complete backup it cannot honour.
-    photos = Path(db_path).parent / RECIPE_FILES_SUBDIR
-    if photos.is_dir():
-        _copy_photo_tree(photos, photo_folder_for_backup(target))
+    try:
+        # Photos first: if copying them fails there is no point writing a `.db`
+        # that would advertise a complete backup it cannot honour.
+        photos = Path(db_path).parent / RECIPE_FILES_SUBDIR
+        if photos.is_dir():
+            _copy_photo_tree(photos, photo_folder_for_backup(target))
 
-    _write_snapshot(conn, target)
-    # Last, and only once the copy exists: a manifest written before the
-    # snapshot could describe a file that never finished being written.
-    write_manifest(target, conn)
+        _write_snapshot(conn, target)
+        # Last, and only once the copy exists: a manifest written before the
+        # snapshot could describe a file that never finished being written.
+        write_manifest(target, conn)
+    except BaseException:
+        # Do not leave a partial copy that list_backups() would offer as a
+        # real backup.
+        target.unlink(missing_ok=True)
+        Path(str(target) + ".part").unlink(missing_ok=True)
+        manifest_for_backup(target).unlink(missing_ok=True)
+        shutil.rmtree(photo_folder_for_backup(target), ignore_errors=True)
+        raise
 
     prune_backups(db_path, keep=keep, protect=protect)
     return target
@@ -327,8 +344,11 @@ def inspect_backup(path: Path | str) -> list[str]:
     Deliberately read-only, and it runs BEFORE anything touches the live
     database, so a wrong pick can be rejected instead of overwriting data.
     """
+    candidate_path = Path(path)
+    if not candidate_path.is_file():
+        return ["The backup file does not exist."]
     try:
-        candidate = sqlite3.connect(Path(path))
+        candidate = sqlite3.connect(candidate_path)
     except sqlite3.Error as exc:  # pragma: no cover - connect is lazy in practice
         return [str(exc)]
     try:
@@ -374,6 +394,19 @@ def restore_backup(
     if problems:
         raise ValueError("; ".join(problems))
 
+    from core.database import SCHEMA_VERSION, _migrate_schema
+
+    probe = sqlite3.connect(Path(backup_path))
+    try:
+        backup_version = int(probe.execute("PRAGMA user_version").fetchone()[0])
+    finally:
+        probe.close()
+    if backup_version > SCHEMA_VERSION:
+        raise ValueError(
+            f"This backup uses schema {backup_version}, newer than this app "
+            f"supports ({SCHEMA_VERSION}). Update the app before you restore it."
+        )
+
     if verify:
         # Imported here: core.backup_verify imports this module for the
         # manifest/photo helpers, so a module-level import would cycle.
@@ -394,6 +427,9 @@ def restore_backup(
         source.backup(conn)
     finally:
         source.close()
+    # An older backup carries an older schema. Bring the live connection up
+    # to date now, or the widgets still using it would meet missing columns.
+    _migrate_schema(conn)
 
     # The photo folder that belongs to this backup replaces the live one, so
     # the restored rows' photo paths point at the files they were saved with.

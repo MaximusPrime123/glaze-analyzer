@@ -156,6 +156,8 @@ class FitRecordPanel(QWidget):
         except sqlite3.Error as exc:
             self.table.setRowCount(0)
             self.summary_label.setText(f"Couldn't read the firing history: {exc}")
+            self.warnings_label.setText("")
+            self.warnings_label.setVisible(False)
             return
 
         self.table.setRowCount(len(history))

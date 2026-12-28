@@ -43,7 +43,9 @@ CONE_TEMPERATURES: dict[str, float] = {
 
 # The first number in a cone string. Allows "cone 6", "6", "06", "010",
 # "cone 10 reduction", "C/6" and the unicode degree sign in "cone 04".
-_CONE_RE = re.compile(r"(?i)(?<!\d)(0?\d{1,2})(?!\d)")
+# A minus sign, a decimal part like "10.5", or a fourth digit means the
+# text is not a cone number rather than a number to round or take a part of.
+_CONE_RE = re.compile(r"(?i)(?<![\d.\-])(0?\d{1,2})(?!\d)(?!\.\d)")
 
 
 def normalize_cone(text: str | None) -> str | None:

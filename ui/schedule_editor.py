@@ -107,7 +107,8 @@ class ScheduleEditor(QWidget):
         self.table.setCellWidget(row, COL_TARGET, target_spin)
         self.table.setCellWidget(row, COL_HOLD, hold_spin)
         self._refresh_summary()
-        self.changed.emit()
+        if not self._loading:
+            self.changed.emit()
         return row
 
     def set_schedule(self, steps) -> None:

@@ -9,6 +9,7 @@ dialog, because "did that work?" is the only question a migration asks.
 from __future__ import annotations
 
 import sqlite3
+import zipfile
 from pathlib import Path
 from typing import Optional
 
@@ -174,7 +175,7 @@ class ArchiveDialog(QDialog):
             return
         try:
             self.export_to(path)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, sqlite3.Error) as exc:
             QMessageBox.critical(self, "Could not export", str(exc))
 
     def _on_inspect(self) -> None:
@@ -184,7 +185,7 @@ class ArchiveDialog(QDialog):
             return
         try:
             self.inspect_from(path)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, zipfile.BadZipFile, sqlite3.Error) as exc:
             QMessageBox.critical(self, "Could not read the archive", str(exc))
 
     def _on_import(self) -> None:
@@ -194,7 +195,7 @@ class ArchiveDialog(QDialog):
             return
         try:
             info = inspect_archive(path)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, zipfile.BadZipFile, sqlite3.Error) as exc:
             QMessageBox.critical(self, "Could not read the archive", str(exc))
             return
         answer = QMessageBox.question(
@@ -210,5 +211,5 @@ class ArchiveDialog(QDialog):
             return
         try:
             self.import_from(path)
-        except (OSError, ValueError, sqlite3.Error) as exc:
+        except (OSError, ValueError, zipfile.BadZipFile, sqlite3.Error) as exc:
             QMessageBox.critical(self, "Could not import", str(exc))

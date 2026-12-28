@@ -198,14 +198,14 @@ class InventoryScreen(QDialog):
         qty_spin.setRange(0.0, 1_000_000.0)
         qty_spin.setDecimals(2)
         qty_spin.setValue(item.quantity)
-        qty_spin.valueChanged.connect(lambda _v, r=row: self._save_row(r))
+        qty_spin.valueChanged.connect(self._on_row_widget_changed)
         self.table.setCellWidget(row, self.COL_QUANTITY, qty_spin)
 
         unit_combo = QComboBox(self.table)
         unit_combo.setEditable(True)
         unit_combo.addItems(sorted(set(COMMON_UNITS) | {item.unit}))
         unit_combo.setCurrentText(item.unit)
-        unit_combo.currentTextChanged.connect(lambda _t, r=row: self._save_row(r))
+        unit_combo.currentTextChanged.connect(self._on_row_widget_changed)
         self.table.setCellWidget(row, self.COL_UNIT, unit_combo)
 
         threshold_enabled = QCheckBox(self.table)
@@ -218,8 +218,8 @@ class InventoryScreen(QDialog):
         threshold_spin.setValue(item.reorder_threshold or 0.0)
         threshold_spin.setEnabled(item.reorder_threshold is not None)
         threshold_enabled.toggled.connect(threshold_spin.setEnabled)
-        threshold_enabled.toggled.connect(lambda _c, r=row: self._save_row(r))
-        threshold_spin.valueChanged.connect(lambda _v, r=row: self._save_row(r))
+        threshold_enabled.toggled.connect(self._on_row_widget_changed)
+        threshold_spin.valueChanged.connect(self._on_row_widget_changed)
         self.table.setCellWidget(row, self.COL_THRESHOLD, threshold_spin)
 
         supplier_combo = QComboBox(self.table)
@@ -228,9 +228,7 @@ class InventoryScreen(QDialog):
             supplier_combo.addItem(supplier.name, supplier.id)
         selected = supplier_combo.findData(item.supplier_id)
         supplier_combo.setCurrentIndex(max(selected, 0))
-        supplier_combo.currentIndexChanged.connect(
-            lambda _i, r=row: self._save_supplier(r)
-        )
+        supplier_combo.currentIndexChanged.connect(self._on_supplier_widget_changed)
         self.table.setCellWidget(row, self.COL_SUPPLIER, supplier_combo)
 
         remove_btn = QPushButton("✕", self.table)
@@ -249,6 +247,29 @@ class InventoryScreen(QDialog):
                 if self.table.cellWidget(row, col) is widget:
                     return row
         return None
+
+    def _on_row_widget_changed(self, *_args) -> None:
+        """Save the row that owns the widget that changed.
+
+        The row index is looked up from the sender on every edit, not
+        captured when the row was added: removing a row shifts every row
+        below it, and a captured index would then save another material's
+        values over the moved row.
+        """
+        if self._loading:
+            return
+        sender = self.sender()
+        row = self._row_of_button_or_widget(sender) if sender is not None else None
+        if row is not None:
+            self._save_row(row)
+
+    def _on_supplier_widget_changed(self, *_args) -> None:
+        if self._loading:
+            return
+        sender = self.sender()
+        row = self._row_of_button_or_widget(sender) if sender is not None else None
+        if row is not None:
+            self._save_supplier(row)
 
     def _save_row(self, row: int) -> None:
         if self._loading or row >= self.table.rowCount():

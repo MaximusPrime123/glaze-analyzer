@@ -52,6 +52,51 @@ def _current(conn: sqlite3.Connection, material_id: int) -> tuple[float, str] | 
     return (row["quantity"], row["unit"]) if row else None
 
 
+def _record_movement_in_transaction(
+    conn: sqlite3.Connection,
+    material_id: int,
+    delta: float,
+    unit: str,
+    reason: str,
+    note: str,
+) -> int:
+    """Write one movement and its balance change inside the caller's transaction."""
+    current = _current(conn, material_id)
+    if current is not None and current[1] != unit:
+        raise ValueError(
+            f"Material {material_id} is tracked in {current[1]}, not {unit} -- "
+            "convert the amount before recording it."
+        )
+    cursor = conn.execute(
+        """
+        INSERT INTO inventory_movements (material_id, delta, unit, reason, note)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (material_id, delta, unit, reason, note),
+    )
+    movement_id = int(cursor.lastrowid)
+    # Deliberately not an INSERT ... ON CONFLICT upsert: SQLite runs a
+    # BEFORE INSERT trigger before it resolves the conflict, so the inventory
+    # non-negative trigger would see the raw negative delta and reject a
+    # perfectly valid deduction. Existing rows take the UPDATE path, where the
+    # trigger sees the resulting balance.
+    if current is None:
+        if delta < 0:
+            raise ValueError(
+                f"Material {material_id} has no stock record, so it cannot be deducted from."
+            )
+        conn.execute(
+            "INSERT INTO inventory (material_id, quantity, unit, updated_at) VALUES (?, ?, ?, datetime('now'))",
+            (material_id, delta, unit),
+        )
+    else:
+        conn.execute(
+            "UPDATE inventory SET quantity = quantity + ?, unit = ?, updated_at = datetime('now') WHERE material_id = ?",
+            (delta, unit, material_id),
+        )
+    return movement_id
+
+
 def record_movement(
     conn: sqlite3.Connection,
     material_id: int,
@@ -67,41 +112,10 @@ def record_movement(
     hand raises sqlite3.IntegrityError rather than going negative -- callers
     that want to clamp must do so before calling.
     """
-    current = _current(conn, material_id)
-    if current is not None and current[1] != unit:
-        raise ValueError(
-            f"Material {material_id} is tracked in {current[1]}, not {unit} -- "
-            "convert the amount before recording it."
-        )
     with _transaction(conn):
-        cursor = conn.execute(
-            """
-            INSERT INTO inventory_movements (material_id, delta, unit, reason, note)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (material_id, delta, unit, reason, note),
+        return _record_movement_in_transaction(
+            conn, material_id, delta, unit, reason, note
         )
-        movement_id = int(cursor.lastrowid)
-        # Deliberately not an INSERT ... ON CONFLICT upsert: SQLite runs a
-        # BEFORE INSERT trigger before it resolves the conflict, so the
-        # inventory non-negative trigger would see the raw negative delta and
-        # reject a perfectly valid deduction. Existing rows take the UPDATE
-        # path, where the trigger sees the resulting balance.
-        if current is None:
-            if delta < 0:
-                raise ValueError(
-                    f"Material {material_id} has no stock record, so it cannot be deducted from."
-                )
-            conn.execute(
-                "INSERT INTO inventory (material_id, quantity, unit, updated_at) VALUES (?, ?, ?, datetime('now'))",
-                (material_id, delta, unit),
-            )
-        else:
-            conn.execute(
-                "UPDATE inventory SET quantity = quantity + ?, unit = ?, updated_at = datetime('now') WHERE material_id = ?",
-                (delta, unit, material_id),
-            )
-    return movement_id
 
 
 def record_purchase(
@@ -116,17 +130,20 @@ def record_purchase(
 
     A recorded purchase price becomes the material's current cost, which is
     what the batch-cost estimate uses -- so cost tracks what was paid rather
-    than a number remembered from setup.
+    than a number remembered from setup. The stock change and the cost update
+    commit together.
     """
     if quantity <= 0:
         raise ValueError("A purchase quantity must be greater than 0")
-    movement_id = record_movement(conn, material_id, quantity, unit, "purchase", note)
-    if cost_per_unit is not None and cost_per_unit >= 0:
-        conn.execute(
-            "UPDATE materials SET cost_per_unit = ?, cost_unit = ? WHERE id = ?",
-            (cost_per_unit, unit, material_id),
+    with _transaction(conn):
+        movement_id = _record_movement_in_transaction(
+            conn, material_id, quantity, unit, "purchase", note
         )
-        conn.commit()
+        if cost_per_unit is not None and cost_per_unit >= 0:
+            conn.execute(
+                "UPDATE materials SET cost_per_unit = ?, cost_unit = ? WHERE id = ?",
+                (cost_per_unit, unit, material_id),
+            )
     return movement_id
 
 
@@ -146,13 +163,10 @@ def record_stock_edit(
     don't show up later as unexplained differences. Returns the logged delta,
     or None when nothing changed. A unit change is logged as a zero-delta
     correction that says so: the old and new numbers are not comparable, and
-    pretending they were would corrupt the balance.
+    pretending they were would corrupt the balance. The balance and its
+    movement commit together.
     """
-    from core.models import upsert_inventory
-
     current = _current(conn, material_id)
-    upsert_inventory(conn, material_id, quantity, unit, reorder_threshold)
-
     movement_unit = unit
     if current is None:
         delta: float | None = float(quantity)
@@ -161,16 +175,29 @@ def record_stock_edit(
         note = (note + " " if note else "") + f"Unit changed from {current[1]} to {unit}."
     else:
         delta = float(quantity) - float(current[0])
-    if delta == 0.0 and current is not None and current[1] == unit:
-        return None
-    conn.execute(
-        """
-        INSERT INTO inventory_movements (material_id, delta, unit, reason, note)
-        VALUES (?, ?, ?, ?, ?)
-        """,
-        (material_id, delta or 0.0, movement_unit, reason, note),
-    )
-    conn.commit()
+
+    with _transaction(conn):
+        conn.execute(
+            """
+            INSERT INTO inventory (material_id, quantity, unit, reorder_threshold, updated_at)
+            VALUES (?, ?, ?, ?, datetime('now'))
+            ON CONFLICT(material_id) DO UPDATE SET
+                quantity = excluded.quantity,
+                unit = excluded.unit,
+                reorder_threshold = excluded.reorder_threshold,
+                updated_at = excluded.updated_at
+            """,
+            (material_id, quantity, unit, reorder_threshold),
+        )
+        if delta == 0.0 and current is not None and current[1] == unit:
+            return None
+        conn.execute(
+            """
+            INSERT INTO inventory_movements (material_id, delta, unit, reason, note)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (material_id, delta or 0.0, movement_unit, reason, note),
+        )
     return delta
 
 

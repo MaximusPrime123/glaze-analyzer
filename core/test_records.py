@@ -298,7 +298,7 @@ def update_record(conn: sqlite3.Connection, record: TestRecord) -> None:
     problems = validate_record(conn, record)
     if problems:
         raise ValueError("; ".join(problems))
-    conn.execute(
+    cursor = conn.execute(
         """
         UPDATE test_records SET
             firing_test_id = ?, test_type = ?, date_tested = ?, result = ?,
@@ -317,6 +317,8 @@ def update_record(conn: sqlite3.Connection, record: TestRecord) -> None:
             record.id,
         ),
     )
+    if cursor.rowcount == 0:
+        raise ValueError("That test record is no longer in the database.")
     conn.commit()
 
 
@@ -363,9 +365,15 @@ def summarize_records(records: list[TestRecord]) -> TestSummary:
             summary.failed += 1
         elif result == "inconclusive":
             summary.inconclusive += 1
-    # list_records is newest first, so the first measured COE is the latest.
+    # list_records is newest first, so the first usable measured COE is the
+    # latest. A reading in another unit is left out: the summary does not
+    # print the unit, so showing it here would imply the app's COE scale.
     for record in records:
-        if record.test_type == "measured_coe" and record.value is not None:
+        if (
+            record.test_type == "measured_coe"
+            and record.value is not None
+            and coe_unit_matches(record.unit)
+        ):
             summary.latest_coe = record.value
             summary.latest_coe_date = record.date_tested
             break

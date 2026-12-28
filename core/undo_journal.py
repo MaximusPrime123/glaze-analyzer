@@ -188,9 +188,18 @@ def restore_point(conn: sqlite3.Connection, point_id: int) -> str:
     if row is None:
         raise ValueError(f"Undo point {point_id} does not exist")
     try:
-        tables = json.loads(row["payload"]).get("tables", {})
-    except (ValueError, AttributeError) as exc:
+        payload = json.loads(row["payload"])
+    except (TypeError, ValueError) as exc:
         raise ValueError("This undo point is unreadable") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("This undo point is unreadable")
+    if payload.get("version") != PAYLOAD_VERSION:
+        raise ValueError(
+            "This undo point uses a format this version of the app cannot restore."
+        )
+    tables = payload.get("tables")
+    if not isinstance(tables, dict):
+        raise ValueError("This undo point is unreadable")
 
     with _transaction(conn):
         # Children first when clearing (a row the snapshot lacks may be
@@ -216,6 +225,13 @@ def restore_point(conn: sqlite3.Connection, point_id: int) -> str:
         from core.phone_import import mark_runs_undone  # local: no import cycle
 
         mark_runs_undone(conn, point_id)
+        # This restore also drops every newer point, so imports tied to those
+        # points were taken back too; their history lines must say so.
+        conn.execute(
+            "UPDATE phone_import_runs SET undone_at = datetime('now') "
+            "WHERE undo_point > ? AND undone_at = ''",
+            (point_id,),
+        )
     return row["label"]
 
 

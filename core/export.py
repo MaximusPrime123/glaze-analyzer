@@ -650,7 +650,7 @@ def bucket_label_html(
     left = f"{float(grams_left):,.0f} g" if grams_left is not None else "\u2014"
     additions = [row for row in rows if row.is_addition]
     additions_text = (
-        ", ".join(f"{html.escape(row.material_name)} {row.amount:g}%" for row in additions)
+        ", ".join(f"{html.escape(row.material_name)} {amount_text(row)}" for row in additions)
         if additions
         else "none"
     )

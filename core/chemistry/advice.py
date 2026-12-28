@@ -126,7 +126,7 @@ def firing_advice(
                         severity="high",
                     )
                 )
-            elif body_known and diff is not None:
+            elif body_known and diff is not None and diff < 0:
                 detail_extra = (
                     " If the recipe is high in boron or lithium, those oxides "
                     "are known to craze even when the calculated COE looks "
@@ -146,6 +146,28 @@ def firing_advice(
                             "crazes on its own), then re-check the body's COE "
                             "figure. If both are right, the additive COE model "
                             "is missing something here." + detail_extra
+                        ),
+                        severity="medium",
+                    )
+                )
+            elif body_known and diff is not None:
+                detail_extra = (
+                    " High boron or lithium is one reason the estimate can "
+                    "look safe while the fired tile still crazes."
+                    if high_boron_or_lithium
+                    else ""
+                )
+                advice.suggestions.append(
+                    Suggestion(
+                        title="Crazing at an estimated COE match",
+                        detail=(
+                            "The estimate puts this glaze at about the same "
+                            "COE as the body, so the fit estimate does not "
+                            "explain the crazing by itself. Check application "
+                            "first (a heavy coat can craze on its own), then "
+                            "re-check the body's COE figure. If both are right, "
+                            "the additive COE model is missing something here."
+                            + detail_extra
                         ),
                         severity="medium",
                     )
@@ -309,7 +331,7 @@ def firing_advice(
                     severity="info",
                 )
             )
-    elif not (crazing or shivering or pinholing or crawling or custom):
+    elif texts and not (crazing or shivering or pinholing or crawling or custom):
         advice.suggestions.append(
             Suggestion(
                 title="Recorded defects that need a human eye",
