@@ -8,7 +8,10 @@ check) can refresh without this screen needing to know about it
 directly.
 
 When a clay body links a saved recipe, the selected row is placed on the
-Fabbri & Fiori geochemical ternary diagram under the table.
+Fabbri & Fiori geochemical ternary diagram under the table. Below the
+diagram are an analysis of that position, cone 6 / cone 10 vitrification
+advice, white-body colour advice when the body lands in the white field,
+and a glaze picker with fit advice.
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -26,9 +29,17 @@ from PySide6.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
     QMessageBox,
+    QComboBox,
 )
 
-from core.chemistry.fabbri_fiori import fabbri_fiori_for_recipe
+from core.chemistry.clay_body_advice import (
+    ANALYSIS_CAVEAT,
+    ANALYSIS_SECTION_TITLES,
+    GlazeFitAdvice,
+    analyze_clay_body,
+    glaze_fit_advice,
+)
+from core.chemistry.fabbri_fiori import FabbriFioriPosition, fabbri_fiori_for_recipe
 from core.models import list_clay_bodies, delete_clay_body, list_recipes
 from ui.error_reporting import report_write_failure
 from ui.clay_body_dialog import ClayBodyDialog
@@ -43,6 +54,13 @@ COL_COE = 4
 COL_RECIPE = 5
 COL_NOTES = 6
 
+NO_ANALYSIS_HINT = (
+    "Select a clay body with a linked recipe to see its analysis and vitrification advice."
+)
+NO_GLAZE_HINT = (
+    "Select a saved glaze to compare its COE with this clay body and see fit suggestions."
+)
+
 
 class ClayBodiesScreen(QWidget):
     changed = Signal()
@@ -52,6 +70,8 @@ class ClayBodiesScreen(QWidget):
         self._conn = conn
         self._bodies = []
         self._recipe_names: dict[int, str] = {}
+        self._current_position: Optional[FabbriFioriPosition] = None
+        self._current_glaze_advice: Optional[GlazeFitAdvice] = None
 
         add_btn = QPushButton("+ Add clay body…", self)
         add_btn.clicked.connect(self._on_add_clicked)
@@ -93,6 +113,70 @@ class ClayBodiesScreen(QWidget):
         self.diagram_footnote.setWordWrap(True)
         self.diagram_footnote.setStyleSheet("color: #666; font-size: 10px;")
 
+        self.analysis_placeholder = QLabel(NO_ANALYSIS_HINT, self)
+        self.analysis_placeholder.setWordWrap(True)
+        self.analysis_placeholder.setStyleSheet("color: #666; font-style: italic;")
+
+        self.analysis_widget = QWidget(self)
+        self.analysis_widget.setAccessibleName("Clay body analysis")
+        analysis_layout = QVBoxLayout(self.analysis_widget)
+        analysis_layout.setContentsMargins(0, 0, 0, 0)
+        analysis_caveat = QLabel(ANALYSIS_CAVEAT, self.analysis_widget)
+        analysis_caveat.setWordWrap(True)
+        analysis_caveat.setStyleSheet("color: #666; font-size: 10px;")
+        analysis_layout.addWidget(analysis_caveat)
+        self.analysis_labels: dict[str, QLabel] = {}
+        for key, title in ANALYSIS_SECTION_TITLES:
+            analysis_layout.addWidget(QLabel(f"<b>{title}</b>", self.analysis_widget))
+            label = QLabel(self.analysis_widget)
+            label.setWordWrap(True)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            analysis_layout.addWidget(label)
+            self.analysis_labels[key] = label
+
+        analysis_layout.addWidget(
+            QLabel("<b>Better vitrification at cone 6 and cone 10</b>", self.analysis_widget)
+        )
+        analysis_layout.addWidget(QLabel("<b>Cone 6</b>", self.analysis_widget))
+        self.cone6_label = QLabel(self.analysis_widget)
+        self.cone6_label.setWordWrap(True)
+        self.cone6_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        analysis_layout.addWidget(self.cone6_label)
+        analysis_layout.addWidget(QLabel("<b>Cone 10</b>", self.analysis_widget))
+        self.cone10_label = QLabel(self.analysis_widget)
+        self.cone10_label.setWordWrap(True)
+        self.cone10_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        analysis_layout.addWidget(self.cone10_label)
+
+        self.whiteness_heading = QLabel(
+            "<b>Whiter fired body (white stoneware field)</b>", self.analysis_widget
+        )
+        self.whiteness_label = QLabel(self.analysis_widget)
+        self.whiteness_label.setWordWrap(True)
+        self.whiteness_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        analysis_layout.addWidget(self.whiteness_heading)
+        analysis_layout.addWidget(self.whiteness_label)
+
+        self.fit_widget = QWidget(self)
+        self.fit_widget.setAccessibleName("Glaze fit advice")
+        fit_layout = QVBoxLayout(self.fit_widget)
+        fit_layout.setContentsMargins(0, 0, 0, 0)
+        fit_layout.addWidget(QLabel("<b>Glaze fit</b>", self.fit_widget))
+        glaze_row = QHBoxLayout()
+        glaze_row.addWidget(QLabel("Glaze:", self.fit_widget))
+        self.glaze_combo = QComboBox(self.fit_widget)
+        self.glaze_combo.setAccessibleName("Glaze for fit advice")
+        self.glaze_combo.setAccessibleDescription(
+            "Pick a saved recipe to compare its estimated COE with this clay body."
+        )
+        self.glaze_combo.currentIndexChanged.connect(self._on_glaze_changed)
+        glaze_row.addWidget(self.glaze_combo, 1)
+        fit_layout.addLayout(glaze_row)
+        self.glaze_fit_label = QLabel(self.fit_widget)
+        self.glaze_fit_label.setWordWrap(True)
+        self.glaze_fit_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        fit_layout.addWidget(self.glaze_fit_label)
+
         layout = QVBoxLayout(self)
         layout.addLayout(header_row)
         layout.addWidget(self.count_label)
@@ -101,6 +185,9 @@ class ClayBodiesScreen(QWidget):
         layout.addWidget(self.diagram_chart)
         layout.addWidget(self.diagram_caption)
         layout.addWidget(self.diagram_footnote)
+        layout.addWidget(self.analysis_placeholder)
+        layout.addWidget(self.analysis_widget)
+        layout.addWidget(self.fit_widget)
 
         self.refresh()
 
@@ -109,6 +196,7 @@ class ClayBodiesScreen(QWidget):
         self._bodies = bodies
         recipes = list_recipes(self._conn)
         self._recipe_names = {recipe.id: recipe.name for recipe in recipes}
+        self._refresh_glaze_combo(recipes)
         self.count_label.setText(f"{len(bodies)} clay bod{'y' if len(bodies) == 1 else 'ies'}")
 
         wanted_id = select_id
@@ -155,6 +243,17 @@ class ClayBodiesScreen(QWidget):
         self.table.blockSignals(False)
         self._update_diagram()
 
+    def _refresh_glaze_combo(self, recipes) -> None:
+        previous = self.glaze_combo.currentData()
+        self.glaze_combo.blockSignals(True)
+        self.glaze_combo.clear()
+        self.glaze_combo.addItem("(select a glaze…)", None)
+        for recipe in sorted(recipes, key=lambda item: item.name.lower()):
+            self.glaze_combo.addItem(recipe.name, recipe.id)
+        index = self.glaze_combo.findData(previous)
+        self.glaze_combo.setCurrentIndex(index if index >= 0 else 0)
+        self.glaze_combo.blockSignals(False)
+
     def _selected_body_id(self) -> Optional[int]:
         row = self.table.currentRow()
         if 0 <= row < len(self._bodies):
@@ -191,9 +290,70 @@ class ClayBodiesScreen(QWidget):
                 )
                 if position.warnings:
                     text += " " + " ".join(position.warnings)
+        self._current_position = (
+            position if position is not None and position.in_triangle else None
+        )
         self.diagram_chart.set_position(position)
         self.diagram_caption.setText(text)
         self.diagram_chart.setAccessibleDescription(text)
+        self._update_analysis(body, position)
+
+    def _update_analysis(self, body, position: Optional[FabbriFioriPosition]) -> None:
+        if body is None or position is None or not position.in_triangle:
+            self._current_glaze_advice = None
+            self.analysis_placeholder.setVisible(True)
+            if position is not None and position.warnings:
+                self.analysis_placeholder.setText(
+                    " ".join(position.warnings)
+                    + " Analysis needs a clay body inside the diagram."
+                )
+            else:
+                self.analysis_placeholder.setText(NO_ANALYSIS_HINT)
+            self.analysis_widget.setVisible(False)
+            self.fit_widget.setVisible(False)
+            self.glaze_fit_label.setText("")
+            return
+
+        advice = analyze_clay_body(position)
+        self.analysis_placeholder.setVisible(False)
+        self.analysis_widget.setVisible(True)
+        for section in advice.sections:
+            label = self.analysis_labels.get(section.key)
+            if label is not None:
+                label.setText(section.text)
+        self.cone6_label.setText(advice.cone6_advice)
+        self.cone10_label.setText(advice.cone10_advice)
+        white = advice.whiteness_advice is not None
+        self.whiteness_heading.setVisible(white)
+        self.whiteness_label.setVisible(white)
+        self.whiteness_label.setText(advice.whiteness_advice or "")
+        self.fit_widget.setVisible(True)
+        self._update_glaze_fit()
+
+    def _update_glaze_fit(self) -> None:
+        body = self._selected_body()
+        position = self._current_position
+        if body is None or body.recipe_id is None or position is None or not position.in_triangle:
+            self._current_glaze_advice = None
+            self.glaze_fit_label.setText("")
+            return
+        glaze_id = self.glaze_combo.currentData()
+        if glaze_id is None:
+            self._current_glaze_advice = None
+            self.glaze_fit_label.setText(NO_GLAZE_HINT)
+            return
+        advice = glaze_fit_advice(
+            self._conn, body.recipe_id, body.coe, glaze_id, position=position
+        )
+        self._current_glaze_advice = advice
+        parts = [advice.summary]
+        parts.extend(advice.suggestions)
+        if advice.caveat:
+            parts.append(advice.caveat)
+        self.glaze_fit_label.setText("\n\n".join(part for part in parts if part))
+
+    def _on_glaze_changed(self, _index: int = 0) -> None:
+        self._update_glaze_fit()
 
     def _other_names_lower(self, excluding_id: Optional[int]) -> set[str]:
         return {cb.name.lower() for cb in list_clay_bodies(self._conn) if cb.id != excluding_id}

@@ -858,6 +858,16 @@ The **Clay Bodies** tab stores your clay bodies: name, COE, firing range, linked
 
 **Fabbri & Fiori diagram.** Select a clay body that has a Recipe. Under the table, the **Fabbri & Fiori diagram** shows the three-way plot of SiO2, Al2O3 and other oxides for that recipe. The left corner is 100% SiO2, the right corner is 50% Al2O3 and the top corner is 50% other oxides. The plot marks three regions: **White stoneware (Germany, England, France)**, **Red stoneware (Italy)** and **Structural ceramic (Cambodia)**. A dot shows where the clay body lands. The line under the chart lists its SiO2, Al2O3 and other oxide percentages and the region it lands in. If it lands in no named region, the line says so. Other oxides are all the remaining oxides in the recipe analysis, such as Fe2O3, TiO2, CaO, MgO, Na2O and K2O. If SiO2 is below 50%, the body is outside the diagram and the line says so. The regions are guide fields after Fabbri & Fiori (1985), with the Cambodia field after Ngun et al. (2011). A clay body with no Recipe shows a hint instead of a dot.
 
+**Clay body analysis.** When the selected clay body lands inside the diagram, the tab shows notes on six topics: vitrification, fired colour, structural stability, strength, firing window and firing atmosphere. The notes use the oxide percentages in the recipe and the region the body lands in. They are a starting guide, not a test result. Fire test bars before you change a working body.
+
+**Better vitrification at cone 6 and cone 10.** Two short sections suggest how to shift the oxide balance for each cone. They cover the flux share, Al2O3 and SiO2, and name common materials to add or cut. The advice follows the body's current position on the plot.
+
+**Whiter fired body.** This section appears only when the clay body lands in the **White stoneware** field. It suggests ways to lower iron (Fe2O3) and titanium (TiO2), which colour the fired body, and to fire in oxidation.
+
+**Glaze fit.** Pick a saved recipe in the **Glaze** list. The tab compares the glaze's estimated COE with the clay body's COE. If you entered a COE for the body, it uses that value. If not, it estimates the body COE from the linked recipe. The tab shows the difference, the risk of crazing or shivering, and steps to change the body mix to improve fit. It also says when a glaze change may be safer. COE values are estimates, not dilatometer readings. Confirm fit with a fired test tile.
+
+Use the scroll bar on the right to reach the sections below the diagram.
+
 The Chemistry tab's **Compare to clay body** uses this list for the
 crazing/shivering check. A clay body with no COE cannot be compared; enter one
 from the supplier or from your own measurement.

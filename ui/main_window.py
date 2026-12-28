@@ -372,6 +372,12 @@ class MainWindow(QMainWindow):
         self.firing_history_panel.heroPhotoChanged.connect(self._on_hero_photo_changed)
 
         self.clay_bodies_screen = ClayBodiesScreen(self.conn, self)
+        # The analysis and fit suggestions under the diagram can outgrow the
+        # tab's height (same reasoning as chem_scroll above) -- wrap so every
+        # section stays reachable.
+        self.clay_bodies_scroll = clay_bodies_scroll = QScrollArea(self)
+        clay_bodies_scroll.setWidgetResizable(True)
+        clay_bodies_scroll.setWidget(self.clay_bodies_screen)
         # The Chemistry tab's "Compare to clay body" picker has its own
         # snapshot of the clay_bodies list (see ChemistryPanel.
         # refresh_clay_bodies) -- keep it in sync on add/edit/delete the
@@ -411,7 +417,7 @@ class MainWindow(QMainWindow):
         side_tabs.addTab(inventory_scroll, "Inventory && Shopping List")
         side_tabs.addTab(self.materials_browser, "Materials Database")
         side_tabs.addTab(self.materials_audit_screen, "Materials Audit")
-        side_tabs.addTab(self.clay_bodies_screen, "Clay Bodies")
+        side_tabs.addTab(self.clay_bodies_scroll, "Clay Bodies")
         side_tabs.addTab(self.buckets_screen, "Glaze Buckets")
         side_tabs.addTab(firing_history_scroll, "Firing History")
         side_tabs.addTab(self.kiln_log_screen, "Kiln Log")

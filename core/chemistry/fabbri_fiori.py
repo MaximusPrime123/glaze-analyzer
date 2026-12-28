@@ -92,11 +92,22 @@ class FabbriFioriPosition:
     in_triangle: bool = False
     regions: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    # The same as-fired oxide weight percentages the position was built from,
+    # normalised to 100, so the advice module can read individual oxides
+    # (Fe2O3, TiO2, fluxes) without recomputing the recipe.
+    oxide_wt_pct: dict[str, float] = field(default_factory=dict)
+    # Region keys ("white", "red", "structural") for the labels above.
+    region_keys: list[str] = field(default_factory=list)
 
 
 def regions_at(al2o3_pct: float, other_pct: float) -> list[str]:
     """Labels of the reference regions that contain this composition."""
     return [region.label for region in REGIONS if region.contains(al2o3_pct, other_pct)]
+
+
+def region_keys_at(al2o3_pct: float, other_pct: float) -> list[str]:
+    """Short keys of the reference regions that contain this composition."""
+    return [region.key for region in REGIONS if region.contains(al2o3_pct, other_pct)]
 
 
 def _unplaced(message: str) -> FabbriFioriPosition:
@@ -129,6 +140,7 @@ def fabbri_fiori_position(umf: UMFResult) -> FabbriFioriPosition:
     pos.sio2_pct = sio2 / total * 100.0
     pos.al2o3_pct = al2o3 / total * 100.0
     pos.other_pct = other / total * 100.0
+    pos.oxide_wt_pct = {oxide: value / total * 100.0 for oxide, value in oxides.items()}
     if pos.sio2_pct < 50.0 - 1e-6:
         return _unplaced(
             f"This recipe has {pos.sio2_pct:.1f}% SiO2. The Fabbri and Fiori triangle starts at 50% SiO2, "
@@ -137,6 +149,7 @@ def fabbri_fiori_position(umf: UMFResult) -> FabbriFioriPosition:
 
     pos.in_triangle = True
     pos.regions = regions_at(pos.al2o3_pct, pos.other_pct)
+    pos.region_keys = region_keys_at(pos.al2o3_pct, pos.other_pct)
     return pos
 
 
