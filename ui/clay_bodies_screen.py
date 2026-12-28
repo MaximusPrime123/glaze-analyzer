@@ -42,13 +42,16 @@ from core.chemistry.clay_body_advice import (
     FitTrialSuggestion,
     GlazeFitAdvice,
     analyze_clay_body,
+    estimated_cone_range,
     glaze_fit_advice,
     preview_fit_change,
 )
 from core.chemistry.fabbri_fiori import FabbriFioriPosition, fabbri_fiori_for_recipe
+from core.clay_body_tests import delete_test, list_tests, test_log_summary
 from core.models import get_recipe, list_clay_bodies, delete_clay_body, list_materials, list_recipes
 from ui.error_reporting import report_write_failure
 from ui.clay_body_dialog import ClayBodyDialog
+from ui.clay_body_test_dialog import ClayBodyTestDialog
 from ui.fabbri_fiori_widget import FabbriFioriWidget
 from ui.table_cells import compact_table, tooltip_cells
 
@@ -80,6 +83,7 @@ class ClayBodiesScreen(QWidget):
         self._current_glaze_advice: Optional[GlazeFitAdvice] = None
         self._fit_trial_suggestion: Optional[FitTrialSuggestion] = None
         self._replace_combo_recipe_id: Optional[int] = None
+        self._test_rows = []
 
         add_btn = QPushButton("+ Add clay body…", self)
         add_btn.clicked.connect(self._on_add_clicked)
@@ -164,6 +168,59 @@ class ClayBodiesScreen(QWidget):
         self.whiteness_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         analysis_layout.addWidget(self.whiteness_heading)
         analysis_layout.addWidget(self.whiteness_label)
+
+        self.test_log_widget = QWidget(self)
+        self.test_log_widget.setAccessibleName("Clay body test log")
+        test_log_layout = QVBoxLayout(self.test_log_widget)
+        test_log_layout.setContentsMargins(0, 0, 0, 0)
+        test_header = QHBoxLayout()
+        test_header.addWidget(QLabel("<b>Clay body test log</b>", self.test_log_widget))
+        test_header.addStretch(1)
+        self.add_test_button = QPushButton("+ Add test…", self.test_log_widget)
+        self.add_test_button.setAccessibleName("Add clay body test")
+        self.add_test_button.clicked.connect(self._on_add_test_clicked)
+        test_header.addWidget(self.add_test_button)
+        self.delete_test_button = QPushButton("Delete selected test", self.test_log_widget)
+        self.delete_test_button.setAccessibleName("Delete selected clay body test")
+        self.delete_test_button.clicked.connect(self._on_delete_test_clicked)
+        self.delete_test_button.setEnabled(False)
+        test_header.addWidget(self.delete_test_button)
+        test_log_layout.addLayout(test_header)
+        test_hint = QLabel(
+            "Record one row per cone. Low water absorption and high density, "
+            "shrinkage, and strength show a mature body.",
+            self.test_log_widget,
+        )
+        test_hint.setWordWrap(True)
+        test_hint.setStyleSheet("color: #666; font-size: 10px;")
+        test_log_layout.addWidget(test_hint)
+        self.test_log_summary = QLabel(self.test_log_widget)
+        self.test_log_summary.setWordWrap(True)
+        self.test_log_summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        test_log_layout.addWidget(self.test_log_summary)
+        self.test_log_table = QTableWidget(0, 5, self.test_log_widget)
+        self.test_log_table.setHorizontalHeaderLabels(
+            [
+                "Cone",
+                "Water absorption (%)",
+                "Fired shrinkage (%)",
+                "Density (g/cm³)",
+                "Strength (MPa)",
+            ]
+        )
+        compact_table(self.test_log_table)
+        self.test_log_table.setColumnWidth(0, 50)
+        self.test_log_table.setColumnWidth(1, 125)
+        self.test_log_table.setColumnWidth(2, 115)
+        self.test_log_table.setColumnWidth(3, 95)
+        self.test_log_table.setColumnWidth(4, 100)
+        self.test_log_table.verticalHeader().setVisible(False)
+        self.test_log_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.test_log_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.test_log_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.test_log_table.itemSelectionChanged.connect(self._update_test_delete_button)
+        self.test_log_table.setMaximumHeight(180)
+        test_log_layout.addWidget(self.test_log_table)
 
         self.fit_widget = QWidget(self)
         self.fit_widget.setAccessibleName("Glaze fit advice")
@@ -274,6 +331,7 @@ class ClayBodiesScreen(QWidget):
         layout.addWidget(self.diagram_footnote)
         layout.addWidget(self.analysis_placeholder)
         layout.addWidget(self.analysis_widget)
+        layout.addWidget(self.test_log_widget)
         layout.addWidget(self.fit_widget)
 
         self.refresh()
@@ -367,6 +425,77 @@ class ClayBodiesScreen(QWidget):
             return self._bodies[row]
         return None
 
+    def _update_test_delete_button(self) -> None:
+        row = self.test_log_table.currentRow()
+        self.delete_test_button.setEnabled(0 <= row < len(self._test_rows))
+
+    def _update_test_log(self, body, position: Optional[FabbriFioriPosition]) -> None:
+        self._test_rows = []
+        self.test_log_table.setRowCount(0)
+        if body is None or body.id is None:
+            self.test_log_widget.setVisible(False)
+            self.test_log_summary.setText("")
+            self._update_test_delete_button()
+            return
+        self.test_log_widget.setVisible(True)
+        tests = list_tests(self._conn, body.id)
+        self._test_rows = tests
+        estimated = (
+            estimated_cone_range(position)
+            if position is not None and position.in_triangle
+            else ""
+        )
+        self.test_log_summary.setText(
+            test_log_summary(tests, estimated, has_recipe=body.recipe_id is not None)
+        )
+        self.test_log_table.setRowCount(len(tests))
+        for row, test in enumerate(tests):
+            values = [
+                test.cone,
+                f"{test.water_absorption:.1f}" if test.water_absorption is not None else "—",
+                f"{test.fired_shrinkage:.1f}" if test.fired_shrinkage is not None else "—",
+                f"{test.density:.2f}" if test.density is not None else "—",
+                f"{test.strength:.1f}" if test.strength is not None else "—",
+            ]
+            for column, value in enumerate(values):
+                self.test_log_table.setItem(row, column, QTableWidgetItem(value))
+        self.test_log_table.resizeRowsToContents()
+        tooltip_cells(self.test_log_table)
+        self._update_test_delete_button()
+
+    def _on_add_test_clicked(self) -> None:
+        body = self._selected_body()
+        if body is None or body.id is None:
+            return
+        dialog = ClayBodyTestDialog(self._conn, body.id, body.name, parent=self)
+        if dialog.exec() and dialog.saved_test is not None:
+            self._update_diagram()
+
+    def _on_delete_test_clicked(self) -> None:
+        row = self.test_log_table.currentRow()
+        if not 0 <= row < len(self._test_rows):
+            return
+        test = self._test_rows[row]
+        cone = test.cone or "this cone"
+        confirm = QMessageBox.question(
+            self,
+            "Delete clay body test",
+            f"Delete the test at {cone}? This cannot be undone.",
+        )
+        if confirm != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            delete_test(self._conn, test.id)
+        except sqlite3.Error as exc:
+            report_write_failure(
+                self,
+                "Couldn't delete clay body test",
+                exc,
+                summary=f"The test at {cone} is still in the log.",
+            )
+            return
+        self._update_diagram()
+
     def _update_diagram(self) -> None:
         body = self._selected_body()
         position = None
@@ -397,6 +526,7 @@ class ClayBodiesScreen(QWidget):
         self.diagram_chart.set_position(position)
         self.diagram_caption.setText(text)
         self.diagram_chart.setAccessibleDescription(text)
+        self._update_test_log(body, position)
         self._update_analysis(body, position)
 
     def _update_analysis(self, body, position: Optional[FabbriFioriPosition]) -> None:

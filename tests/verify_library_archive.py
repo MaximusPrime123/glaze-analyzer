@@ -287,7 +287,7 @@ try:
     print("== importing the same archive twice adds nothing ==")
     counts_before = {
         table: target.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-        for table in ("materials", "recipes", "recipe_items", "recipe_revisions", "firing_tests", "clay_bodies", "firings", "inventory", "projects", "test_records", "limit_sets", "kiln_schedules")
+        for table in ("materials", "recipes", "recipe_items", "recipe_revisions", "firing_tests", "clay_bodies", "clay_body_tests", "firings", "inventory", "projects", "test_records", "limit_sets", "kiln_schedules")
     }
     second = import_archive(target, target_db, archive_path)
     check("the second import adds no recipe", second.recipes_added == 0, str(second.recipes_added))
@@ -389,6 +389,85 @@ try:
     check("and the library still has two loads", same_count == 2, str(same_count))
     same_target.close()
     same.close()
+
+    print("== clay body tests remap to the target body and do not duplicate ==")
+    body_source = seeded_conn("archive_body_tests_source")
+    body_source_dir = data_dir(body_source)
+    body_source.execute("INSERT INTO clay_bodies (name, cone_range, coe) VALUES ('Filler body', '5-6', 60.0)")
+    body_source.execute("INSERT INTO clay_bodies (name, cone_range, coe) VALUES ('Logged body', '6-9', 62.0)")
+    source_logged_id = body_source.execute(
+        "SELECT id FROM clay_bodies WHERE name = 'Logged body'"
+    ).fetchone()["id"]
+    body_source.execute(
+        """
+        INSERT INTO clay_body_tests
+            (clay_body_id, cone, water_absorption, fired_shrinkage, density, strength)
+        VALUES (?, 'cone 6', 12.0, 4.0, 1.9, 12.0)
+        """,
+        (source_logged_id,),
+    )
+    body_source.commit()
+    body_archive = workdir / "body_tests.zip"
+    body_export = export_archive(body_source, body_source_dir / "glaze.db", body_archive)
+    check(
+        "the archive carries the clay body test",
+        body_export.row_counts.get("clay_body_tests") == 1,
+        str(body_export.row_counts.get("clay_body_tests")),
+    )
+
+    body_target_dir = workdir / "body_target"
+    body_target_dir.mkdir()
+    body_target_db = body_target_dir / "data.db"
+    body_target = init_db(body_target_db)
+    body_target.execute("INSERT INTO clay_bodies (name, cone_range, coe) VALUES ('Local body one', '', 60.0)")
+    body_target.execute("INSERT INTO clay_bodies (name, cone_range, coe) VALUES ('Local body two', '', 61.0)")
+    body_target.commit()
+    body_import = import_archive(body_target, body_target_db, body_archive)
+    target_logged_id = body_target.execute(
+        "SELECT id FROM clay_bodies WHERE name = 'Logged body'"
+    ).fetchone()["id"]
+    imported_tests = body_target.execute("SELECT * FROM clay_body_tests").fetchall()
+    check("the clay body test is imported", body_import.clay_body_tests_added == 1, str(body_import.clay_body_tests_added))
+    check(
+        "the test is linked to the imported body's new id",
+        len(imported_tests) == 1
+        and target_logged_id != source_logged_id
+        and imported_tests[0]["clay_body_id"] == target_logged_id,
+        f"source={source_logged_id} target={target_logged_id} tests={[row['clay_body_id'] for row in imported_tests]}",
+    )
+    check(
+        "the imported test keeps its cone and readings",
+        len(imported_tests) == 1
+        and imported_tests[0]["cone"] == "cone 6"
+        and imported_tests[0]["water_absorption"] == 12.0
+        and imported_tests[0]["fired_shrinkage"] == 4.0
+        and imported_tests[0]["density"] == 1.9
+        and imported_tests[0]["strength"] == 12.0,
+        str(dict(imported_tests[0]) if imported_tests else None),
+    )
+    check(
+        "local bodies did not receive the imported test",
+        body_target.execute(
+            """
+            SELECT COUNT(*) FROM clay_body_tests
+            WHERE clay_body_id IN (SELECT id FROM clay_bodies WHERE name LIKE 'Local body%')
+            """
+        ).fetchone()[0] == 0,
+    )
+    check(
+        "the import summary reports the clay body test",
+        "1 clay body test(s)" in body_import.summary(),
+        body_import.summary(),
+    )
+    body_again = import_archive(body_target, body_target_db, body_archive)
+    check(
+        "a second import adds no clay body test",
+        body_again.clay_body_tests_added == 0
+        and body_target.execute("SELECT COUNT(*) FROM clay_body_tests").fetchone()[0] == 1,
+        str(body_again.clay_body_tests_added),
+    )
+    body_target.close()
+    body_source.close()
 
     print("== a non-archive zip is refused, not half-imported ==")
     junk = workdir / "junk.zip"

@@ -82,6 +82,16 @@ try:
         "INSERT INTO firing_tests (recipe_id, firing_id, date_fired, defects) VALUES (?, ?, '2026-11-01', '[]')",
         (recipe_id, firing_id),
     )
+    conn.execute("INSERT INTO clay_bodies (name) VALUES ('Undo body')")
+    body_id = conn.execute("SELECT id FROM clay_bodies WHERE name = 'Undo body'").fetchone()["id"]
+    conn.execute(
+        """
+        INSERT INTO clay_body_tests
+            (clay_body_id, cone, water_absorption, fired_shrinkage, density, strength)
+        VALUES (?, 'cone 6', 5.0, 7.0, 2.1, 30.0)
+        """,
+        (body_id,),
+    )
     conn.commit()
 
     material_count = _count(conn, "materials")
@@ -95,7 +105,7 @@ try:
     check("the point reports how much it holds", points[0].row_count > 0, str(points[0].row_count))
     check(
         "every user table is journalled, not a subset",
-        set(JOURNAL_TABLES) >= {"materials", "recipes", "recipe_items", "firing_tests", "inventory"},
+        set(JOURNAL_TABLES) >= {"materials", "recipes", "recipe_items", "firing_tests", "inventory", "clay_body_tests"},
         str(JOURNAL_TABLES),
     )
 
@@ -115,8 +125,10 @@ try:
         (duplicate, recipe_id, materials[0].id),
     )
     conn.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
+    conn.execute("DELETE FROM clay_bodies WHERE id = ?", (body_id,))
     conn.commit()
     check("the operation actually changed the library", _count(conn, "recipes") == 0, "")
+    check("deleting the body also cleared its test log", _count(conn, "clay_body_tests") == 0, "")
     revisions_after_delete = _count(conn, "recipe_revisions")
     check(
         "deleting the recipe also dropped its revisions (cascade)",
@@ -148,6 +160,18 @@ try:
         "the firing test survived the round trip",
         _count(conn, "firing_tests") == 1,
         str(_count(conn, "firing_tests")),
+    )
+    restored_tests = conn.execute("SELECT * FROM clay_body_tests").fetchall()
+    check(
+        "the clay body test log came back after undo",
+        len(restored_tests) == 1
+        and restored_tests[0]["clay_body_id"] == body_id
+        and restored_tests[0]["cone"] == "cone 6"
+        and restored_tests[0]["water_absorption"] == 5.0
+        and restored_tests[0]["fired_shrinkage"] == 7.0
+        and restored_tests[0]["density"] == 2.1
+        and restored_tests[0]["strength"] == 30.0,
+        str([dict(row) for row in restored_tests]),
     )
     check(
         "inventory came back with its quantity",

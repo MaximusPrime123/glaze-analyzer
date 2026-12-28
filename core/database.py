@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -349,6 +349,24 @@ CREATE TABLE IF NOT EXISTS clay_bodies (
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- ---------------------------------------------------------------------
+-- Clay body test log: one fired bar per row, with the cone it was fired
+-- to and the measured readings used to judge maturity. Deleting a body
+-- deletes its test rows; nothing here is calculated from the chemistry.
+-- ---------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS clay_body_tests (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    clay_body_id        INTEGER NOT NULL REFERENCES clay_bodies(id) ON DELETE CASCADE,
+    cone                TEXT NOT NULL DEFAULT '',        -- e.g. "cone 6"
+    water_absorption    REAL,                             -- weight %
+    fired_shrinkage     REAL,                             -- linear %
+    density             REAL,                             -- g/cm3
+    strength            REAL,                             -- MPa
+    created_at          TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_clay_body_tests_body ON clay_body_tests(clay_body_id, id);
 
 -- ---------------------------------------------------------------------
 -- Firings: one kiln LOAD, which can hold many firing tests.

@@ -41,6 +41,7 @@ PHOTO_PREFIX = "photos/"
 EXPORT_TABLES: tuple[str, ...] = (
     "materials",
     "clay_bodies",
+    "clay_body_tests",
     "firings",
     "projects",
     "recipes",
@@ -94,6 +95,7 @@ class ImportResult:
     limit_sets_added: int = 0
     schedules_added: int = 0
     test_records_added: int = 0
+    clay_body_tests_added: int = 0
     recipe_photos_added: int = 0
     skipped_recipe_names: list[str] = field(default_factory=list)
 
@@ -101,7 +103,7 @@ class ImportResult:
         return (
             f"{self.recipes_added} recipe(s) imported, {self.recipes_skipped} already present, "
             f"{self.materials_added} material(s) added, {self.tests_added} firing test(s), "
-            f"{self.photos_copied} photo(s)"
+            f"{self.photos_copied} photo(s), {self.clay_body_tests_added} clay body test(s)"
         )
 
 
@@ -423,6 +425,38 @@ def import_archive(
                 if row.get("recipe_id"):
                     added_body_recipes[new_body_id] = int(row["recipe_id"])
                 result.bodies_added += 1
+
+            for row in tables.get("clay_body_tests", []):
+                target_body = body_map.get(int(row["clay_body_id"]))
+                if target_body is None:
+                    continue
+                values = {
+                    key: value
+                    for key, value in row.items()
+                    if key not in ("id", "clay_body_id")
+                }
+                values["clay_body_id"] = target_body
+                exists = conn.execute(
+                    """
+                    SELECT 1 FROM clay_body_tests
+                    WHERE clay_body_id = ? AND cone = ?
+                      AND water_absorption IS ? AND fired_shrinkage IS ?
+                      AND density IS ? AND strength IS ?
+                    LIMIT 1
+                    """,
+                    (
+                        target_body,
+                        values.get("cone", ""),
+                        values.get("water_absorption"),
+                        values.get("fired_shrinkage"),
+                        values.get("density"),
+                        values.get("strength"),
+                    ),
+                ).fetchone()
+                if exists:
+                    continue
+                _insert(conn, "clay_body_tests", values)
+                result.clay_body_tests_added += 1
 
             project_map: dict[int, int] = {}
             for row in tables.get("projects", []):

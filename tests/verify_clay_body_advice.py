@@ -38,6 +38,17 @@ from core.chemistry.fabbri_fiori import (
     fabbri_fiori_position,
 )
 from core.chemistry.umf import UMFResult, compute_umf
+from core.clay_body_tests import (
+    ABOVE_RANGE,
+    BELOW_RANGE,
+    IN_RANGE,
+    ClayBodyTest,
+    add_test,
+    cone_relation,
+    delete_test,
+    list_tests,
+    test_log_summary,
+)
 from core.models import (
     ClayBody,
     Material,
@@ -51,6 +62,7 @@ from core.models import (
 )
 from tests.support import seeded_conn
 from ui.clay_bodies_screen import ClayBodiesScreen
+from ui.clay_body_test_dialog import ClayBodyTestDialog
 
 PASS: list[str] = []
 FAIL: list[str] = []
@@ -706,6 +718,139 @@ def test_fit_preview() -> None:
         conn.close()
 
 
+def test_clay_body_tests() -> None:
+    print("== clay body test log ==")
+    conn = seeded_conn("cb_test_log")
+    try:
+        material_id = add_material(
+            conn, Material(id=None, name="Log Body Material", oxide_analysis=dict(WHITE_OXIDES))
+        )
+        recipe_id = save_recipe(
+            conn,
+            Recipe(id=None, name="Log Body Recipe", target_cone="cone 10"),
+            [(material_id, 100.0, "percent", False)],
+        )
+        body_id = add_clay_body(conn, ClayBody(id=None, name="Log Body", recipe_id=recipe_id))
+        bare_id = add_clay_body(conn, ClayBody(id=None, name="Bare Log Body"))
+        estimated = estimated_cone_range(
+            fabbri_fiori_position(compute_umf([(get_material(conn, material_id), 100.0)]))
+        )
+        check("white log body estimates cone 9-10 or higher", estimated == "cone 9-10 or higher", estimated)
+        check("a cone below the estimate is marked below", cone_relation("cone 6", estimated) == BELOW_RANGE)
+        check("a cone inside the estimate is marked in range", cone_relation("cone 10", estimated) == IN_RANGE)
+        check("a cone above a closed range is marked above", cone_relation("cone 10", "cone 6-9") == ABOVE_RANGE)
+        check("a cone at or above an open-ended range stays in range", cone_relation("cone 12", estimated) == IN_RANGE)
+        check("no cone relation is given for unknown text", cone_relation("low", estimated) == "")
+
+        test_10 = ClayBodyTest(
+            id=None,
+            clay_body_id=body_id,
+            cone="cone 10",
+            water_absorption=2.0,
+            fired_shrinkage=8.0,
+            density=2.30,
+            strength=35.0,
+        )
+        test_6 = ClayBodyTest(
+            id=None,
+            clay_body_id=body_id,
+            cone="cone 6",
+            water_absorption=12.0,
+            fired_shrinkage=4.0,
+            density=1.90,
+            strength=12.0,
+        )
+        id_10 = add_test(conn, test_10)
+        id_6 = add_test(conn, test_6)
+        tests = list_tests(conn, body_id)
+        check(
+            "tests are listed from coolest to hottest cone",
+            [test.cone for test in tests] == ["cone 6", "cone 10"],
+            str([test.cone for test in tests]),
+        )
+        stored = tests[-1]
+        check(
+            "a saved test keeps its cone and readings",
+            stored.id == id_10
+            and stored.cone == "cone 10"
+            and stored.water_absorption == 2.0
+            and stored.fired_shrinkage == 8.0
+            and stored.density == 2.30
+            and stored.strength == 35.0,
+            str(stored),
+        )
+        check(
+            "the test summary compares each cone with the estimate",
+            test_log_summary(tests, estimated)
+            == "Estimated firing range: cone 9-10 or higher. "
+            "Tests: cone 6 (below estimated range), cone 10 (in estimated range).",
+            test_log_summary(tests, estimated),
+        )
+        check(
+            "the summary without an estimate asks for a recipe",
+            "Link a recipe" in test_log_summary(tests, ""),
+            test_log_summary(tests, ""),
+        )
+        check(
+            "the summary with a linked recipe and no estimate says the recipe has no range",
+            "linked recipe has no estimated firing range" in test_log_summary(tests, "", has_recipe=True)
+            and "Link a recipe" not in test_log_summary(tests, "", has_recipe=True),
+            test_log_summary(tests, "", has_recipe=True),
+        )
+        check(
+            "the summary with an estimate and no tests says so",
+            test_log_summary([], estimated)
+            == "Estimated firing range: cone 9-10 or higher. No tests logged yet.",
+            test_log_summary([], estimated),
+        )
+
+        for label, invalid, fragment in (
+            ("blank cone", ClayBodyTest(id=None, clay_body_id=body_id, cone="", strength=20.0), "Enter the cone"),
+            ("unknown cone", ClayBodyTest(id=None, clay_body_id=body_id, cone="warm", strength=20.0), "not recognized"),
+            ("no readings", ClayBodyTest(id=None, clay_body_id=body_id, cone="cone 6"), "at least one"),
+            (
+                "absorption over 100%",
+                ClayBodyTest(id=None, clay_body_id=body_id, cone="cone 6", water_absorption=120.0),
+                "between 0 and 100",
+            ),
+            (
+                "zero density",
+                ClayBodyTest(id=None, clay_body_id=body_id, cone="cone 6", density=0.0),
+                "greater than 0",
+            ),
+            (
+                "negative strength",
+                ClayBodyTest(id=None, clay_body_id=body_id, cone="cone 6", strength=-1.0),
+                "cannot be negative",
+            ),
+            (
+                "missing body",
+                ClayBodyTest(id=None, clay_body_id=9999, cone="cone 6", strength=20.0),
+                "saved clay body",
+            ),
+        ):
+            try:
+                add_test(conn, invalid)
+                rejected = False
+                message = ""
+            except ValueError as exc:
+                rejected = True
+                message = str(exc)
+            check(f"invalid test is refused: {label}", rejected and fragment in message, message)
+
+        delete_test(conn, id_6)
+        check(
+            "deleting a test leaves the other test",
+            [test.id for test in list_tests(conn, body_id)] == [id_10],
+        )
+        add_test(conn, ClayBodyTest(id=None, clay_body_id=bare_id, cone="cone 6", strength=10.0))
+        conn.execute("DELETE FROM clay_bodies WHERE id = ?", (bare_id,))
+        conn.commit()
+        check("deleting a clay body deletes its test log", list_tests(conn, bare_id) == [])
+    finally:
+        conn.close()
+
+
 def test_ui() -> None:
     print("== UI: Clay Bodies analysis, cone advice, whiteness and glaze picker ==")
     app = QApplication.instance() or QApplication([])
@@ -738,11 +883,70 @@ def test_ui() -> None:
                 (silica.id, 15.0, "percent", False),
             ],
         )
-        add_clay_body(conn, ClayBody(id=None, name="White Body", recipe_id=white_recipe))
+        white_id = add_clay_body(conn, ClayBody(id=None, name="White Body", recipe_id=white_recipe))
         add_clay_body(conn, ClayBody(id=None, name="Swap Body", recipe_id=swap_recipe))
         add_clay_body(conn, ClayBody(id=None, name="Red Body", recipe_id=red_recipe))
-        add_clay_body(conn, ClayBody(id=None, name="Bare Body"))
+        bare_id = add_clay_body(conn, ClayBody(id=None, name="Bare Body"))
         add_clay_body(conn, ClayBody(id=None, name="Entered COE Body", coe=60.0, recipe_id=red_recipe))
+        add_test(
+            conn,
+            ClayBodyTest(
+                id=None,
+                clay_body_id=white_id,
+                cone="cone 6",
+                water_absorption=12.0,
+                fired_shrinkage=4.0,
+                density=1.90,
+                strength=12.0,
+            ),
+        )
+        add_test(
+            conn,
+            ClayBodyTest(
+                id=None,
+                clay_body_id=white_id,
+                cone="cone 10",
+                water_absorption=2.0,
+                fired_shrinkage=8.0,
+                density=2.30,
+                strength=35.0,
+            ),
+        )
+        add_test(
+            conn,
+            ClayBodyTest(id=None, clay_body_id=bare_id, cone="cone 6", water_absorption=5.0),
+        )
+
+        dialog = ClayBodyTestDialog(conn, white_id, "White Body")
+        dialog.cone_edit.setText("cone 8")
+        dialog.water_absorption_edit.setText("4.5")
+        dialog.fired_shrinkage_edit.setText("7,0")
+        dialog.strength_edit.setText("25")
+        dialog._on_accept()
+        check(
+            "the test dialog saves a partial reading",
+            dialog.saved_test is not None
+            and dialog.saved_test.cone == "cone 8"
+            and dialog.saved_test.water_absorption == 4.5
+            and dialog.saved_test.fired_shrinkage == 7.0
+            and dialog.saved_test.density is None
+            and dialog.saved_test.strength == 25.0,
+            str(dialog.saved_test),
+        )
+        if dialog.saved_test is not None and dialog.saved_test.id is not None:
+            delete_test(conn, dialog.saved_test.id)
+        dialog.close()
+        bad_dialog = ClayBodyTestDialog(conn, white_id, "White Body")
+        bad_dialog.cone_edit.setText("cone 6")
+        bad_dialog._on_accept()
+        check(
+            "the test dialog rejects a reading with no measurements",
+            bad_dialog.saved_test is None
+            and not bad_dialog.error_label.isHidden()
+            and "at least one" in bad_dialog.error_label.text(),
+            bad_dialog.error_label.text(),
+        )
+        bad_dialog.close()
 
         screen = ClayBodiesScreen(conn)
         screen.resize(560, 900)
@@ -759,6 +963,26 @@ def test_ui() -> None:
 
         select("White Body")
         check("white body analysis is shown", not screen.analysis_widget.isHidden())
+        check("test log shows for the selected body", not screen.test_log_widget.isHidden())
+        check(
+            "test log lists entries from cool to hot with readings",
+            screen.test_log_table.rowCount() == 2
+            and screen.test_log_table.item(0, 0).text() == "cone 6"
+            and screen.test_log_table.item(1, 0).text() == "cone 10"
+            and [screen.test_log_table.item(0, column).text() for column in range(1, 5)]
+            == ["12.0", "4.0", "1.90", "12.0"]
+            and [screen.test_log_table.item(1, column).text() for column in range(1, 5)]
+            == ["2.0", "8.0", "2.30", "35.0"],
+            str([[screen.test_log_table.item(row, column).text() for column in range(5)] for row in range(screen.test_log_table.rowCount())]),
+        )
+        check(
+            "test log compares cones with the estimated firing range",
+            "Estimated firing range: cone 9-10 or higher" in screen.test_log_summary.text()
+            and "cone 6 (below estimated range)" in screen.test_log_summary.text()
+            and "cone 10 (in estimated range)" in screen.test_log_summary.text(),
+            screen.test_log_summary.text(),
+        )
+        check("delete test waits for a selected row", not screen.delete_test_button.isEnabled())
         check("white body placeholder is hidden", screen.analysis_placeholder.isHidden())
         check(
             "vitrification label explains the white field",
@@ -968,6 +1192,15 @@ def test_ui() -> None:
         )
 
         select("Bare Body")
+        check("test log stays visible for a body with no recipe", not screen.test_log_widget.isHidden() and screen.test_log_table.rowCount() == 1)
+        check(
+            "test log without a recipe asks for a recipe to compare",
+            "Link a recipe" in screen.test_log_summary.text(),
+            screen.test_log_summary.text(),
+        )
+        screen.test_log_table.selectRow(0)
+        app.processEvents()
+        check("selecting a test enables delete", screen.delete_test_button.isEnabled())
         check("a body with no recipe hides the analysis", screen.analysis_widget.isHidden())
         check("a body with no recipe hides the fit section", screen.fit_widget.isHidden())
         check("a body with no recipe shows the analysis hint", not screen.analysis_placeholder.isHidden() and "linked recipe" in screen.analysis_placeholder.text(), screen.analysis_placeholder.text())
@@ -984,6 +1217,7 @@ def main() -> int:
     test_analysis()
     test_glaze_fit()
     test_fit_preview()
+    test_clay_body_tests()
     test_ui()
     print()
     print(f"{len(PASS)} passed, {len(FAIL)} failed")
