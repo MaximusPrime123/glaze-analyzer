@@ -224,8 +224,8 @@ itself. Each build also refreshes a **Glaze Analyzer** shortcut on the desktop,
 aimed at the new exe, and a **Glaze Analyzer User Guide** shortcut for the
 rebuilt `USER_GUIDE.pdf` beside the exe. It builds the PDF from `USER_GUIDE.md`
 straight into the package, so the source tree is not changed. `-Smoke` runs the
-packaged exe's schema, tab and dialog check (Add Material, Preferences and stock
-history) against a throwaway database;
+packaged exe's schema, tab, recipe save and dialog check (Add Material,
+Preferences and stock history) against a throwaway database;
 `tools\release_check.ps1` runs every suite first, then that build and smoke
 check.
 
@@ -1465,9 +1465,9 @@ chemistry or firing dialog.
 
 **The packaged app is now testable.** `python main.py --smoke-test` starts
 offscreen against a temp database, asserts schema version and the new tables,
-builds the real window, opens the Add Material dialog, the Preferences dialog
-and the stock history window, and prints
-`SMOKE OK schema=3 tabs=13 dialogs=3`.
+builds the real window, saves a recipe, opens the Inventory, Chemistry and
+Materials Database tabs and the Add Material, Preferences and stock history
+dialogs, and prints `SMOKE OK schema=3 tabs=13 dialogs=3 recipe=ok views=3`.
 `build.ps1 -Smoke` builds and runs the frozen exe against that check, and
 `tools/release_check.ps1` runs the whole suite first, refuses to build if any
 suite is red, then builds and smoke-tests. The packaged build was run this
@@ -2460,7 +2460,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5443 automated checks pass across 95 suites.
+All 5446 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 

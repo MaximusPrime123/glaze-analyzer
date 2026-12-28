@@ -13,10 +13,11 @@ Smoke test (used by build.ps1 -Smoke and tools/release_check.ps1):
     python main.py --smoke-test [--smoke-report PATH]
 
 Opens a throwaway database in the system temp folder, builds the real
-MainWindow against it, checks the schema and the expected tabs, and opens the
-Add Material dialog, the Preferences dialog and the stock history window. It
-never reads or writes data/ beside this file, needs no display, and exits 0
-only if all of that worked. `--smoke-report` additionally writes the same result as
+MainWindow against it, checks the schema and the expected tabs, saves a recipe,
+opens the Inventory, Chemistry and Materials Database tabs and the Add
+Material, Preferences and stock history dialogs. It never reads or writes
+data/ beside this file, needs no display, and exits 0 only if all of that
+worked. `--smoke-report` additionally writes the same result as
 JSON -- the packaged exe is built without a console (`console=False` in
 GlazeAnalyzer.spec), so a file is the only way a build script can read it.
 """
@@ -160,12 +161,62 @@ def smoke_test(report_path: Path | None = None) -> int:
                     material_dialog.close()
                     material_dialog.deleteLater()
 
-                from core.models import list_materials
+                from core.models import get_recipe, list_materials
                 from ui.inventory_history_dialog import InventoryHistoryDialog
 
                 materials = list_materials(window_conn)
                 if not materials:
                     raise RuntimeError("the smoke library has no material for stock history")
+
+                window.editor.name_edit.setText("Smoke test recipe")
+                material_field = window.editor.base_table.cellWidget(
+                    0, window.editor.COL_MATERIAL
+                )
+                material_field.set_material(materials[0])
+                amount_spin = window.editor.base_table.cellWidget(
+                    0, window.editor.COL_AMOUNT
+                )
+                amount_spin.setValue(50.0)
+                window._on_save_recipe()
+                saved_recipe = (
+                    get_recipe(window_conn, window.current_recipe_id)
+                    if window.current_recipe_id is not None
+                    else None
+                )
+                if (
+                    saved_recipe is None
+                    or saved_recipe.name != "Smoke test recipe"
+                    or len(saved_recipe.items) != 1
+                ):
+                    raise RuntimeError("saving a recipe through the window did not write it")
+
+                tabs = window.side_tabs
+                opened: list[str] = []
+                for label, title in (
+                    ("Inventory", "Inventory & Shopping List"),
+                    ("Chemistry", "Chemistry"),
+                    ("Materials database", "Materials Database"),
+                ):
+                    index = next(
+                        (
+                            i
+                            for i in range(tabs.count())
+                            if tabs.tabText(i).replace("&&", "&") == title
+                        ),
+                        -1,
+                    )
+                    if index < 0:
+                        raise RuntimeError(f"the window has no {title} tab")
+                    tabs.setCurrentIndex(index)
+                    app.processEvents()
+                    opened.append(label)
+                if window.inventory_panel.needs_table.columnCount() == 0:
+                    raise RuntimeError("the Inventory tab did not build its table")
+                if window.chem_panel.umf_table.columnCount() == 0:
+                    raise RuntimeError("the Chemistry tab did not build its UMF table")
+                if window.materials_browser.table.rowCount() == 0:
+                    raise RuntimeError("the Materials Database tab shows no materials")
+
                 history_dialog = InventoryHistoryDialog(
                     window_conn, materials[0].id, materials[0].name
                 )
@@ -207,7 +258,7 @@ def smoke_test(report_path: Path | None = None) -> int:
         finally:
             conn.close()
 
-        marker = f"SMOKE OK schema={version} tabs={tab_count} dialogs=3"
+        marker = f"SMOKE OK schema={version} tabs={tab_count} dialogs=3 recipe=ok views=3"
         payload.update(
             {
                 "ok": True,
@@ -218,6 +269,8 @@ def smoke_test(report_path: Path | None = None) -> int:
                 "tables_checked": list(REQUIRED_TABLES),
                 "tabs_checked": list(REQUIRED_TABS),
                 "dialogs_checked": ["Add Material", "Preferences", "Stock history"],
+                "recipe_saved": "Smoke test recipe",
+                "tabs_opened": opened,
             }
         )
         print(marker)

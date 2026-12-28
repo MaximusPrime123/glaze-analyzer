@@ -111,6 +111,22 @@ check(
     str(payload.get("dialogs_checked")),
 )
 check("the marker names the dialog count", "dialogs=3" in result.stdout, result.stdout[-400:])
+check(
+    "the report says a recipe was saved",
+    payload.get("recipe_saved") == "Smoke test recipe",
+    str(payload.get("recipe_saved")),
+)
+check(
+    "the report says the tabs were opened",
+    set(payload.get("tabs_opened") or [])
+    >= {"Inventory", "Chemistry", "Materials database"},
+    str(payload.get("tabs_opened")),
+)
+check(
+    "the marker names the saved recipe and the opened tabs",
+    "recipe=ok" in result.stdout and "views=3" in result.stdout,
+    result.stdout[-400:],
+)
 
 print("== it never touches the live library ==")
 smoke_db = payload.get("database")
