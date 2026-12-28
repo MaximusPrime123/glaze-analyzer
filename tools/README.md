@@ -19,8 +19,8 @@ current directory doesn't matter.
 - **Packaged smoke test** (`build.ps1 -Smoke`): the artifact a user actually
   opens. It catches what source tests cannot -- a module PyInstaller didn't
   bundle (QtPrintSupport, for PDF export), a frozen build whose migration is
-  stale, a window or the Add Material dialog that fails to construct without
-  a display.
+  stale, a window or a dialog (Add Material, Preferences, stock history) that
+  fails to construct without a display.
 
 The packaged exe is built with `console=False`, so it has no stdout. The smoke
 run therefore writes a JSON report (`--smoke-report <path>`) and returns an

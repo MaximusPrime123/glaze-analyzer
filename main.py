@@ -14,8 +14,9 @@ Smoke test (used by build.ps1 -Smoke and tools/release_check.ps1):
 
 Opens a throwaway database in the system temp folder, builds the real
 MainWindow against it, checks the schema and the expected tabs, and opens the
-Add Material dialog. It never reads or writes data/ beside this file, needs no
-display, and exits 0 only if all of that worked. `--smoke-report` additionally writes the same result as
+Add Material dialog, the Preferences dialog and the stock history window. It
+never reads or writes data/ beside this file, needs no display, and exits 0
+only if all of that worked. `--smoke-report` additionally writes the same result as
 JSON -- the packaged exe is built without a console (`console=False` in
 GlazeAnalyzer.spec), so a file is the only way a build script can read it.
 """
@@ -121,6 +122,10 @@ def smoke_test(report_path: Path | None = None) -> int:
             }
             if "firing_id" not in test_columns:
                 raise RuntimeError("firing_tests is missing firing_id (schema v3 not applied)")
+            from core.seed import seed_materials
+
+            seed_materials(conn)
+            conn.commit()
 
             app = QApplication.instance() or QApplication([])
             from ui.main_window import MainWindow
@@ -154,6 +159,46 @@ def smoke_test(report_path: Path | None = None) -> int:
                 finally:
                     material_dialog.close()
                     material_dialog.deleteLater()
+
+                from core.models import list_materials
+                from ui.inventory_history_dialog import InventoryHistoryDialog
+
+                materials = list_materials(window_conn)
+                if not materials:
+                    raise RuntimeError("the smoke library has no material for stock history")
+                history_dialog = InventoryHistoryDialog(
+                    window_conn, materials[0].id, materials[0].name
+                )
+                try:
+                    if not history_dialog.windowTitle().startswith("Stock history"):
+                        raise RuntimeError(
+                            "the stock history window has the wrong title: "
+                            + history_dialog.windowTitle()
+                        )
+                    if not history_dialog.summary_label.text().strip():
+                        raise RuntimeError(
+                            "the stock history window did not fill its summary"
+                        )
+                finally:
+                    history_dialog.close()
+                    history_dialog.deleteLater()
+
+                from ui.preferences_dialog import PreferencesDialog
+
+                preferences_dialog = PreferencesDialog(window.settings)
+                try:
+                    if preferences_dialog.windowTitle() != "Preferences":
+                        raise RuntimeError(
+                            "the Preferences dialog has the wrong title: "
+                            + preferences_dialog.windowTitle()
+                        )
+                    if preferences_dialog.unit_combo.count() == 0:
+                        raise RuntimeError(
+                            "the Preferences dialog did not build its controls"
+                        )
+                finally:
+                    preferences_dialog.close()
+                    preferences_dialog.deleteLater()
             finally:
                 window.close()
                 if window_conn is not None:
@@ -162,7 +207,7 @@ def smoke_test(report_path: Path | None = None) -> int:
         finally:
             conn.close()
 
-        marker = f"SMOKE OK schema={version} tabs={tab_count} dialog=ok"
+        marker = f"SMOKE OK schema={version} tabs={tab_count} dialogs=3"
         payload.update(
             {
                 "ok": True,
@@ -172,7 +217,7 @@ def smoke_test(report_path: Path | None = None) -> int:
                 "database": str(db_path),
                 "tables_checked": list(REQUIRED_TABLES),
                 "tabs_checked": list(REQUIRED_TABS),
-                "dialog_checked": "Add Material",
+                "dialogs_checked": ["Add Material", "Preferences", "Stock history"],
             }
         )
         print(marker)

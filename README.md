@@ -224,8 +224,8 @@ itself. Each build also refreshes a **Glaze Analyzer** shortcut on the desktop,
 aimed at the new exe, and a **Glaze Analyzer User Guide** shortcut for the
 rebuilt `USER_GUIDE.pdf` beside the exe. It builds the PDF from `USER_GUIDE.md`
 straight into the package, so the source tree is not changed. `-Smoke` runs the
-packaged exe's schema, tab and Add Material dialog check against a throwaway
-database;
+packaged exe's schema, tab and dialog check (Add Material, Preferences and stock
+history) against a throwaway database;
 `tools\release_check.ps1` runs every suite first, then that build and smoke
 check.
 
@@ -1465,8 +1465,9 @@ chemistry or firing dialog.
 
 **The packaged app is now testable.** `python main.py --smoke-test` starts
 offscreen against a temp database, asserts schema version and the new tables,
-builds the real window, opens the Add Material dialog, and prints
-`SMOKE OK schema=3 tabs=13 dialog=ok`.
+builds the real window, opens the Add Material dialog, the Preferences dialog
+and the stock history window, and prints
+`SMOKE OK schema=3 tabs=13 dialogs=3`.
 `build.ps1 -Smoke` builds and runs the frozen exe against that check, and
 `tools/release_check.ps1` runs the whole suite first, refuses to build if any
 suite is red, then builds and smoke-tests. The packaged build was run this
