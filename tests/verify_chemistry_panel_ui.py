@@ -44,12 +44,13 @@ def main() -> int:
 
     conn = seeded_conn("chemistry_panel_ui")
     try:
-        materials = {m.name: m for m in MaterialsCache(conn).as_dict().values()}
+        cache = MaterialsCache(conn)
+        materials = {m.name: m for m in cache.as_dict().values()}
         custer = materials["Custer Feldspar"]
         epk = materials["EPK Kaolin"]
         silica = materials["Silica"]
 
-        panel = ChemistryPanel(None)
+        panel = ChemistryPanel(None, cache=cache)
         panel.resize(420, 720)
         panel.show()
         app.processEvents()
@@ -101,9 +102,13 @@ def main() -> int:
         )
 
         print("== a material with no oxide analysis ==")
-        from core.models import Material
+        from core.models import Material, add_material
 
-        no_analysis = Material(id=9001, name="Unanalysed Frit", oxide_analysis={})
+        frit_id = add_material(
+            conn, Material(id=None, name="Unanalysed Frit", oxide_analysis={})
+        )
+        cache.refresh()
+        no_analysis = cache.by_id(frit_id)
         panel.update_from_items(
             [(custer, 500.0), (epk, 250.0), (silica, 250.0), (no_analysis, 10.0)]
         )
@@ -120,6 +125,83 @@ def main() -> int:
             "Unanalysed Frit" in panel.warnings_text.toPlainText()
             and "incomplete" in panel.warnings_text.toPlainText(),
             panel.warnings_text.toPlainText(),
+        )
+        bar = panel.missing_analysis_bar
+        check(
+            "the warning has a button that names the unanalysed material",
+            not bar.isHidden()
+            and len(bar.buttons) == 1
+            and "Unanalysed Frit" in bar.buttons[0].text()
+            and bar.buttons[0].accessibleName() == "Add oxide analysis for Unanalysed Frit",
+            str([b.accessibleName() for b in bar.buttons]),
+        )
+        from dataclasses import replace
+        from core.models import update_material
+        import ui.missing_analysis_bar as bar_module
+
+        opened: list[int] = []
+        original_dialog = bar_module.AddMaterialDialog
+
+        class FakeEditDialog:
+            def __init__(self, cache_arg, existing_material=None, parent=None):
+                self._cache = cache_arg
+                self._material = existing_material
+                self.created_material = None
+                opened.append(existing_material.id)
+
+            def exec(self):
+                update_material(
+                    self._cache.conn,
+                    replace(self._material, oxide_analysis={"SiO2": 100.0}),
+                )
+                self._cache.refresh()
+                self.created_material = self._cache.by_id(self._material.id)
+
+        bar_module.AddMaterialDialog = FakeEditDialog
+        try:
+            bar.buttons[0].click()
+        finally:
+            bar_module.AddMaterialDialog = original_dialog
+        app.processEvents()
+        check(
+            "the button opens the material editor for that material",
+            opened == [frit_id],
+            str(opened),
+        )
+        check(
+            "saving the analysis clears the warning and recomputes the page",
+            panel.missing_analysis_label.isHidden()
+            and bar.isHidden()
+            and not bar.buttons
+            and table.rowCount() > 0,
+            panel.missing_analysis_label.text(),
+        )
+        second_frit_id = add_material(
+            conn, Material(id=None, name="Second Unanalysed Frit", oxide_analysis={})
+        )
+        cache.refresh()
+        panel.update_from_items(
+            [(custer, 500.0), (epk, 250.0), (silica, 250.0), (cache.by_id(second_frit_id), 10.0)]
+        )
+        app.processEvents()
+        check(
+            "a second unanalysed material shows its button",
+            not panel.missing_analysis_label.isHidden()
+            and len(panel.missing_analysis_bar.buttons) == 1,
+            str([b.accessibleName() for b in panel.missing_analysis_bar.buttons]),
+        )
+        update_material(
+            conn,
+            replace(cache.by_id(second_frit_id), oxide_analysis={"Na2O": 100.0}),
+        )
+        cache.refresh()
+        app.processEvents()
+        check(
+            "an analysis added elsewhere in the library clears the warning and button",
+            panel.missing_analysis_label.isHidden()
+            and panel.missing_analysis_bar.isHidden()
+            and not panel.missing_analysis_bar.buttons,
+            panel.missing_analysis_label.text(),
         )
         check(
             "the analysed part of the recipe still gives a UMF",

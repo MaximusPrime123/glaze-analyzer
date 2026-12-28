@@ -62,6 +62,7 @@ from core.models import Material, Recipe
 from ui.materials_cache import MaterialsCache
 from ui.material_search_field import MaterialSearchField
 from ui.add_material_dialog import AddMaterialDialog
+from ui.missing_analysis_bar import MissingAnalysisBar
 from ui.unit_conversion import convert
 from ui.specific_gravity_dialog import SpecificGravityDialog
 from ui.recipe_editor_logic import (
@@ -75,7 +76,7 @@ from ui.recipe_editor_logic import (
     validate_rows_for_save,
     rows_to_db_items,
     row_weight_grams,
-    materials_without_analysis,
+    unanalysed_materials,
     missing_analysis_warning,
 )
 from ui.editor_history import (
@@ -266,6 +267,9 @@ class RecipeEditor(QWidget):
         self.analysis_warning_label.setStyleSheet("color: #b35900;")
         self.analysis_warning_label.setVisible(False)
         layout.addWidget(self.analysis_warning_label)
+        self.analysis_fix_bar = MissingAnalysisBar(cache, self)
+        self.analysis_fix_bar.materialEdited.connect(self._on_analysis_edited)
+        layout.addWidget(self.analysis_fix_bar)
 
         self.add_row(self.base_table)  # start with one empty base row for convenience
         self._update_total_labels()
@@ -693,16 +697,23 @@ class RecipeEditor(QWidget):
         """The material library changed; re-check the totals and warnings."""
         self._update_total_labels()
 
+    def _on_analysis_edited(self) -> None:
+        """A warning button saved an analysis; refresh the chemistry too."""
+        self._update_total_labels()
+        self.recipeChanged.emit()
+
     def _update_total_labels(self) -> None:
         rows = self.row_states()
         base_total = base_total_amount(rows)
         addition_total = addition_total_amount(rows)
         combined_total = total_amount(rows)
 
-        missing = materials_without_analysis(rows, self._cache.as_dict())
+        missing_materials = unanalysed_materials(rows, self._cache.as_dict())
+        missing = [m.name for m in missing_materials]
         if missing:
             self.analysis_warning_label.setText(missing_analysis_warning(missing))
         self.analysis_warning_label.setVisible(bool(missing))
+        self.analysis_fix_bar.set_materials(missing_materials)
 
         if self.amount_unit == PERCENT:
             balanced = is_percent_total_balanced(base_total)

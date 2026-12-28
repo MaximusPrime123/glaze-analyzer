@@ -104,23 +104,38 @@ def build_umf_items(
     return items, skipped
 
 
-def materials_without_analysis(
+def unanalysed_materials_from_items(
+    items: list[tuple[Material, float]],
+) -> list[Material]:
+    """Positive-amount materials with no oxide analysis, once each, in order."""
+    materials: list[Material] = []
+    seen: set[int] = set()
+    for material, amount in items:
+        if (
+            material is None
+            or amount <= 0
+            or material.oxide_analysis
+            or material.id in seen
+        ):
+            continue
+        seen.add(material.id)
+        materials.append(material)
+    return materials
+
+
+def unanalysed_materials(
     rows: list[RowState],
     materials_by_id: dict[int, Material],
-) -> list[str]:
-    """Names of used materials that have no oxide analysis on file."""
-    names: list[str] = []
+) -> list[Material]:
+    """Used materials that have no oxide analysis on file, in row order."""
+    items: list[tuple[Material, float]] = []
     for row in rows:
         if row.material_id is None or row.amount <= 0:
             continue
         material = materials_by_id.get(row.material_id)
-        if (
-            material is not None
-            and not material.oxide_analysis
-            and material.name not in names
-        ):
-            names.append(material.name)
-    return names
+        if material is not None:
+            items.append((material, row.amount))
+    return unanalysed_materials_from_items(items)
 
 
 def missing_analysis_warning(names: list[str]) -> str:

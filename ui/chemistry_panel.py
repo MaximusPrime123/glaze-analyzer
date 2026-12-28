@@ -58,7 +58,9 @@ from core.chemistry import (
     check_glaze_body_compatibility,
 )
 from ui.table_cells import compact_table, tooltip_cells
-from ui.recipe_editor_logic import missing_analysis_warning
+from ui.recipe_editor_logic import missing_analysis_warning, unanalysed_materials_from_items
+from ui.materials_cache import MaterialsCache
+from ui.missing_analysis_bar import MissingAnalysisBar
 from ui.chemistry_formatting import (
     NO_MATERIALS_MESSAGE,
     UMF_UNDEFINED_MESSAGE,
@@ -94,9 +96,13 @@ LIMIT_SETTING_KEY = "limits/selected_set_id"
 
 
 class ChemistryPanel(QWidget):
-    def __init__(self, conn=None, parent: Optional[QWidget] = None, settings=None):
+    def __init__(self, conn=None, parent: Optional[QWidget] = None, settings=None, cache=None):
         super().__init__(parent)
         self._conn = conn
+        self._cache = cache if cache is not None else (MaterialsCache(conn, self) if conn is not None else None)
+        if self._cache is not None:
+            self._cache.changed.connect(self._on_materials_cache_changed)
+        self._current_items: list[tuple[Material, float]] = []
         self._current_coe = None  # COEResult, set in update_from_items -- needed to recompute compatibility on demand
         self._current_compat = None  # CompatibilityResult, kept in sync by _update_compatibility()
         self._current_umf = None  # UMFResult, kept so the limits row can re-check on a set change
@@ -110,6 +116,8 @@ class ChemistryPanel(QWidget):
         self.missing_analysis_label.setWordWrap(True)
         self.missing_analysis_label.setStyleSheet("color: #b35900;")
         self.missing_analysis_label.setVisible(False)
+        self.missing_analysis_bar = MissingAnalysisBar(self._cache, self)
+        self.missing_analysis_bar.materialEdited.connect(self._on_material_edited)
 
         # -- second row of tabs: Summary | Warnings --------------------------------
         self.detail_tabs = QTabWidget(self)
@@ -233,6 +241,7 @@ class ChemistryPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(self.placeholder_label)
         layout.addWidget(self.missing_analysis_label)
+        layout.addWidget(self.missing_analysis_bar)
         layout.addWidget(self.detail_tabs)
         layout.addWidget(QLabel("<b>UMF (flux-normalized to 1.0)</b>", self))
         layout.addWidget(self.umf_table, stretch=1)
@@ -425,31 +434,50 @@ class ChemistryPanel(QWidget):
         self.warnings_text.setPlainText("")
         self._show_missing_analysis([])
 
-    def _show_missing_analysis(self, names: list[str]) -> None:
+    def _show_missing_analysis(self, materials: list[Material]) -> None:
+        names = [m.name for m in materials]
         if names:
             self.missing_analysis_label.setText(missing_analysis_warning(names))
         self.missing_analysis_label.setVisible(bool(names))
+        self.missing_analysis_bar.set_materials(materials)
+
+    def _on_material_edited(self) -> None:
+        """An analysis was saved from this panel; recompute the page."""
+        self._refresh_current_items(force=True)
+
+    def _on_materials_cache_changed(self) -> None:
+        """The library changed elsewhere; refresh only when an analysis did."""
+        self._refresh_current_items(force=False)
+
+    def _refresh_current_items(self, force: bool) -> None:
+        if not self._current_items or self._cache is None:
+            return
+        by_id = self._cache.as_dict()
+        changed = force
+        items: list[tuple[Material, float]] = []
+        for material, amount in self._current_items:
+            fresh = by_id.get(material.id, material)
+            if fresh.name != material.name or fresh.oxide_analysis != material.oxide_analysis:
+                changed = True
+            items.append((fresh, amount))
+        if changed:
+            self.update_from_items(items)
 
     def update_from_items(self, items: list[tuple[Material, float]]) -> None:
+        self._current_items = list(items)
         if not items:
             self._set_empty_state(NO_MATERIALS_MESSAGE)
             return
 
-        missing: list[str] = []
-        for material, amount in items:
-            if (
-                amount > 0
-                and not material.oxide_analysis
-                and material.name not in missing
-            ):
-                missing.append(material.name)
-        self._show_missing_analysis(missing)
+        missing_materials = unanalysed_materials_from_items(items)
+        missing = [m.name for m in missing_materials]
+        self._show_missing_analysis(missing_materials)
         missing_note = missing_analysis_warning(missing) if missing else ""
 
         umf = compute_umf(items)
         if not umf.flux and not umf.r2o3 and not umf.ro2:
             self._set_empty_state(UMF_UNDEFINED_MESSAGE)
-            self._show_missing_analysis(missing)
+            self._show_missing_analysis(missing_materials)
             notes = ([missing_note] if missing_note else []) + list(umf.warnings)
             self.warnings_text.setPlainText(
                 "\n".join(f"• {w}" for w in notes) or NO_WARNINGS_MESSAGE

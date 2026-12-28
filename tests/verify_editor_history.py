@@ -304,14 +304,83 @@ def check_missing_analysis_warning(cache: MaterialsCache) -> None:
     )
 
     first_field(editor).select_material(no_analysis)
+    second_id = add_material(
+        cache.conn,
+        Material(id=None, name="Second Raw Clay No Analysis", oxide_analysis={}),
+    )
+    cache.refresh()
+    editor.add_row(editor.base_table)
+    editor.base_table.cellWidget(1, editor.COL_MATERIAL).select_material(cache.by_id(second_id))
+    editor.base_table.cellWidget(1, editor.COL_AMOUNT).setValue(10.0)
     check(
-        "the warning returns for the unanalysed material",
-        not editor.analysis_warning_label.isHidden(),
+        "the warning returns and names both unanalysed materials",
+        not editor.analysis_warning_label.isHidden()
+        and "Raw Clay No Analysis" in editor.analysis_warning_label.text()
+        and "Second Raw Clay No Analysis" in editor.analysis_warning_label.text(),
         editor.analysis_warning_label.text(),
     )
+    bar = editor.analysis_fix_bar
+    check(
+        "the warning has one named button for each unanalysed material",
+        not bar.isHidden()
+        and len(bar.buttons) == 2
+        and bar.buttons[0].accessibleName() == "Add oxide analysis for Raw Clay No Analysis"
+        and bar.buttons[1].accessibleName()
+        == "Add oxide analysis for Second Raw Clay No Analysis",
+        str([b.accessibleName() for b in bar.buttons]),
+    )
+
     from dataclasses import replace
     from core.models import update_material
+    import ui.missing_analysis_bar as bar_module
 
+    opened: list[int] = []
+    original_dialog = bar_module.AddMaterialDialog
+
+    class FakeEditDialog:
+        def __init__(self, cache_arg, existing_material=None, parent=None):
+            self._cache = cache_arg
+            self._material = existing_material
+            self.created_material = None
+            opened.append(existing_material.id)
+
+        def exec(self):
+            update_material(
+                self._cache.conn,
+                replace(self._material, oxide_analysis={"SiO2": 100.0}),
+            )
+            self._cache.refresh()
+            self.created_material = self._cache.by_id(self._material.id)
+
+    bar_module.AddMaterialDialog = FakeEditDialog
+    try:
+        bar.buttons[0].click()
+    finally:
+        bar_module.AddMaterialDialog = original_dialog
+    check(
+        "the button opens the material editor for that material",
+        opened == [new_id],
+        str(opened),
+    )
+    check(
+        "saving one analysis leaves the other warning and button",
+        not editor.analysis_warning_label.isHidden()
+        and "Second Raw Clay No Analysis" in editor.analysis_warning_label.text()
+        and len(bar.buttons) == 1,
+        editor.analysis_warning_label.text(),
+    )
+    bar_module.AddMaterialDialog = FakeEditDialog
+    try:
+        bar.buttons[0].click()
+    finally:
+        bar_module.AddMaterialDialog = original_dialog
+    check(
+        "saving the last analysis clears the warning and the buttons",
+        editor.analysis_warning_label.isHidden()
+        and bar.isHidden()
+        and not bar.buttons,
+        editor.analysis_warning_label.text(),
+    )
     update_material(cache.conn, replace(no_analysis, oxide_analysis={"SiO2": 100.0}))
     cache.refresh()
     check(

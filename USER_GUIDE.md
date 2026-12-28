@@ -825,8 +825,10 @@ mapping and mode.
 
 A material with no oxide analysis adds nothing to the chemistry. When a recipe
 uses one, the recipe editor and the Chemistry page show an orange warning that
-names the material, and the Chemistry **Warnings** tab repeats it. Add the
-oxides to the material to clear the warning.
+names the material, and the Chemistry **Warnings** tab repeats it. Each
+unanalysed material in the warning has a button, for example **Add analysis
+for Ball Clay**. Press the button to open the material editor for that
+material. Save the oxides to clear the warning.
 
 **Tools → Import the bundled material list…** opens the Ceramic_materials.xlsx
 file that comes with the program in the same preview. The list is optional:

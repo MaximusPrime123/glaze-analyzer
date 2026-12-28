@@ -328,7 +328,7 @@ class MainWindow(QMainWindow):
         editor_scroll.setWidgetResizable(True)
         editor_scroll.setWidget(editor_container)
 
-        self.chem_panel = ChemistryPanel(self.conn, self)
+        self.chem_panel = ChemistryPanel(self.conn, self, cache=self.cache)
         self.chem_scroll = chem_scroll = QScrollArea(self)
         chem_scroll.setWidgetResizable(True)
         chem_scroll.setWidget(self.chem_panel)
