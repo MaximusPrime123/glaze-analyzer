@@ -23,7 +23,7 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QDialog
 
 from ui_dialog_support import table_state
 
@@ -209,6 +209,48 @@ def run():
         check("its rows are gone from the table", all(
             screen.table.item(row, 1).text() != "Bad Total" for row in range(screen.table.rowCount())
         ))
+
+        print("== material form warnings show before saving ==")
+        total_warning_dialog = AddMaterialDialog(cache, parent=None)
+        total_warning_dialog.name_edit.setText("Low Total Clay")
+        total_warning_dialog.oxide_table.cellWidget(0, 0).setCurrentText("SiO2")
+        total_warning_dialog.oxide_table.cellWidget(0, 1).setValue(50.0)
+        check(
+            "an oxide total outside the usual range warns while editing",
+            total_warning_dialog.warning_label.isVisibleTo(total_warning_dialog)
+            and "outside the usual" in total_warning_dialog.warning_label.text()
+            and "50.0%" in total_warning_dialog.warning_label.text(),
+            total_warning_dialog.warning_label.text(),
+        )
+        total_warning_dialog._on_accept()
+        saved_low = total_warning_dialog.created_material
+        check(
+            "a warning does not block the save",
+            total_warning_dialog.result() == QDialog.DialogCode.Accepted
+            and saved_low is not None
+            and saved_low.name == "Low Total Clay"
+            and close(saved_low.oxide_analysis.get("SiO2", 0.0), 50.0, 0.01),
+            f"result={total_warning_dialog.result()} saved={saved_low!r}",
+        )
+
+        empty_warning_dialog = AddMaterialDialog(cache, parent=None)
+        empty_warning_dialog.name_edit.setText("No Analysis Frit")
+        check(
+            "an empty analysis warns while editing",
+            empty_warning_dialog.warning_label.isVisibleTo(empty_warning_dialog)
+            and "No oxide analysis entered" in empty_warning_dialog.warning_label.text(),
+            empty_warning_dialog.warning_label.text(),
+        )
+        empty_warning_dialog._on_accept()
+        saved_empty = empty_warning_dialog.created_material
+        check(
+            "the empty-analysis warning does not block the save",
+            empty_warning_dialog.result() == QDialog.DialogCode.Accepted
+            and saved_empty is not None
+            and saved_empty.name == "No Analysis Frit"
+            and saved_empty.oxide_analysis == {},
+            f"result={empty_warning_dialog.result()} saved={saved_empty!r}",
+        )
 
         print("== compound helper in AddMaterialDialog (offscreen) ==")
         dialog = AddMaterialDialog(cache, parent=None)

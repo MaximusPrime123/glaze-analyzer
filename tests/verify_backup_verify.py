@@ -277,9 +277,27 @@ try:
         Material(id=None, name="Marker added after the backup", oxide_analysis={"SiO2": 50.0}),
     )
     check("the marker exists before restoring", get_material_by_name(conn, "Marker added after the backup") is not None, "")
-    dialog.confirm = lambda message: True
     restored: list[str] = []
     dialog.restored.connect(lambda path: restored.append(path))
+
+    # An unsaved-changes guard that refuses must stop the restore before the
+    # confirmation question or any database change.
+    guard_calls: list[int] = []
+    confirm_calls: list[int] = []
+    dialog.before_restore = lambda: (guard_calls.append(1), False)[1]
+    dialog.confirm = lambda message: (confirm_calls.append(1), True)[1]
+    dialog.restore_selected()
+    check("the pre-restore guard is asked", len(guard_calls) == 1, str(guard_calls))
+    check("a refused guard stops the restore before confirmation", confirm_calls == [], str(confirm_calls))
+    check("a refused guard emits no restored signal", restored == [], str(restored))
+    check(
+        "a refused guard leaves the library alone",
+        get_material_by_name(conn, "Marker added after the backup") is not None,
+        "",
+    )
+
+    dialog.before_restore = lambda: True
+    dialog.confirm = lambda message: True
     dialog.restore_selected()
     check("the restore is reported", bool(restored), str(restored))
     check(

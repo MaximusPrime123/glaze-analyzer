@@ -51,6 +51,7 @@ from core.models import (
     add_firing_test,
     add_material,
     add_recipe,
+    apply_tag,
     get_firing_test,
     get_material,
     get_material_by_name,
@@ -59,6 +60,7 @@ from core.models import (
     list_firing_tests,
     list_inventory,
     list_recipes,
+    remove_tag_from_recipes,
     save_recipe,
     set_recipe_hero_photo,
     upsert_inventory,
@@ -1298,6 +1300,52 @@ def run() -> bool:
             duplicate.name if duplicate else "none",
         )
         check("the duplicate carries the tags", duplicate is not None and duplicate.tags == "matte,cone 6")
+
+        print("== tag manager syncs saved tags into a dirty editor ==")
+
+        tag_sync_win = main_window.MainWindow(db_path=db_path)
+        windows.append(tag_sync_win)
+        tag_sync_win.editor.mark_clean()
+        select_recipe(tag_sync_win, rid)
+        tag_sync_win.editor.notes_edit.setPlainText("Unsaved note kept by the editor")
+        check("the editor is dirty before the tag manager opens", tag_sync_win.editor.is_modified())
+
+        class FakeTagManager:
+            def __init__(self, conn, parent=None):
+                self.conn = conn
+
+            def exec(self) -> int:
+                apply_tag(self.conn, [rid], "studio")
+                return 1
+
+        patch(main_window, "TagManagerDialog", FakeTagManager)
+        tag_sync_win._on_open_tag_manager()
+        check(
+            "the dirty editor takes the tags the tag manager saved",
+            "studio" in tag_sync_win.editor.tags_edit.text(),
+            tag_sync_win.editor.tags_edit.text(),
+        )
+        check(
+            "syncing tags keeps the other unsaved edit",
+            tag_sync_win.editor.notes_edit.toPlainText() == "Unsaved note kept by the editor",
+            tag_sync_win.editor.notes_edit.toPlainText(),
+        )
+        check("the dirty editor stays dirty after syncing tags", tag_sync_win.editor.is_modified())
+
+        FakeMessageBox.reset()
+        tag_sync_win._on_save_recipe()
+        saved_recipe = get_recipe(conn, rid)
+        check(
+            "saving the dirty editor keeps both the synced tags and the note",
+            saved_recipe is not None
+            and "studio" in saved_recipe.tags
+            and saved_recipe.notes == "Unsaved note kept by the editor",
+            f"tags={saved_recipe.tags if saved_recipe else None!r} "
+            f"notes={saved_recipe.notes if saved_recipe else None!r}",
+        )
+        remove_tag_from_recipes(conn, [rid], "studio")
+        conn.execute("UPDATE recipes SET notes = '' WHERE id = ?", (rid,))
+        conn.commit()
 
         print("== export, history and off-machine backup ==")
 

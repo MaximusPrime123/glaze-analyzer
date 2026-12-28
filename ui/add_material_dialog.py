@@ -297,6 +297,13 @@ class AddMaterialDialog(ScreenFittingDialog):
         self.warning_label.setWordWrap(True)
         self.warning_label.setVisible(False)
 
+        # Warnings are shown while the form is being filled in, so they are
+        # read before OK saves the material and closes the dialog. Saving is
+        # still not blocked: warnings never stop the write.
+        self.name_edit.textChanged.connect(self._update_total_label)
+        self.loi_spin.valueChanged.connect(self._update_total_label)
+        self.loi_enabled.toggled.connect(self._update_total_label)
+
         # New manual entries are always unverified, per Phase 3 spec --
         # no user control over that. Editing an existing material is
         # different: silently downgrading an already-verified (e.g.
@@ -489,6 +496,8 @@ class AddMaterialDialog(ScreenFittingDialog):
             oxide_combo.setCurrentIndex(-1)
         self.oxide_table.setCellWidget(row, 0, oxide_combo)
 
+        oxide_combo.currentTextChanged.connect(self._update_total_label)
+
         weight_spin = QDoubleSpinBox(self.oxide_table)
         weight_spin.setRange(0.0, 100.0)
         weight_spin.setDecimals(2)
@@ -519,10 +528,39 @@ class AddMaterialDialog(ScreenFittingDialog):
                 entries.append(OxideEntry(oxide=oxide, weight_pct=weight))
         return entries
 
+    def _other_material_names_lower(self) -> set[str]:
+        other_materials = [
+            m for m in self._cache.materials
+            if self._existing_material is None or m.id != self._existing_material.id
+        ]
+        return {m.name.lower() for m in other_materials} | {
+            a.lower() for m in other_materials for a in m.aliases
+        }
+
     def _update_total_label(self) -> None:
-        total = sum(e.weight_pct for e in self._oxide_entries())
+        entries = self._oxide_entries()
+        total = sum(e.weight_pct for e in entries)
         loi = self.loi_spin.value() if self.loi_enabled.isChecked() else 0.0
         self.total_label.setText(f"Oxide total: {total:.1f}%  +  LOI: {loi:.1f}%  =  {total + loi:.1f}%")
+        self._refresh_warnings(entries, loi if self.loi_enabled.isChecked() else None)
+
+    def _refresh_warnings(self, entries: list[OxideEntry], loi: Optional[float]) -> None:
+        """Show the form's non-blocking warnings while the user is editing."""
+        if not self.name_edit.text().strip() and not entries:
+            self.warning_label.setVisible(False)
+            return
+        result = validate_new_material(
+            name=self.name_edit.text().strip(),
+            category=self.category_combo.currentText().strip(),
+            oxide_entries=entries,
+            loi=loi,
+            existing_names_lower=self._other_material_names_lower(),
+        )
+        if result.errors or not result.warnings:
+            self.warning_label.setVisible(False)
+            return
+        self.warning_label.setText("\n".join(f"• {w}" for w in result.warnings))
+        self.warning_label.setVisible(True)
 
     # -- save ----------------------------------------------------------------
 
@@ -538,20 +576,12 @@ class AddMaterialDialog(ScreenFittingDialog):
         # check -- otherwise saving an edit without renaming it (or
         # renaming it to one of its own existing aliases) would falsely
         # flag it as colliding with itself.
-        other_materials = [
-            m for m in self._cache.materials
-            if self._existing_material is None or m.id != self._existing_material.id
-        ]
-        existing_lower = {m.name.lower() for m in other_materials} | {
-            a.lower() for m in other_materials for a in m.aliases
-        }
-
         result = validate_new_material(
             name=name,
             category=category,
             oxide_entries=oxide_entries,
             loi=loi,
-            existing_names_lower=existing_lower,
+            existing_names_lower=self._other_material_names_lower(),
         )
 
         if not result.is_valid:

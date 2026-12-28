@@ -28,6 +28,7 @@ from core.inventory_ledger import (
     reconcile,
     record_movement,
     record_purchase,
+    record_stock_edit,
 )
 from core.models import get_material, list_materials, set_inventory_quantities
 
@@ -103,6 +104,65 @@ try:
         str(len(inventory_history(conn, material.id))),
     )
     check("an untracked material has no ledger total", ledger_balance(conn, 999999) is None, "")
+
+    print("== a failed write rolls the whole ledger change back ==")
+    conn.execute(
+        "CREATE TRIGGER fail_cost_update BEFORE UPDATE OF cost_per_unit ON materials "
+        "BEGIN SELECT RAISE(ABORT, 'cost write failed'); END"
+    )
+    conn.commit()
+    try:
+        record_purchase(conn, material.id, 10.0, "lb", cost_per_unit=3.0)
+        check("a purchase whose cost update fails raises", False, "no error")
+    except sqlite3.IntegrityError:
+        check("a purchase whose cost update fails raises", True)
+    check(
+        "the failed purchase leaves the balance alone",
+        _balance(conn, material.id) == 30.0,
+        str(_balance(conn, material.id)),
+    )
+    check(
+        "the failed purchase leaves no movement behind",
+        len(inventory_history(conn, material.id)) == 3,
+        str(len(inventory_history(conn, material.id))),
+    )
+    check(
+        "the failed purchase leaves the old cost alone",
+        get_material(conn, material.id).cost_per_unit == 2.5,
+        str(get_material(conn, material.id).cost_per_unit),
+    )
+    conn.execute("DROP TRIGGER fail_cost_update")
+    conn.commit()
+
+    conn.execute(
+        "CREATE TRIGGER fail_movement_insert BEFORE INSERT ON inventory_movements "
+        "BEGIN SELECT RAISE(ABORT, 'movement write failed'); END"
+    )
+    conn.commit()
+    try:
+        record_stock_edit(conn, material.id, 99.0, "lb", reason="adjustment", note="rollback check")
+        check("a stock edit whose movement fails raises", False, "no error")
+    except sqlite3.IntegrityError:
+        check("a stock edit whose movement fails raises", True)
+    check(
+        "the failed stock edit leaves the balance alone",
+        _balance(conn, material.id) == 30.0,
+        str(_balance(conn, material.id)),
+    )
+    check(
+        "the failed stock edit leaves no movement behind",
+        len(inventory_history(conn, material.id)) == 3,
+        str(len(inventory_history(conn, material.id))),
+    )
+    conn.execute("DROP TRIGGER fail_movement_insert")
+    conn.commit()
+    edit_delta = record_stock_edit(conn, material.id, 40.0, "lb", reason="adjustment", note="after rollback")
+    check("a stock edit still works after a failed one", edit_delta == 10.0, str(edit_delta))
+    check(
+        "the successful edit keeps the ledger reconciled",
+        _balance(conn, material.id) == 40.0 and reconcile(conn) == [],
+        f"balance={_balance(conn, material.id)} mismatches={reconcile(conn)}",
+    )
 finally:
     conn.close()
 

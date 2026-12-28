@@ -2454,7 +2454,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5360 automated checks pass across 95 suites.
+All 5382 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 
