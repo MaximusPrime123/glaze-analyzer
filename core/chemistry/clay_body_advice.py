@@ -860,7 +860,7 @@ def _fabbri_field_text(position: FabbriFioriPosition) -> str:
 def _body_shift_lines(
     before: FabbriFioriPosition, after: FabbriFioriPosition
 ) -> list[str]:
-    """Before-and-after oxide shares and Fabbri & Fiori field for a body trial."""
+    """Before-and-after oxide shares, field, and firing range for a body trial."""
     return [
         "Body analysis: "
         f"SiO2 {before.sio2_pct:.1f}% -> {after.sio2_pct:.1f}% "
@@ -871,6 +871,8 @@ def _body_shift_lines(
         f"({after.other_pct - before.other_pct:+.1f})",
         f"Fabbri & Fiori field: {_fabbri_field_text(before)} -> "
         f"{_fabbri_field_text(after)}",
+        f"Estimated firing range: {estimated_cone_range(before)} -> "
+        f"{estimated_cone_range(after)}",
     ]
 
 

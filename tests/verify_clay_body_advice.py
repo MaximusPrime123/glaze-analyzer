@@ -467,8 +467,9 @@ def test_fit_preview() -> None:
             glaze_silica.summary,
         )
         check(
-            "a glaze trial does not show a clay body analysis shift",
-            "Body analysis:" not in glaze_silica.summary,
+            "a glaze trial does not show a clay body analysis shift or firing range",
+            "Body analysis:" not in glaze_silica.summary
+            and "Estimated firing range:" not in glaze_silica.summary,
             glaze_silica.summary,
         )
         saved_glaze = get_recipe(conn, high_glaze)
@@ -598,6 +599,14 @@ def test_fit_preview() -> None:
             and f"SiO2 {swap_before_pos.sio2_pct:.1f}% -> {swap_after_pos.sio2_pct:.1f}%"
             in swap.summary
             and f"other oxides {swap_before_pos.other_pct:.1f}% -> {swap_after_pos.other_pct:.1f}%"
+            in swap.summary,
+            swap.summary,
+        )
+        check(
+            "a silica-to-flux swap shows a lower estimated firing range",
+            estimated_cone_range(swap_before_pos) == "cone 9-10 or higher"
+            and estimated_cone_range(swap_after_pos) == "cone 8-10"
+            and "Estimated firing range: cone 9-10 or higher -> cone 8-10"
             in swap.summary,
             swap.summary,
         )
@@ -802,6 +811,7 @@ def test_ui() -> None:
             and "Body COE (estimated):" in screen.preview_label.text()
             and "Body analysis:" in screen.preview_label.text()
             and "Fabbri & Fiori field:" in screen.preview_label.text()
+            and "Estimated firing range:" in screen.preview_label.text()
             and "Preview only: the recipe is not changed." in screen.preview_label.text(),
             screen.preview_label.text(),
         )
