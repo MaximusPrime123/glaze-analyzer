@@ -1470,8 +1470,10 @@ chemistry or firing dialog.
 **The packaged app is now testable.** `python main.py --smoke-test` starts
 offscreen against a temp database, asserts schema version and the new tables,
 builds the real window, saves a recipe, opens the Inventory, Chemistry and
-Materials Database tabs and the Add Material, Preferences and stock history
-dialogs, and prints `SMOKE OK schema=3 tabs=13 dialogs=3 recipe=ok views=3`.
+Materials Database tabs, the Add Material, Preferences and stock history
+dialogs, imports the bundled `Ceramic_materials.xlsx` through its Tools menu
+action (checking the preview, the added material and the undo point), and
+prints `SMOKE OK schema=20 tabs=15 dialogs=3 recipe=ok views=3 bundled=ok`.
 `build.ps1 -Smoke` builds and runs the frozen exe against that check, and
 `tools/release_check.ps1` runs the whole suite first, refuses to build if any
 suite is red, then builds and smoke-tests. The packaged build was run this
@@ -2468,7 +2470,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5477 automated checks pass across 95 suites.
+All 5479 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 

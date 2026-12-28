@@ -127,6 +127,16 @@ check(
     "recipe=ok" in result.stdout and "views=3" in result.stdout,
     result.stdout[-400:],
 )
+bundled = payload.get("bundled_import") or {}
+check(
+    "the report says the bundled material list was previewed and imported",
+    bundled.get("rows", 0) >= 30
+    and bundled.get("name_mapped") is True
+    and bundled.get("material_added") == "Alberta Slip"
+    and bundled.get("undo_point") is True,
+    str(bundled),
+)
+check("the marker names the bundled import", "bundled=ok" in result.stdout, result.stdout[-400:])
 
 print("== it never touches the live library ==")
 smoke_db = payload.get("database")
@@ -151,7 +161,11 @@ check(
 print("== the report is optional ==")
 plain = _run("--smoke-test")
 check("a run without --smoke-report still succeeds", plain.returncode == 0, plain.stderr[-800:])
-check("it still prints the marker", "SMOKE OK" in plain.stdout, plain.stdout[-400:])
+check(
+    "it still prints the marker with the bundled import result",
+    "SMOKE OK" in plain.stdout and "bundled=ok" in plain.stdout,
+    plain.stdout[-400:],
+)
 
 print("== the app icon ==")
 import main as app_entry  # noqa: E402 - the entry point, imported for its icon path

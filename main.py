@@ -14,8 +14,9 @@ Smoke test (used by build.ps1 -Smoke and tools/release_check.ps1):
 
 Opens a throwaway database in the system temp folder, builds the real
 MainWindow against it, checks the schema and the expected tabs, saves a recipe,
-opens the Inventory, Chemistry and Materials Database tabs and the Add
-Material, Preferences and stock history dialogs. It never reads or writes
+opens the Inventory, Chemistry and Materials Database tabs, the Add
+Material, Preferences and stock history dialogs, and imports the bundled
+Ceramic_materials.xlsx through its Tools menu action. It never reads or writes
 data/ beside this file, needs no display, and exits 0 only if all of that
 worked. `--smoke-report` additionally writes the same result as
 JSON -- the packaged exe is built without a console (`console=False` in
@@ -161,7 +162,7 @@ def smoke_test(report_path: Path | None = None) -> int:
                     material_dialog.close()
                     material_dialog.deleteLater()
 
-                from core.models import get_recipe, list_materials
+                from core.models import get_material_by_name, get_recipe, list_materials
                 from ui.inventory_history_dialog import InventoryHistoryDialog
 
                 materials = list_materials(window_conn)
@@ -250,6 +251,72 @@ def smoke_test(report_path: Path | None = None) -> int:
                 finally:
                     preferences_dialog.close()
                     preferences_dialog.deleteLater()
+
+                from PySide6.QtCore import QTimer
+                from PySide6.QtWidgets import QMenu
+                from core.undo_journal import list_undo_points
+                from ui.material_import_dialog import MaterialImportDialog
+
+                bundled_action = next(
+                    (
+                        action
+                        for menu in window.findChildren(QMenu)
+                        for action in menu.actions()
+                        if action.text().replace("&", "")
+                        == "Import the bundled material list\u2026"
+                    ),
+                    None,
+                )
+                if bundled_action is None:
+                    raise RuntimeError("the Tools menu has no bundled material list action")
+                bundled_state: dict = {}
+
+                def drive_bundled_import() -> None:
+                    dialog = next(
+                        (
+                            widget
+                            for widget in QApplication.topLevelWidgets()
+                            if isinstance(widget, MaterialImportDialog)
+                        ),
+                        None,
+                    )
+                    if dialog is None:
+                        active = QApplication.activeModalWidget()
+                        if active is not None:
+                            active.reject()
+                        bundled_state["error"] = "the import dialog did not open"
+                        return
+                    try:
+                        bundled_state["rows"] = (
+                            len(dialog._table.rows) if dialog._table is not None else 0
+                        )
+                        bundled_state["path"] = dialog.path_edit.text()
+                        bundled_state["name_mapped"] = (
+                            dialog.current_mapping().get(0) == "name"
+                        )
+                        dialog.import_btn.click()
+                    finally:
+                        if dialog.isVisible():
+                            dialog.reject()
+
+                QTimer.singleShot(0, drive_bundled_import)
+                bundled_action.trigger()
+                app.processEvents()
+                if bundled_state.get("error"):
+                    raise RuntimeError(bundled_state["error"])
+                if (
+                    bundled_state.get("rows", 0) < 30
+                    or not bundled_state.get("name_mapped")
+                    or Path(bundled_state.get("path", "")).name != "Ceramic_materials.xlsx"
+                ):
+                    raise RuntimeError(
+                        f"the bundled import preview is wrong: {bundled_state}"
+                    )
+                if get_material_by_name(window_conn, "Alberta Slip") is None:
+                    raise RuntimeError("the bundled import did not add Alberta Slip")
+                undo_labels = [point.label for point in list_undo_points(window_conn)]
+                if "Import bundled materials" not in undo_labels:
+                    raise RuntimeError("the bundled import left no undo point")
             finally:
                 window.close()
                 if window_conn is not None:
@@ -258,7 +325,10 @@ def smoke_test(report_path: Path | None = None) -> int:
         finally:
             conn.close()
 
-        marker = f"SMOKE OK schema={version} tabs={tab_count} dialogs=3 recipe=ok views=3"
+        marker = (
+            f"SMOKE OK schema={version} tabs={tab_count} dialogs=3 "
+            "recipe=ok views=3 bundled=ok"
+        )
         payload.update(
             {
                 "ok": True,
@@ -271,6 +341,12 @@ def smoke_test(report_path: Path | None = None) -> int:
                 "dialogs_checked": ["Add Material", "Preferences", "Stock history"],
                 "recipe_saved": "Smoke test recipe",
                 "tabs_opened": opened,
+                "bundled_import": {
+                    "rows": bundled_state["rows"],
+                    "name_mapped": bundled_state["name_mapped"],
+                    "material_added": "Alberta Slip",
+                    "undo_point": True,
+                },
             }
         )
         print(marker)
