@@ -32,6 +32,7 @@ import io
 import math
 import re
 import sqlite3
+import sys
 import zipfile
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -72,6 +73,16 @@ _FIELD_SYNONYMS: dict[str, tuple[str, ...]] = {
     "cost_per_unit": ("cost", "price", "cost per lb", "cost per unit", "price per lb", "cost lb"),
     "cost_unit": ("cost unit", "price unit", "cost units"),
 }
+
+def bundled_materials_path() -> Path:
+    """The bundled Ceramic_materials.xlsx: beside the source, or inside the packaged copy."""
+    if getattr(sys, "frozen", False):
+        bundled = getattr(sys, "_MEIPASS", None)
+        base = Path(bundled or Path(sys.executable).parent)
+    else:
+        base = Path(__file__).resolve().parent.parent
+    return base / "Ceramic_materials.xlsx"
+
 
 _XLSX_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -703,9 +714,16 @@ def plan_import(
     if mode not in ("add", "update"):
         raise ValueError("mode must be 'add' or 'update'")
     by_name = {material.name.strip().casefold(): material for material in existing}
+    by_alias: dict[str, Material] = {}
+    for material in existing:
+        for alias in material.aliases:
+            key = alias.strip().casefold()
+            if key and key not in by_name:
+                by_alias.setdefault(key, material)
     plan = ImportPlan()
     for incoming in imported:
-        match = by_name.get(incoming.name.strip().casefold())
+        key = incoming.name.strip().casefold()
+        match = by_name.get(key) or by_alias.get(key)
         if match is None:
             plan.to_create.append(incoming)
         elif mode == "update":

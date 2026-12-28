@@ -1070,6 +1070,7 @@ def main() -> int:
             "Bench mode…": "_on_open_bench_mode",
             "Substitute a material…": "_on_open_substitution",
             "Import materials from a file…": "_on_import_materials",
+            "Import the bundled material list…": "_on_import_bundled_materials",
             "Add missing starter materials…": "_on_add_seed_materials",
             "Add starter aliases to existing materials…": "_on_add_seed_aliases",
             "Merge duplicate materials…": "_on_merge_materials",

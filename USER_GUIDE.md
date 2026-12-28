@@ -818,6 +818,12 @@ the analysis. That flag is what the audit screen looks at.
 **Tools → Import materials from a file…** brings in a list of materials from a
 spreadsheet or CSV. It previews what it will add and what it will skip.
 
+**Tools → Import the bundled material list…** opens the Ceramic_materials.xlsx
+file that comes with the program in the same preview. The list is optional:
+nothing is added until you press Import, and the change can be undone with
+**Edit → Undo bulk change…**. Names your library already has, including as
+aliases, are skipped.
+
 **Tools → Add missing starter materials…** adds the materials the program ships
 with that your library does not have. A library made by an older version keeps
 the materials it started with, so this is how it gains the newer ones. The

@@ -1311,9 +1311,13 @@ compound_oxides.py` converts it to oxides + LOI from molar masses -- the most
 common way a hand-entered analysis goes wrong. Materials can also be **imported
 from CSV or XLSX** with a column-mapping preview (`core/material_import.py`
 reads both with the standard library, including the bundled
-`Ceramic_materials.xlsx`), and **merged** when the same material was entered
-twice: recipe rows re-point, aliases combine, inventory is summed only when
-the units match, all in one transaction (`core/material_merge.py`).
+`Ceramic_materials.xlsx`), and **Tools -> Import the bundled material list...**
+opens that bundled file in the same preview (optional; nothing is added until
+Import is pressed, and the change can be undone). Add mode also skips a name
+the library already answers to as an alias. Materials are **merged** when the
+same material was entered twice: recipe rows re-point, aliases combine,
+inventory is summed only when the units match, all in one transaction
+(`core/material_merge.py`).
 
 **Editing without fear.** The recipe editor now has **undo/redo** over its
 whole state -- header fields, both tables, unit and batch weight -- as
@@ -2464,7 +2468,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5467 automated checks pass across 95 suites.
+All 5477 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 
@@ -2487,8 +2491,9 @@ direct transfer between the two machines; a firing photo's caption and order
 belong to the firing test that holds it, while Lookbook uploads carry their own
 note. The seeded material list
 (`core/seed_data.py`) remains the chemistry engine's baseline; the bundled
-`Ceramic_materials.xlsx` is now importable but is still kept as reference
-rather than imported automatically.
+`Ceramic_materials.xlsx` is kept as reference and is not imported
+automatically. It travels inside the packaged app and can be opened in the
+import dialog from Tools when wanted.
 
 The firing-time fit warning covers the body recorded on the test; a
 firing saved without a body cannot be checked against the pairing's history,

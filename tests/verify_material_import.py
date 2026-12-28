@@ -26,6 +26,7 @@ from core.material_import import (
     IGNORE,
     apply_plan,
     build_materials,
+    bundled_materials_path,
     describe_changes,
     guess_mapping,
     merged_material,
@@ -231,6 +232,37 @@ def run() -> bool:
             check("update keeps the row count at one", conn.execute("SELECT COUNT(*) AS c FROM materials").fetchone()["c"] == 2)
         finally:
             conn.close()
+
+        print("== the bundled material list ==")
+        bundled = bundled_materials_path()
+        check("the bundled material list is in the source tree", bundled.is_file(), str(bundled))
+        bundled_table = read_table(bundled)
+        check(
+            "the bundled list is read",
+            len(bundled_table.rows) >= 30 and bundled_table.headers[0] == "Material Name",
+            f"{len(bundled_table.rows)} rows, headers={bundled_table.headers}",
+        )
+        bundled_mapping = guess_mapping(bundled_table.headers)
+        check("its name column is found", bundled_mapping.get(0) == "name", str(bundled_mapping))
+        bundled_materials, bundled_issues = build_materials(
+            bundled_table, bundled_mapping, bundled_table.source_name
+        )
+        check(
+            "every bundled row becomes a material",
+            len(bundled_materials) == len(bundled_table.rows) and bundled_issues == [],
+            f"{len(bundled_materials)} materials, {len(bundled_issues)} issues",
+        )
+        alias_existing = [Material(id=1, name="Ferro Frit 3134", aliases=["Frit 3134"])]
+        alias_plan = plan_import(
+            [Material(id=None, name="frit 3134", oxide_analysis={"SiO2": 1.0})],
+            alias_existing,
+            mode="add",
+        )
+        check(
+            "add mode skips a name the library already answers to as an alias",
+            alias_plan.skipped == ["frit 3134"] and alias_plan.to_create == [],
+            f"skipped={alias_plan.skipped} create={[m.name for m in alias_plan.to_create]}",
+        )
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

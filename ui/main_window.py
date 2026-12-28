@@ -56,6 +56,7 @@ from core.seed import (
     missing_seed_aliases,
     missing_seed_materials,
 )
+from core.material_import import bundled_materials_path
 from core.layering import layered_details
 from core.export import (
     recipe_book_cover_html,
@@ -588,6 +589,12 @@ class MainWindow(QMainWindow):
         tools_menu.addSeparator()
         import_materials_action = tools_menu.addAction("Import materials from a file…")
         import_materials_action.triggered.connect(self._on_import_materials)
+        bundled_action = tools_menu.addAction("Import the bundled material list…")
+        bundled_action.setToolTip(
+            "Open the Ceramic_materials.xlsx file that comes with the app; "
+            "check the preview, then choose Import"
+        )
+        bundled_action.triggered.connect(self._on_import_bundled_materials)
         top_up_action = tools_menu.addAction("Add missing starter materials…")
         top_up_action.setToolTip(
             "Add the starter materials this library is missing, after a backup copy; "
@@ -1834,12 +1841,31 @@ class MainWindow(QMainWindow):
         )
 
     def _on_import_materials(self) -> None:
+        self._run_material_import("Import materials")
+
+    def _on_import_bundled_materials(self) -> None:
+        """Open the bundled Ceramic_materials.xlsx in the normal import dialog.
+
+        Optional: nothing happens until this menu action is used, and the
+        dialog still shows the preview and mapping before Import writes.
+        """
+        path = bundled_materials_path()
+        if not path.is_file():
+            QMessageBox.information(
+                self,
+                "Bundled material list",
+                "This copy of the app does not include Ceramic_materials.xlsx.",
+            )
+            return
+        self._run_material_import("Import bundled materials", path)
+
+    def _run_material_import(self, label: str, path: Optional[Path] = None) -> None:
         # Journalled so a wrong mapping can be rolled back instead of restored
         # from a whole-library backup.
         point_id, dialog = run_bulk_operation(
             self.conn,
-            "Import materials",
-            lambda: self._run_material_import_dialog(),
+            label,
+            lambda: self._run_material_import_dialog(path),
         )
         if not dialog.result_summary:
             discard_undo_point(self.conn, point_id)
@@ -1847,8 +1873,10 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(dialog.result_summary, 8000)
         self._on_materials_changed()
 
-    def _run_material_import_dialog(self):
+    def _run_material_import_dialog(self, path: Optional[Path] = None):
         dialog = MaterialImportDialog(self.cache, self)
+        if path is not None:
+            dialog.load_file(path)
         dialog.exec()
         return dialog
 

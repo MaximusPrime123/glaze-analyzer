@@ -206,6 +206,46 @@ def main() -> int:
         browse.click()
 
     try:
+        print("== the bundled material list opens the importer ==")
+        bundled_action = menu_action(window, "Import the bundled material list\u2026")
+        check(
+            "the Tools menu offers the bundled material list action",
+            bundled_action is not None,
+            str([a.text() for menu in window.findChildren(QMenu) for a in menu.actions()]),
+        )
+        if bundled_action is not None:
+            def bundled_driver(dialog):
+                dialog.bundled_rows = len(dialog._table.rows) if dialog._table is not None else 0
+                dialog.bundled_path = dialog.path_edit.text()
+                dialog.bundled_mapping = dialog.current_mapping().get(0)
+                dialog.import_btn.click()
+
+            BoxRecorder.reset()
+            RecordedMaterialDialog.driver = bundled_driver
+            window.editor.mark_clean()
+            bundled_action.trigger()
+            imported = RecordedMaterialDialog.instances[-1]
+            check(
+                "the bundled file is loaded into the preview without a file picker",
+                getattr(imported, "bundled_rows", 0) >= 30
+                and Path(str(getattr(imported, "bundled_path", ""))).name == "Ceramic_materials.xlsx"
+                and getattr(imported, "bundled_mapping", None) == "name",
+                f"rows={getattr(imported, 'bundled_rows', 0)} "
+                f"path={getattr(imported, 'bundled_path', '')} "
+                f"mapping={getattr(imported, 'bundled_mapping', None)}",
+            )
+            check(
+                "pressing Import adds a material from the bundled list",
+                get_material_by_name(window.conn, "Alberta Slip") is not None,
+                str(imported.result_summary),
+            )
+            point_labels = [point.label for point in list_undo_points(window.conn)]
+            check(
+                "the bundled import is one undoable bulk change",
+                "Import bundled materials" in point_labels,
+                str(point_labels),
+            )
+
         print("== the menu action opens the importer ==")
         action = menu_action(window, "Import materials from a file\u2026")
         check(
