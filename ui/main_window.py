@@ -242,6 +242,7 @@ class MainWindow(QMainWindow):
 
         # -- recipe list sidebar -----------------------------------------------
         self.recipe_list = QListWidget(self)
+        self.recipe_list.setAccessibleName("Recipes")
         self.recipe_list.setIconSize(QSize(30, 30))
         self.recipe_list.currentItemChanged.connect(self._on_recipe_selected)
 
@@ -268,6 +269,7 @@ class MainWindow(QMainWindow):
         triaxial_btn.clicked.connect(self._on_open_triaxial)
 
         self.recipe_search = QLineEdit(self)
+        self.recipe_search.setAccessibleName("Search recipes by name or tag")
         self.recipe_search.setPlaceholderText("Search name or tag…")
         self.recipe_search.setClearButtonEnabled(True)
         self.recipe_search.textChanged.connect(self._on_recipe_filter_changed)

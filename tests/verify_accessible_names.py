@@ -26,6 +26,7 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -52,10 +53,12 @@ from ui.fit_record_panel import FitRecordPanel
 from ui.global_search_dialog import GlobalSearchDialog
 from ui.inventory_panel import InventoryPanel
 from ui.kiln_log_screen import KilnLogScreen
+from ui.main_window import MainWindow
 from ui.materials_cache import MaterialsCache
 from ui.photo_cleanup_dialog import PhotoCleanupDialog
 from ui.recipe_editor import RecipeEditor
 from ui.recipe_log_screen import RecipeLogScreen
+from ui.settings import AppSettings
 
 passed: list[str] = []
 failures: list[str] = []
@@ -180,6 +183,23 @@ def main() -> int:
             widget = factory()
             built.append(widget)
             check_controls(label, widget, minimum)
+
+        print()
+        print("== the recipe sidebar ==")
+        window = MainWindow(
+            db_path,
+            settings=AppSettings(
+                QSettings(str(workdir / "settings.ini"), QSettings.Format.IniFormat)
+            ),
+        )
+        try:
+            check_names("the recipe sidebar", {
+                "list": (window.recipe_list, "Recipes"),
+                "search box": (window.recipe_search, "Search recipes by name or tag"),
+            })
+        finally:
+            window.close()
+            window.deleteLater()
 
         print()
         print("== the main-window panels ==")

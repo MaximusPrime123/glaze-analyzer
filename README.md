@@ -2359,8 +2359,9 @@ and moves earlier or later inside its own test (schema 16,
 photo). **Import a table...** reads a recipe out of a CSV or XLSX header row,
 reusing `core.material_import.read_table`, and lets the user re-pick the
 material and amount columns. The accessibility pass now also covers
-**Preferences**, the stock history window and the main window's older panels
-(recipe editor, inventory, chemistry, recipe log).
+**Preferences**, the stock history window, the main window's older panels
+(recipe editor, inventory, chemistry, recipe log) and its recipe sidebar
+(list and search box).
 **Export…** on the Compare Recipes page writes every table on show -- glaze
 materials, the prediction and last firing, the clay bodies and the glaze fit --
 to a PDF or a self-contained HTML page, through
@@ -2455,7 +2456,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5425 automated checks pass across 95 suites.
+All 5427 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 
@@ -2487,6 +2488,5 @@ The unified archive deliberately leaves out
 `buckets` table (a bucket is a local stock record, and its amounts change
 every session), the `suppliers` table and its inventory link (a supplier list
 is local to one studio's buying habits) and orphan photos. And the accessibility pass now covers Preferences,
-the stock history window and the main window's older panels (recipe editor,
-inventory, chemistry, recipe log); the recipe sidebar's list and search box are
-still unnamed.
+the stock history window, the main window's older panels (recipe editor,
+inventory, chemistry, recipe log) and the recipe sidebar's list and search box.
