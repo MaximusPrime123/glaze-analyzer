@@ -118,6 +118,36 @@ def add_test(conn: sqlite3.Connection, test: ClayBodyTest) -> int:
     return int(cursor.lastrowid)
 
 
+def update_test(conn: sqlite3.Connection, test: ClayBodyTest) -> None:
+    problems = validate_test(conn, test)
+    if test.id is None:
+        problems.append("This test needs a saved row to edit.")
+    elif conn.execute(
+        "SELECT 1 FROM clay_body_tests WHERE id = ? AND clay_body_id = ?",
+        (test.id, test.clay_body_id),
+    ).fetchone() is None:
+        problems.append("This test is no longer in the log.")
+    if problems:
+        raise ValueError(" ".join(problems))
+    conn.execute(
+        """
+        UPDATE clay_body_tests
+        SET cone = ?, water_absorption = ?, fired_shrinkage = ?,
+            density = ?, strength = ?
+        WHERE id = ?
+        """,
+        (
+            test.cone.strip(),
+            test.water_absorption,
+            test.fired_shrinkage,
+            test.density,
+            test.strength,
+            test.id,
+        ),
+    )
+    conn.commit()
+
+
 def list_tests(conn: sqlite3.Connection, clay_body_id: int) -> list[ClayBodyTest]:
     rows = conn.execute(
         "SELECT * FROM clay_body_tests WHERE clay_body_id = ? ORDER BY id ASC",

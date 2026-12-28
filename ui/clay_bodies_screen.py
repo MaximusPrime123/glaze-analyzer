@@ -180,6 +180,11 @@ class ClayBodiesScreen(QWidget):
         self.add_test_button.setAccessibleName("Add clay body test")
         self.add_test_button.clicked.connect(self._on_add_test_clicked)
         test_header.addWidget(self.add_test_button)
+        self.edit_test_button = QPushButton("Edit selected test", self.test_log_widget)
+        self.edit_test_button.setAccessibleName("Edit selected clay body test")
+        self.edit_test_button.clicked.connect(self._on_edit_test_clicked)
+        self.edit_test_button.setEnabled(False)
+        test_header.addWidget(self.edit_test_button)
         self.delete_test_button = QPushButton("Delete selected test", self.test_log_widget)
         self.delete_test_button.setAccessibleName("Delete selected clay body test")
         self.delete_test_button.clicked.connect(self._on_delete_test_clicked)
@@ -218,7 +223,8 @@ class ClayBodiesScreen(QWidget):
         self.test_log_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.test_log_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.test_log_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self.test_log_table.itemSelectionChanged.connect(self._update_test_delete_button)
+        self.test_log_table.itemSelectionChanged.connect(self._update_test_action_buttons)
+        self.test_log_table.cellDoubleClicked.connect(lambda _row, _col: self._on_edit_test_clicked())
         self.test_log_table.setMaximumHeight(180)
         test_log_layout.addWidget(self.test_log_table)
 
@@ -425,9 +431,10 @@ class ClayBodiesScreen(QWidget):
             return self._bodies[row]
         return None
 
-    def _update_test_delete_button(self) -> None:
-        row = self.test_log_table.currentRow()
-        self.delete_test_button.setEnabled(0 <= row < len(self._test_rows))
+    def _update_test_action_buttons(self) -> None:
+        enabled = 0 <= self.test_log_table.currentRow() < len(self._test_rows)
+        self.edit_test_button.setEnabled(enabled)
+        self.delete_test_button.setEnabled(enabled)
 
     def _update_test_log(self, body, position: Optional[FabbriFioriPosition]) -> None:
         self._test_rows = []
@@ -435,7 +442,7 @@ class ClayBodiesScreen(QWidget):
         if body is None or body.id is None:
             self.test_log_widget.setVisible(False)
             self.test_log_summary.setText("")
-            self._update_test_delete_button()
+            self._update_test_action_buttons()
             return
         self.test_log_widget.setVisible(True)
         tests = list_tests(self._conn, body.id)
@@ -461,15 +468,23 @@ class ClayBodiesScreen(QWidget):
                 self.test_log_table.setItem(row, column, QTableWidgetItem(value))
         self.test_log_table.resizeRowsToContents()
         tooltip_cells(self.test_log_table)
-        self._update_test_delete_button()
+        self._update_test_action_buttons()
 
-    def _on_add_test_clicked(self) -> None:
+    def _open_test_dialog(self, test=None) -> None:
         body = self._selected_body()
         if body is None or body.id is None:
             return
-        dialog = ClayBodyTestDialog(self._conn, body.id, body.name, parent=self)
+        dialog = ClayBodyTestDialog(self._conn, body.id, body.name, test=test, parent=self)
         if dialog.exec() and dialog.saved_test is not None:
             self._update_diagram()
+
+    def _on_add_test_clicked(self) -> None:
+        self._open_test_dialog()
+
+    def _on_edit_test_clicked(self) -> None:
+        row = self.test_log_table.currentRow()
+        if 0 <= row < len(self._test_rows):
+            self._open_test_dialog(self._test_rows[row])
 
     def _on_delete_test_clicked(self) -> None:
         row = self.test_log_table.currentRow()

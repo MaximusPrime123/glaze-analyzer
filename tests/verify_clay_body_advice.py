@@ -48,6 +48,7 @@ from core.clay_body_tests import (
     delete_test,
     list_tests,
     test_log_summary,
+    update_test,
 )
 from core.models import (
     ClayBody,
@@ -61,6 +62,7 @@ from core.models import (
     save_recipe,
 )
 from tests.support import seeded_conn
+import ui.clay_bodies_screen as clay_bodies_screen_module
 from ui.clay_bodies_screen import ClayBodiesScreen
 from ui.clay_body_test_dialog import ClayBodyTestDialog
 
@@ -838,6 +840,51 @@ def test_clay_body_tests() -> None:
                 message = str(exc)
             check(f"invalid test is refused: {label}", rejected and fragment in message, message)
 
+        update_test(
+            conn,
+            ClayBodyTest(
+                id=id_6,
+                clay_body_id=body_id,
+                cone="cone 7",
+                water_absorption=10.0,
+                fired_shrinkage=5.0,
+                density=2.0,
+                strength=18.0,
+            ),
+        )
+        tests = list_tests(conn, body_id)
+        edited = next((test for test in tests if test.id == id_6), None)
+        check(
+            "editing a test keeps its id and changes the cone and readings",
+            edited is not None
+            and edited.cone == "cone 7"
+            and edited.water_absorption == 10.0
+            and edited.fired_shrinkage == 5.0
+            and edited.density == 2.0
+            and edited.strength == 18.0,
+            str(edited),
+        )
+        check(
+            "edited tests stay sorted by cone",
+            [test.cone for test in tests] == ["cone 7", "cone 10"],
+            str([test.cone for test in tests]),
+        )
+        try:
+            update_test(
+                conn,
+                ClayBodyTest(id=9999, clay_body_id=body_id, cone="cone 7", strength=10.0),
+            )
+            rejected = False
+            message = ""
+        except ValueError as exc:
+            rejected = True
+            message = str(exc)
+        check(
+            "editing a missing test is refused",
+            rejected and "no longer in the log" in message,
+            message,
+        )
+
         delete_test(conn, id_6)
         check(
             "deleting a test leaves the other test",
@@ -948,6 +995,34 @@ def test_ui() -> None:
         )
         bad_dialog.close()
 
+        white_tests = list_tests(conn, white_id)
+        edit_row = next(test for test in white_tests if test.cone == "cone 6")
+        edit_dialog = ClayBodyTestDialog(conn, white_id, "White Body", test=edit_row)
+        check(
+            "the edit dialog pre-fills the saved row",
+            edit_dialog.windowTitle().startswith("Edit Clay Body Test")
+            and edit_dialog.cone_edit.text() == "cone 6"
+            and edit_dialog.water_absorption_edit.text() == "12.0"
+            and edit_dialog.fired_shrinkage_edit.text() == "4.0"
+            and edit_dialog.density_edit.text() == "1.9"
+            and edit_dialog.strength_edit.text() == "12.0",
+            edit_dialog.cone_edit.text(),
+        )
+        edit_dialog.cone_edit.setText("cone 7")
+        edit_dialog.water_absorption_edit.setText("10.0")
+        edit_dialog._on_accept()
+        check(
+            "the edit dialog updates the same row and keeps two tests",
+            edit_dialog.saved_test is not None
+            and edit_dialog.saved_test.id == edit_row.id
+            and len(list_tests(conn, white_id)) == 2
+            and edit_dialog.saved_test.cone == "cone 7"
+            and edit_dialog.saved_test.water_absorption == 10.0,
+            str(edit_dialog.saved_test),
+        )
+        update_test(conn, edit_row)  # put the fixture row back for the screen checks
+        edit_dialog.close()
+
         screen = ClayBodiesScreen(conn)
         screen.resize(560, 900)
         screen.show()
@@ -982,7 +1057,48 @@ def test_ui() -> None:
             and "cone 10 (in estimated range)" in screen.test_log_summary.text(),
             screen.test_log_summary.text(),
         )
-        check("delete test waits for a selected row", not screen.delete_test_button.isEnabled())
+        check(
+            "edit and delete tests wait for a selected row",
+            not screen.edit_test_button.isEnabled()
+            and not screen.delete_test_button.isEnabled(),
+        )
+        screen.test_log_table.selectRow(0)
+        app.processEvents()
+        check(
+            "selecting a test enables edit and delete",
+            screen.edit_test_button.isEnabled() and screen.delete_test_button.isEnabled(),
+        )
+        screen.test_log_table.clearSelection()
+        app.processEvents()
+
+        original_dialog_class = clay_bodies_screen_module.ClayBodyTestDialog
+
+        class AutoEditDialog(original_dialog_class):
+            def exec(self):
+                self.cone_edit.setText("cone 11")
+                self.water_absorption_edit.setText("1.5")
+                self._on_accept()
+                return 1
+
+        clay_bodies_screen_module.ClayBodyTestDialog = AutoEditDialog
+        try:
+            screen.test_log_table.selectRow(0)
+            app.processEvents()
+            screen._on_edit_test_clicked()
+        finally:
+            clay_bodies_screen_module.ClayBodyTestDialog = original_dialog_class
+        check(
+            "editing a row from the test log updates and re-sorts it",
+            screen.test_log_table.rowCount() == 2
+            and screen.test_log_table.item(0, 0).text() == "cone 10"
+            and screen.test_log_table.item(1, 0).text() == "cone 11"
+            and screen.test_log_table.item(1, 1).text() == "1.5"
+            and "cone 11 (in estimated range)" in screen.test_log_summary.text(),
+            screen.test_log_summary.text(),
+        )
+        update_test(conn, edit_row)  # restore the fixture row
+        screen._update_diagram()
+        app.processEvents()
         check("white body placeholder is hidden", screen.analysis_placeholder.isHidden())
         check(
             "vitrification label explains the white field",
@@ -1200,7 +1316,10 @@ def test_ui() -> None:
         )
         screen.test_log_table.selectRow(0)
         app.processEvents()
-        check("selecting a test enables delete", screen.delete_test_button.isEnabled())
+        check(
+            "selecting a test enables edit and delete",
+            screen.edit_test_button.isEnabled() and screen.delete_test_button.isEnabled(),
+        )
         check("a body with no recipe hides the analysis", screen.analysis_widget.isHidden())
         check("a body with no recipe hides the fit section", screen.fit_widget.isHidden())
         check("a body with no recipe shows the analysis hint", not screen.analysis_placeholder.isHidden() and "linked recipe" in screen.analysis_placeholder.text(), screen.analysis_placeholder.text())

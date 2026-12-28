@@ -1,4 +1,4 @@
-"""Add one fired test-bar reading to a clay body's test log."""
+"""Add or edit one fired test-bar reading in a clay body's test log."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.clay_body_tests import ClayBodyTest, add_test
+from core.clay_body_tests import ClayBodyTest, add_test, update_test
 from ui.error_reporting import report_write_failure
 
 
@@ -35,14 +35,16 @@ class ClayBodyTestDialog(QDialog):
         conn: sqlite3.Connection,
         clay_body_id: int,
         clay_body_name: str = "",
+        test: Optional[ClayBodyTest] = None,
         parent: Optional[QWidget] = None,
     ):
         super().__init__(parent)
         self._conn = conn
         self._clay_body_id = clay_body_id
+        self._existing_id = test.id if test is not None else None
         self.saved_test: Optional[ClayBodyTest] = None
 
-        title = "Add Clay Body Test"
+        title = "Edit Clay Body Test" if test is not None else "Add Clay Body Test"
         if clay_body_name:
             title += f" — {clay_body_name}"
         self.setWindowTitle(title)
@@ -63,6 +65,17 @@ class ClayBodyTestDialog(QDialog):
         self.strength_edit = QLineEdit(self)
         self.strength_edit.setPlaceholderText("e.g. 35.0")
         self.strength_edit.setAccessibleName("Strength MPa")
+
+        if test is not None:
+            self.cone_edit.setText(test.cone)
+            for edit, value in (
+                (self.water_absorption_edit, test.water_absorption),
+                (self.fired_shrinkage_edit, test.fired_shrinkage),
+                (self.density_edit, test.density),
+                (self.strength_edit, test.strength),
+            ):
+                if value is not None:
+                    edit.setText(str(value))
 
         hint = QLabel(
             "Leave a field blank if you did not measure it. Use one cone per test bar.",
@@ -87,7 +100,9 @@ class ClayBodyTestDialog(QDialog):
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
             self,
         )
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Add test")
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(
+            "Save changes" if test is not None else "Add test"
+        )
         buttons.accepted.connect(self._on_accept)
         buttons.rejected.connect(self.reject)
 
@@ -100,8 +115,8 @@ class ClayBodyTestDialog(QDialog):
 
     def _on_accept(self) -> None:
         try:
-            test = ClayBodyTest(
-                id=None,
+            entry = ClayBodyTest(
+                id=self._existing_id,
                 clay_body_id=self._clay_body_id,
                 cone=self.cone_edit.text().strip(),
                 water_absorption=_optional_float("Water absorption", self.water_absorption_edit.text()),
@@ -109,7 +124,10 @@ class ClayBodyTestDialog(QDialog):
                 density=_optional_float("Density", self.density_edit.text()),
                 strength=_optional_float("Strength", self.strength_edit.text()),
             )
-            test.id = add_test(self._conn, test)
+            if self._existing_id is None:
+                entry.id = add_test(self._conn, entry)
+            else:
+                update_test(self._conn, entry)
         except ValueError as exc:
             self.error_label.setText(str(exc))
             self.error_label.setVisible(True)
@@ -118,5 +136,5 @@ class ClayBodyTestDialog(QDialog):
             report_write_failure(self, "Couldn't save clay body test", exc)
             return
         self.error_label.setVisible(False)
-        self.saved_test = test
+        self.saved_test = entry
         self.accept()

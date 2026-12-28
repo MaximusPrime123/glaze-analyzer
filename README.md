@@ -2399,7 +2399,7 @@ with a file can be chosen, and removing the main upload clears the main photo.
 editor and clears a sidebar search or project filter that hides it. The new tab
 sits after Variants so earlier saved tab positions do not move.
 
-All 5353 automated checks pass across 95 suites.
+All 5360 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 
