@@ -81,7 +81,7 @@ from core.firings import (
     repeat_last_firing,
     test_counts_by_firing,
 )
-from core.fit_record import firing_warnings
+from core.fit_record import NO_BODY_WARNING, firing_history_warnings
 from ui.chemistry_formatting import format_umf_rows
 from ui.error_reporting import report_write_failure
 from ui.firing_load_dialog import FiringLoadDialog
@@ -155,6 +155,11 @@ class FiringTestDialog(ScreenFittingDialog):
             index = self.clay_body_combo.findData(existing_test.clay_body_id)
             if index >= 0:
                 self.clay_body_combo.setCurrentIndex(index)
+        self.clay_body_note = QLabel(NO_BODY_WARNING, self)
+        self.clay_body_note.setWordWrap(True)
+        self.clay_body_note.setStyleSheet("color: #8a5a00; font-size: 11px;")
+        self.clay_body_combo.currentIndexChanged.connect(self._update_clay_body_note)
+        self._update_clay_body_note()
 
         self.application_combo = QComboBox(self)
         self.application_combo.setEditable(True)
@@ -297,6 +302,7 @@ class FiringTestDialog(ScreenFittingDialog):
         form.addRow("Atmosphere", self.atmosphere_combo)
         form.addRow("Surface result", self.surface_combo)
         form.addRow("Clay body", self.clay_body_combo)
+        form.addRow("", self.clay_body_note)
         form.addRow("Applied by", self.application_combo)
         form.addRow("Coats", self.coats_spin)
         form.addRow("Slip SG", self.sg_spin)
@@ -676,6 +682,10 @@ class FiringTestDialog(ScreenFittingDialog):
                 defects.append(custom_text)
         return defects
 
+    def _update_clay_body_note(self) -> None:
+        """Show the fit warning while no clay body is recorded."""
+        self.clay_body_note.setVisible(self.clay_body_combo.currentData() is None)
+
     def _ask_previous_failure(self, warnings: list[str]) -> bool:
         """Ask whether to save despite this pairing's recorded failures.
 
@@ -749,7 +759,7 @@ class FiringTestDialog(ScreenFittingDialog):
         )
         # The only moment this can still change your mind: check what this
         # pairing has done before, before the row is written.
-        warnings = firing_warnings(self._conn, firing_test)
+        warnings = firing_history_warnings(self._conn, firing_test)
         if warnings and not self.confirm_previous_failure(warnings):
             return
         try:

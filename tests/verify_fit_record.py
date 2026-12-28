@@ -33,6 +33,8 @@ from core.fit_record import (
     UNKNOWN,
     agreement_summary,
     body_warnings,
+    firing_history_warnings,
+    firing_warnings,
     fit_history,
     format_coe_used,
     format_prediction,
@@ -516,6 +518,87 @@ try:
         str(editing.saved_test.notes) if editing.saved_test else "no test",
     )
     editing.close()
+
+    print("== a firing saved without a body says fit cannot be checked ==")
+    bodyless_recipe_id = save_recipe(
+        conn,
+        Recipe(
+            id=None,
+            name="Bodyless fit glaze",
+            target_cone="6",
+            notes="",
+            amount_unit="percent",
+            batch_weight=1000.0,
+            batch_weight_unit="g",
+            tags="fit",
+        ),
+        [],
+    )
+    add_firing_test(
+        conn,
+        FiringTest(
+            id=None,
+            recipe_id=bodyless_recipe_id,
+            date_fired="2026-03-02",
+            cone_fired="6",
+        ),
+    )
+    bodyless_firing = list_firing_tests(conn, bodyless_recipe_id)[0]
+    no_body_warnings = firing_warnings(conn, bodyless_firing)
+    check(
+        "a firing with no body warns that its fit cannot be checked",
+        any("No clay body" in warning for warning in no_body_warnings),
+        str(no_body_warnings),
+    )
+    check(
+        "the missing body is not shown as a past failure",
+        firing_history_warnings(conn, bodyless_firing) == [],
+        str(firing_history_warnings(conn, bodyless_firing)),
+    )
+    check(
+        "a firing with a body still gets the past-failure warnings",
+        any("crazed" in warning for warning in firing_warnings(conn, firings[quiet_id])),
+        str(firing_warnings(conn, firings[quiet_id])),
+    )
+    bodyless_panel = FitRecordPanel()
+    bodyless_panel.set_context(conn, bodyless_recipe_id)
+    check(
+        "the fit panel shows the warning for a firing with no body",
+        bodyless_panel.warnings_label.isVisibleTo(bodyless_panel)
+        and "No clay body" in bodyless_panel.warnings_label.text(),
+        bodyless_panel.warnings_label.text(),
+    )
+    bodyless_panel.close()
+    bodyless_dialog = FiringTestDialog(conn, bodyless_recipe_id)
+    check(
+        "the firing dialog shows the warning while no body is picked",
+        bodyless_dialog.clay_body_note.isVisibleTo(bodyless_dialog)
+        and "No clay body" in bodyless_dialog.clay_body_note.text(),
+        bodyless_dialog.clay_body_note.text(),
+    )
+    bodyless_dialog.clay_body_combo.setCurrentIndex(
+        bodyless_dialog.clay_body_combo.findData(low_body_id)
+    )
+    check(
+        "picking a body hides the warning",
+        not bodyless_dialog.clay_body_note.isVisibleTo(bodyless_dialog),
+    )
+    bodyless_dialog.close()
+
+    save_dialog = FiringTestDialog(conn, bodyless_recipe_id)
+    no_body_prompts: list[list[str]] = []
+    save_dialog.confirm_previous_failure = lambda ws: (
+        no_body_prompts.append(list(ws)),
+        True,
+    )[1]
+    save_dialog.date_edit.setText("2026-03-03")
+    save_dialog._on_accept()
+    check(
+        "saving without a body does not ask 'save anyway'",
+        save_dialog.saved_test is not None and no_body_prompts == [],
+        f"saved={save_dialog.saved_test!r} prompts={no_body_prompts}",
+    )
+    save_dialog.close()
 finally:
     conn.close()
 

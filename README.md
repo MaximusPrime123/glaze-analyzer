@@ -1403,7 +1403,8 @@ and delete the newer one's manifest.
 firing's fired revision (frozen COE) and clay body (COE) with the defects the
 firing recorded: `predicted_risk`, `outcome_matches`, per-recipe agreement
 counts with an explicit small-sample caveat, and `body_warnings` /
-`firing_warnings` for "this recipe on this body has crazed before". *Tools →
+`firing_warnings` for "this recipe on this body has crazed before" -- or, for
+a firing saved without a body, a note that its fit cannot be checked. *Tools →
 Prediction vs outcome…* shows the per-recipe history. A revision with no
 frozen chemistry is recomputed only with an explicit "computed from current
 analyses" label. The same check now runs inside the firing dialog, before the
@@ -2456,7 +2457,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5427 automated checks pass across 95 suites.
+All 5434 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 
@@ -2482,7 +2483,8 @@ note. The seeded material list
 rather than imported automatically.
 
 The firing-time fit warning covers the body recorded on the test; a
-firing saved without a body cannot be checked against the pairing's history.
+firing saved without a body cannot be checked against the pairing's history,
+and the firing dialog and fit panel say so.
 The unified archive deliberately leaves out
 `inventory_movements` and `undo_journal` (both are local working history), the
 `buckets` table (a bucket is a local stock record, and its amounts change

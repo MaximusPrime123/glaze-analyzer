@@ -446,8 +446,20 @@ def body_warnings(
     return messages
 
 
-def firing_warnings(conn: sqlite3.Connection, firing_test: FiringTest) -> list[str]:
-    """`body_warnings` for the body recorded on this firing, excluding itself."""
+NO_BODY_WARNING = (
+    "No clay body is recorded on this firing, so its fit cannot be checked "
+    "against this recipe's past results on a body."
+)
+
+
+def firing_history_warnings(
+    conn: sqlite3.Connection, firing_test: FiringTest
+) -> list[str]:
+    """`body_warnings` for the body recorded on this firing, excluding itself.
+
+    Empty when no body is recorded: the firing dialog asks only about past
+    failures before saving, not about the missing body.
+    """
     if firing_test.clay_body_id is None:
         return []
     return body_warnings(
@@ -456,3 +468,14 @@ def firing_warnings(conn: sqlite3.Connection, firing_test: FiringTest) -> list[s
         firing_test.clay_body_id,
         exclude_firing_id=firing_test.id,
     )
+
+
+def firing_warnings(conn: sqlite3.Connection, firing_test: FiringTest) -> list[str]:
+    """Every fit warning for this firing.
+
+    A firing saved without a body gets a note that its fit cannot be checked;
+    with a body it gets the pairing's past failures.
+    """
+    if firing_test.clay_body_id is None:
+        return [NO_BODY_WARNING]
+    return firing_history_warnings(conn, firing_test)
