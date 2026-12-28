@@ -114,34 +114,44 @@ def _other_colorants(position: FabbriFioriPosition) -> list[str]:
     ]
 
 
+def _range_at_least(value: float, threshold: float) -> bool:
+    """Compare with 0.1% tolerance so a tiny mix shift keeps the same band."""
+    return value >= threshold - 0.1
+
+
+def _range_below(value: float, threshold: float) -> bool:
+    """Compare with 0.1% tolerance so a tiny mix shift keeps the same band."""
+    return value < threshold + 0.1
+
+
 def estimated_cone_range(position: FabbriFioriPosition) -> str:
     """Rough firing range from the Fabbri components, as a guide only."""
     other = position.other_pct
     al = position.al2o3_pct
     keys = position.region_keys
     if "red" in keys:
-        if other >= 22.0 or al < 17.0:
+        if _range_at_least(other, 22.0) or _range_below(al, 17.0):
             return "cone 4-7"
-        if other >= 18.0:
+        if _range_at_least(other, 18.0):
             return "cone 5-8"
         return "cone 6-8"
     if "structural" in keys:
-        if other >= 19.0 or al < 20.0:
+        if _range_at_least(other, 19.0) or _range_below(al, 20.0):
             return "cone 5-8"
-        if other >= 13.0:
+        if _range_at_least(other, 13.0):
             return "cone 6-9"
         return "cone 7-10"
     if "white" in keys:
-        if other >= 11.0:
+        if _range_at_least(other, 11.0):
             return "cone 7-9"
-        if other >= 8.0:
+        if _range_at_least(other, 8.0):
             return "cone 8-10"
         return "cone 9-10 or higher"
-    if other >= 20.0:
+    if _range_at_least(other, 20.0):
         return "cone 5-7"
-    if other >= 12.0:
+    if _range_at_least(other, 12.0):
         return "cone 6-9"
-    if other >= 8.0:
+    if _range_at_least(other, 8.0):
         return "cone 8-10"
     return "cone 9-10 or higher"
 

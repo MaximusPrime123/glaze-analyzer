@@ -436,6 +436,13 @@ def test_fit_preview() -> None:
             expected_field in body_flux.summary,
             body_flux.summary,
         )
+        check(
+            "adding 10% Custer Feldspar does not jump the estimated firing range",
+            estimated_cone_range(before_pos) == "cone 6-9"
+            and estimated_cone_range(after_pos) == "cone 6-9"
+            and "Estimated firing range: cone 6-9 -> cone 6-9" in body_flux.summary,
+            body_flux.summary,
+        )
         saved_body = get_recipe(conn, body_recipe)
         check(
             "the saved body recipe is not changed by the preview",
