@@ -1313,7 +1313,9 @@ from CSV or XLSX** with a column-mapping preview (`core/material_import.py`
 reads both with the standard library, including the bundled
 `Ceramic_materials.xlsx`), and **Tools -> Import the bundled material list...**
 opens that bundled file in the same preview (optional; nothing is added until
-Import is pressed, and the change can be undone). A workbook with more than
+Import is pressed, and the change can be undone). The bundled import maps its
+Amount column to stock and fills stock where no stock is tracked; existing
+stock is kept. A workbook with more than
 one worksheet shows a Worksheet picker, and a sheet whose headers name no
 Name column gets its first mostly-text column guessed as Name from the data.
 Before Import is pressed, a preview line shows how many materials would be
@@ -2482,7 +2484,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5518 automated checks pass across 95 suites.
+All 5531 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 

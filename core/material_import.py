@@ -40,7 +40,14 @@ from pathlib import Path
 from typing import Optional
 from xml.etree import ElementTree
 
-from core.models import Material, add_material, update_material
+from core.inventory_ledger import record_stock_edit
+from core.models import (
+    Material,
+    add_material,
+    list_inventory,
+    list_materials,
+    update_material,
+)
 
 # Canonical oxide symbols a column header may name. FeO/MnO2/SO3 are included
 # because supplier sheets quote them even though the seed data mostly doesn't.
@@ -59,6 +66,7 @@ FIELD_LABELS: dict[str, str] = {
     "loi": "LOI",
     "cost_per_unit": "Cost",
     "cost_unit": "Cost unit",
+    "stock": "Stock amount (e.g. 10 lb)",
 }
 IGNORE = "ignore"
 
@@ -72,7 +80,44 @@ _FIELD_SYNONYMS: dict[str, tuple[str, ...]] = {
     "loi": ("loi", "loss on ignition", "loi pct", "loi percent"),
     "cost_per_unit": ("cost", "price", "cost per lb", "cost per unit", "price per lb", "cost lb"),
     "cost_unit": ("cost unit", "price unit", "cost units"),
+    "stock": ("amount", "stock", "stock amount", "quantity", "qty", "on hand"),
 }
+
+_STOCK_AMOUNT_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*([A-Za-z.]*)\s*$")
+_STOCK_UNITS: dict[str, str] = {
+    "": "lb",
+    "lb": "lb",
+    "lbs": "lb",
+    "pound": "lb",
+    "pounds": "lb",
+    "oz": "oz",
+    "ounce": "oz",
+    "ounces": "oz",
+    "g": "g",
+    "gram": "g",
+    "grams": "g",
+    "kg": "kg",
+    "kilogram": "kg",
+    "kilograms": "kg",
+}
+
+
+def parse_stock_amount(text: str) -> Optional[tuple[float, str]]:
+    """Parse a stock amount such as "10 lb", "5 lb." or "16 oz".
+
+    Returns (quantity, unit), with a missing unit read as lb, or None when the
+    text is not a non-negative number with a supported unit.
+    """
+    match = _STOCK_AMOUNT_RE.match((text or "").strip())
+    if not match:
+        return None
+    quantity = _to_float(match.group(1))
+    if quantity is None:
+        return None
+    unit = _STOCK_UNITS.get(match.group(2).lower().strip("."))
+    if unit is None:
+        return None
+    return quantity, unit
 
 def bundled_materials_path() -> Path:
     """The bundled Ceramic_materials.xlsx: beside the source, or inside the packaged copy."""
@@ -544,7 +589,9 @@ def _oxide_in_header(header: str) -> Optional[str]:
 
 
 def guess_mapping(
-    headers: list[str], rows: Optional[list[list[str]]] = None
+    headers: list[str],
+    rows: Optional[list[list[str]]] = None,
+    guess_stock: bool = False,
 ) -> dict[int, str]:
     """Best guess at what each column holds; `IGNORE` where unsure.
 
@@ -552,7 +599,8 @@ def guess_mapping(
     columns shouldn't both write the same field. When the headers name no
     Name column and `rows` is given, the first unmapped column whose filled
     cells are mostly text becomes Name. Oxide columns cannot be guessed from
-    data alone, so they still need a readable header.
+    data alone, so they still need a readable header. `guess_stock` maps an
+    Amount/Stock column to stock only for lists that carry stock amounts.
     """
     mapping: dict[int, str] = {}
     used: set[str] = set()
@@ -560,7 +608,7 @@ def guess_mapping(
         normalized = normalize_header(header)
         assigned = IGNORE
         for field_name, synonyms in _FIELD_SYNONYMS.items():
-            if field_name in used:
+            if field_name in used or (field_name == "stock" and not guess_stock):
                 continue
             # Exact match, or a header that continues after the synonym
             # ("material name (required)", "cost per lb usd").
@@ -642,6 +690,7 @@ def build_materials(
         loi: Optional[float] = None
         cost: Optional[float] = None
         cost_unit = "lb"
+        stock: Optional[tuple[float, str]] = None
         provided: set[str] = set()
         row_ok = True
 
@@ -659,6 +708,19 @@ def build_materials(
                     aliases = [part.strip() for part in re.split(r"[,;/]", text) if part.strip()]
                 elif value == "cost_unit":
                     cost_unit = text
+                elif value == "stock":
+                    parsed = parse_stock_amount(text)
+                    if parsed is None:
+                        issues.append(
+                            ImportIssue(
+                                row_number,
+                                name,
+                                f"Stock amount is not a number with a unit: {text!r}",
+                            )
+                        )
+                        row_ok = False
+                    else:
+                        stock = parsed
                 elif value in ("loi", "cost_per_unit"):
                     number = _to_float(text)
                     if number is None:
@@ -710,6 +772,9 @@ def build_materials(
         # Which fields the row actually supplied, so an update import can keep
         # the existing value of a field the sheet does not carry.
         material._import_carried_fields = frozenset(provided)
+        if stock is not None:
+            material._import_stock_quantity = stock[0]
+            material._import_stock_unit = stock[1]
         materials.append(material)
     return materials, issues
 
@@ -717,6 +782,28 @@ def build_materials(
 # -----------------------------------------------------------------------
 # Planning and applying
 # -----------------------------------------------------------------------
+
+def _material_lookup(
+    existing: list[Material],
+) -> tuple[dict[str, Material], dict[str, Material]]:
+    by_name = {material.name.strip().casefold(): material for material in existing}
+    by_alias: dict[str, Material] = {}
+    for material in existing:
+        for alias in material.aliases:
+            key = alias.strip().casefold()
+            if key and key not in by_name:
+                by_alias.setdefault(key, material)
+    return by_name, by_alias
+
+
+def _match_material(
+    incoming: Material,
+    by_name: dict[str, Material],
+    by_alias: dict[str, Material],
+) -> Optional[Material]:
+    key = incoming.name.strip().casefold()
+    return by_name.get(key) or by_alias.get(key)
+
 
 def plan_import(
     imported: list[Material],
@@ -733,17 +820,10 @@ def plan_import(
     """
     if mode not in ("add", "update"):
         raise ValueError("mode must be 'add' or 'update'")
-    by_name = {material.name.strip().casefold(): material for material in existing}
-    by_alias: dict[str, Material] = {}
-    for material in existing:
-        for alias in material.aliases:
-            key = alias.strip().casefold()
-            if key and key not in by_name:
-                by_alias.setdefault(key, material)
+    by_name, by_alias = _material_lookup(existing)
     plan = ImportPlan()
     for incoming in imported:
-        key = incoming.name.strip().casefold()
-        match = by_name.get(key) or by_alias.get(key)
+        match = _match_material(incoming, by_name, by_alias)
         if match is None:
             plan.to_create.append(incoming)
         elif mode == "update":
@@ -814,6 +894,67 @@ def describe_changes(existing: Material, incoming: Material) -> list[str]:
     if existing.aliases != merged.aliases:
         changes.append(f"Aliases: {'; '.join(existing.aliases) or '—'} -> {'; '.join(merged.aliases)}")
     return changes
+
+
+def _stock_amount(material: Material) -> Optional[tuple[float, str]]:
+    quantity = getattr(material, "_import_stock_quantity", None)
+    if quantity is None or quantity <= 0:
+        return None
+    unit = getattr(material, "_import_stock_unit", None) or "lb"
+    return quantity, unit
+
+
+def stock_fill_count(conn: sqlite3.Connection, imported: list[Material]) -> int:
+    """How many imported materials Import would fill stock for."""
+    existing = list_materials(conn)
+    by_name, by_alias = _material_lookup(existing)
+    stocked = {item.material_id for item in list_inventory(conn)}
+    count = 0
+    for incoming in imported:
+        if _stock_amount(incoming) is None:
+            continue
+        target = _match_material(incoming, by_name, by_alias)
+        if target is not None and target.id in stocked:
+            continue
+        count += 1
+    return count
+
+
+def fill_missing_stock(
+    conn: sqlite3.Connection,
+    imported: list[Material],
+    note: str = "",
+) -> list[str]:
+    """Fill stock for imported materials from their mapped stock amounts.
+
+    Only materials with a parsed stock amount and no inventory row are filled;
+    existing stock is kept. Matching uses name or alias, the same rule as
+    `plan_import`, so seeded or skipped materials still get stock. Each fill is
+    logged through the stock ledger. Returns the names filled.
+    """
+    existing = list_materials(conn)
+    by_name, by_alias = _material_lookup(existing)
+    stocked = {item.material_id for item in list_inventory(conn)}
+    filled: list[str] = []
+    for incoming in imported:
+        amount = _stock_amount(incoming)
+        if amount is None:
+            continue
+        target = _match_material(incoming, by_name, by_alias)
+        if target is None or target.id is None or target.id in stocked:
+            continue
+        quantity, unit = amount
+        record_stock_edit(
+            conn,
+            target.id,
+            quantity,
+            unit,
+            reason="opening",
+            note=note or "Filled from an imported material list.",
+        )
+        stocked.add(target.id)
+        filled.append(target.name)
+    return filled
 
 
 def apply_plan(conn: sqlite3.Connection, plan: ImportPlan) -> ApplyResult:

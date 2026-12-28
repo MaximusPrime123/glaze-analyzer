@@ -1857,15 +1857,20 @@ class MainWindow(QMainWindow):
                 "This copy of the app does not include Ceramic_materials.xlsx.",
             )
             return
-        self._run_material_import("Import bundled materials", path)
+        self._run_material_import("Import bundled materials", path, fill_stock=True)
 
-    def _run_material_import(self, label: str, path: Optional[Path] = None) -> None:
+    def _run_material_import(
+        self,
+        label: str,
+        path: Optional[Path] = None,
+        fill_stock: bool = False,
+    ) -> None:
         # Journalled so a wrong mapping can be rolled back instead of restored
         # from a whole-library backup.
         point_id, dialog = run_bulk_operation(
             self.conn,
             label,
-            lambda: self._run_material_import_dialog(path),
+            lambda: self._run_material_import_dialog(path, fill_stock),
         )
         if not dialog.result_summary:
             discard_undo_point(self.conn, point_id)
@@ -1873,8 +1878,10 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(dialog.result_summary, 8000)
         self._on_materials_changed()
 
-    def _run_material_import_dialog(self, path: Optional[Path] = None):
-        dialog = MaterialImportDialog(self.cache, self)
+    def _run_material_import_dialog(
+        self, path: Optional[Path] = None, fill_stock: bool = False
+    ):
+        dialog = MaterialImportDialog(self.cache, self, fill_stock=fill_stock)
         if path is not None:
             dialog.load_file(path)
         dialog.exec()

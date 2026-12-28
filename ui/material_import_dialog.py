@@ -48,8 +48,10 @@ from core.material_import import (
     Table,
     apply_plan,
     build_materials,
+    fill_missing_stock,
     guess_mapping,
     plan_import,
+    stock_fill_count,
     read_table,
 )
 from ui.error_reporting import report_write_failure
@@ -65,9 +67,15 @@ PREVIEW_ROWS = 6
 class MaterialImportDialog(ScreenFittingDialog):
     """Import materials from a spreadsheet. `result_summary` holds the outcome."""
 
-    def __init__(self, cache: MaterialsCache, parent: Optional[QWidget] = None):
+    def __init__(
+        self,
+        cache: MaterialsCache,
+        parent: Optional[QWidget] = None,
+        fill_stock: bool = False,
+    ):
         super().__init__(parent)
         self._cache = cache
+        self._fill_stock = fill_stock
         self._table: Optional[Table] = None
         self._path: Optional[Path] = None
         self._mapping_combos: dict[int, QComboBox] = {}
@@ -205,7 +213,10 @@ class MaterialImportDialog(ScreenFittingDialog):
         if self._path is not None:
             self.path_edit.setText(str(self._path))
         self._fill_preview(table)
-        self._rebuild_mapping(table, guess_mapping(table.headers, table.rows))
+        self._rebuild_mapping(
+            table,
+            guess_mapping(table.headers, table.rows, guess_stock=self._fill_stock),
+        )
         self.mode_combo.setEnabled(True)
         self.import_btn.setEnabled(True)
         self.summary_label.setVisible(False)
@@ -229,7 +240,11 @@ class MaterialImportDialog(ScreenFittingDialog):
 
     def _choices(self) -> list[tuple[str, str]]:
         choices = [(IGNORE, "(ignore this column)")]
-        choices += [(key, label) for key, label in FIELD_LABELS.items()]
+        choices += [
+            (key, label)
+            for key, label in FIELD_LABELS.items()
+            if key != "stock" or self._fill_stock
+        ]
         choices += [(symbol, symbol) for symbol in OXIDE_SYMBOLS]
         return choices
 
@@ -266,8 +281,9 @@ class MaterialImportDialog(ScreenFittingDialog):
         if self._table is None:
             self.plan_label.setVisible(False)
             return
+        mapping = self.current_mapping()
         materials, issues = build_materials(
-            self._table, self.current_mapping(), self._table.source_name
+            self._table, mapping, self._table.source_name
         )
         if not materials:
             text = "Preview: nothing can be read with this mapping."
@@ -281,6 +297,9 @@ class MaterialImportDialog(ScreenFittingDialog):
             )
             if issues:
                 text += f" {len(issues)} row(s) cannot be read and will be left out."
+            if "stock" in mapping.values():
+                pending = stock_fill_count(self._cache.conn, materials)
+                text += f" Stock fills {pending} row(s) where no stock is tracked."
         self.plan_label.setText(text)
         self.plan_label.setVisible(True)
 
@@ -299,7 +318,12 @@ class MaterialImportDialog(ScreenFittingDialog):
 
         plan = plan_import(materials, self._cache.materials, mode=mode)
         plan.issues = issues
-        would_change = len(plan.to_create) + len(plan.to_update)
+        pending_stock = (
+            stock_fill_count(self._cache.conn, materials)
+            if "stock" in mapping.values()
+            else 0
+        )
+        would_change = len(plan.to_create) + len(plan.to_update) + pending_stock
         if would_change == 0:
             self._show_summary(
                 f"Nothing to do: all {len(plan.skipped)} name(s) already exist and the mode is "
@@ -321,6 +345,14 @@ class MaterialImportDialog(ScreenFittingDialog):
 
         try:
             result = apply_plan(self._cache.conn, plan)
+            stock_note = (
+                f"Filled from {self._table.source_name}."
+                if self._table.source_name
+                else "Filled from an imported material list."
+            )
+            stock_filled = fill_missing_stock(
+                self._cache.conn, materials, note=stock_note
+            )
         except (ValueError, sqlite3.Error) as exc:
             report_write_failure(
                 self,
@@ -339,6 +371,10 @@ class MaterialImportDialog(ScreenFittingDialog):
             lines.append("Created: " + ", ".join(result.created[:20]) + ("…" if len(result.created) > 20 else ""))
         if result.updated:
             lines.append("Updated: " + ", ".join(result.updated[:20]) + ("…" if len(result.updated) > 20 else ""))
+        if stock_filled:
+            lines.append(
+                f"Filled stock for {len(stock_filled)} material(s) where no stock was tracked."
+            )
         if issues:
             lines.append(f"\n{len(issues)} row(s) could not be read and were left out:")
             lines += [f"  Row {issue.row_number}: {issue.name or '(no name)'} -- {issue.problem}" for issue in issues[:12]]

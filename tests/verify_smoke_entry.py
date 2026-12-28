@@ -133,6 +133,8 @@ check(
     bundled.get("rows", 0) >= 30
     and bundled.get("name_mapped") is True
     and bundled.get("material_added") == "Alberta Slip"
+    and bundled.get("stock_filled") is True
+    and bundled.get("stock_amount") == "10 lb"
     and bundled.get("undo_point") is True,
     str(bundled),
 )

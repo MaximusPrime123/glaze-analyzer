@@ -2320,8 +2320,9 @@ def main() -> int:
         class _MaterialImportRecorder:
             created: list = []
 
-            def __init__(self, cache, parent=None):
+            def __init__(self, cache, parent=None, fill_stock=False):
                 self.cache = cache
+                self.fill_stock = fill_stock
                 self.result_summary = ""
                 _MaterialImportRecorder.created.append(self)
 

@@ -834,7 +834,9 @@ material. Save the oxides to clear the warning.
 file that comes with the program in the same preview. The list is optional:
 nothing is added until you press Import, and the change can be undone with
 **Edit → Undo bulk change…**. Names your library already has, including as
-aliases, are skipped.
+aliases, are skipped. The bundled list also maps its Amount column to stock,
+for example **10 lb**. Import fills stock where no stock is tracked. Stock you
+already entered is kept.
 
 **Tools → Add missing starter materials…** adds the materials the program ships
 with that your library does not have. A library made by an older version keeps

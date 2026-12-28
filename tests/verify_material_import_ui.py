@@ -39,7 +39,13 @@ from PySide6.QtWidgets import (
 import ui.main_window as main_window_module
 import ui.material_import_dialog as material_dialog_module
 from core.database import init_db
-from core.models import get_material_by_name
+from core.models import (
+    get_inventory_item,
+    get_material_by_name,
+    list_inventory,
+    remove_inventory_item,
+    upsert_inventory,
+)
 from core.seed import seed_materials
 from core.undo_journal import list_undo_points
 from ui.main_window import MainWindow
@@ -168,10 +174,11 @@ class RecordedMaterialDialog(MaterialImportDialog):
     instances: list["RecordedMaterialDialog"] = []
     driver = None
 
-    def __init__(self, cache, parent=None):
-        super().__init__(cache, parent)
+    def __init__(self, cache, parent=None, fill_stock=False):
+        super().__init__(cache, parent, fill_stock=fill_stock)
         self.guessed_mapping: dict[int, str] | None = None
         self.import_was_enabled = False
+        self.fill_stock_requested = fill_stock
         RecordedMaterialDialog.instances.append(self)
 
     def exec(self) -> int:
@@ -269,10 +276,20 @@ def main() -> int:
             str([a.text() for menu in window.findChildren(QMenu) for a in menu.actions()]),
         )
         if bundled_action is not None:
+            bentonite_before = get_material_by_name(window.conn, "Bentonite")
+            if bentonite_before is not None:
+                upsert_inventory(window.conn, bentonite_before.id, 2.0, "lb")
+
             def bundled_driver(dialog):
                 dialog.bundled_rows = len(dialog._table.rows) if dialog._table is not None else 0
                 dialog.bundled_path = dialog.path_edit.text()
                 dialog.bundled_mapping = dialog.current_mapping().get(0)
+                dialog.bundled_stock_mapping = dialog.current_mapping().get(1)
+                dialog.bundled_preview = dialog.plan_label.text()
+                dialog.stock_choice_offered = any(
+                    combo.findData("stock") >= 0
+                    for combo in dialog._mapping_combos.values()
+                )
                 dialog.import_btn.click()
 
             BoxRecorder.reset()
@@ -290,9 +307,45 @@ def main() -> int:
                 f"mapping={getattr(imported, 'bundled_mapping', None)}",
             )
             check(
+                "the bundled import maps Amount to stock and says so in the preview",
+                getattr(imported, "fill_stock_requested", False) is True
+                and getattr(imported, "bundled_stock_mapping", None) == "stock"
+                and getattr(imported, "stock_choice_offered", False) is True
+                and "Stock fills 31 row(s) where no stock is tracked."
+                in getattr(imported, "bundled_preview", ""),
+                f"fill={getattr(imported, 'fill_stock_requested', None)} "
+                f"mapping={getattr(imported, 'bundled_stock_mapping', None)} "
+                f"preview={getattr(imported, 'bundled_preview', '')!r}",
+            )
+            check(
                 "pressing Import adds a material from the bundled list",
                 get_material_by_name(window.conn, "Alberta Slip") is not None,
                 str(imported.result_summary),
+            )
+            alberta = get_material_by_name(window.conn, "Alberta Slip")
+            cmc = get_material_by_name(window.conn, "CMC (Gum Solution)")
+            alberta_stock = get_inventory_item(window.conn, alberta.id) if alberta else None
+            cmc_stock = get_inventory_item(window.conn, cmc.id) if cmc else None
+            check(
+                "the bundled import fills stock from the Amount column",
+                alberta_stock is not None
+                and alberta_stock.quantity == 10.0
+                and alberta_stock.unit == "lb"
+                and cmc_stock is not None
+                and cmc_stock.quantity == 16.0
+                and cmc_stock.unit == "oz",
+                f"Alberta={alberta_stock}, CMC={cmc_stock}",
+            )
+            bentonite_after = get_inventory_item(window.conn, bentonite_before.id) if bentonite_before else None
+            check(
+                "the bundled import keeps stock that was already tracked",
+                bentonite_after is not None and bentonite_after.quantity == 2.0,
+                str(bentonite_after),
+            )
+            check(
+                "the bundled import summary reports the stock filled",
+                "Filled stock for" in imported.summary_label.text(),
+                imported.summary_label.text(),
             )
             point_labels = [point.label for point in list_undo_points(window.conn)]
             check(
@@ -341,6 +394,11 @@ def main() -> int:
                 and dialog.preview_table.rowCount() == 3
                 and dialog.preview_table.columnCount() == 4
                 and len(dialog._mapping_combos) == 4
+                and dialog.fill_stock_requested is False
+                and all(
+                    combo.findData("stock") < 0
+                    for combo in dialog._mapping_combos.values()
+                )
                 and dialog.guessed_mapping
                 == {0: "name", 1: "SiO2", 2: "Al2O3", 3: "loi"},
                 f"path={dialog.path_edit.text()!r} "
@@ -661,7 +719,39 @@ def main() -> int:
                 get_material_by_name(window.conn, "Test Frit C") is None
                 and dialog.result_summary == ""
                 and len(list_undo_points(window.conn)) == undo_before,
-                f"summary={dialog.result_summary!r}",
+                f"material={get_material_by_name(window.conn, 'Test Frit C') is not None}, "
+                f"summary={dialog.result_summary!r}, "
+                f"points={len(list_undo_points(window.conn))}/{undo_before}",
+            )
+
+        if bundled_action is not None:
+            print("== the bundled import fills stock when names already exist ==")
+            for item in list_inventory(window.conn):
+                remove_inventory_item(window.conn, item.material_id)
+
+            def bundled_stock_only(dialog):
+                dialog.stock_only_preview = dialog.plan_label.text()
+                dialog.import_btn.click()
+
+            BoxRecorder.reset()
+            RecordedMaterialDialog.driver = bundled_stock_only
+            window.editor.mark_clean()
+            bundled_action.trigger()
+            stock_only = RecordedMaterialDialog.instances[-1]
+            alberta = get_material_by_name(window.conn, "Alberta Slip")
+            alberta_stock_again = (
+                get_inventory_item(window.conn, alberta.id) if alberta else None
+            )
+            check(
+                "the bundled import fills stock when every name already exists",
+                "Nothing to do" not in stock_only.summary_label.text()
+                and "Filled stock for 32 material(s)" in stock_only.summary_label.text()
+                and "Stock fills 32 row(s)" in getattr(stock_only, "stock_only_preview", "")
+                and alberta_stock_again is not None
+                and alberta_stock_again.quantity == 10.0
+                and stock_only.result_summary.startswith("Created 0 material(s)"),
+                f"preview={getattr(stock_only, 'stock_only_preview', '')!r} "
+                f"summary={stock_only.summary_label.text()!r}",
             )
     finally:
         main_window_module.MaterialImportDialog = original_dialog

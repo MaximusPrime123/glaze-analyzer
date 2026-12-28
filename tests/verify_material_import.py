@@ -24,16 +24,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from core.database import get_connection
 from core.material_import import (
     IGNORE,
+    Table,
     apply_plan,
     build_materials,
     bundled_materials_path,
     describe_changes,
+    fill_missing_stock,
     guess_mapping,
     merged_material,
+    parse_stock_amount,
     plan_import,
     read_table,
+    stock_fill_count,
 )
-from core.models import Material, get_material_by_name
+from core.models import (
+    Material,
+    get_inventory_item,
+    get_material_by_name,
+    list_inventory,
+    upsert_inventory,
+)
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 PASS: list[str] = []
@@ -263,14 +273,98 @@ def run() -> bool:
         )
         bundled_mapping = guess_mapping(bundled_table.headers)
         check("its name column is found", bundled_mapping.get(0) == "name", str(bundled_mapping))
+        check(
+            "Amount is ignored unless the bundled import asks for stock",
+            bundled_mapping.get(1) == IGNORE,
+            str(bundled_mapping),
+        )
+        bundled_stock_mapping = guess_mapping(
+            bundled_table.headers, guess_stock=True
+        )
+        check(
+            "the bundled Amount column maps to stock",
+            bundled_stock_mapping == {0: "name", 1: "stock"},
+            str(bundled_stock_mapping),
+        )
+        check(
+            "stock amounts parse with units and a trailing period",
+            parse_stock_amount("10 lb") == (10.0, "lb")
+            and parse_stock_amount("5 lb.") == (5.0, "lb")
+            and parse_stock_amount("16 oz") == (16.0, "oz")
+            and parse_stock_amount("5 scoops") is None,
+            str(parse_stock_amount("5 lb.")),
+        )
         bundled_materials, bundled_issues = build_materials(
-            bundled_table, bundled_mapping, bundled_table.source_name
+            bundled_table, bundled_stock_mapping, bundled_table.source_name
         )
         check(
             "every bundled row becomes a material",
             len(bundled_materials) == len(bundled_table.rows) and bundled_issues == [],
             f"{len(bundled_materials)} materials, {len(bundled_issues)} issues",
         )
+        stock_by_name = {
+            material.name: (
+                getattr(material, "_import_stock_quantity", None),
+                getattr(material, "_import_stock_unit", None),
+            )
+            for material in bundled_materials
+        }
+        check(
+            "every bundled row carries its parsed Amount",
+            all(quantity is not None and quantity > 0 for quantity, _unit in stock_by_name.values())
+            and stock_by_name.get("Alberta Slip") == (10.0, "lb")
+            and stock_by_name.get("CMC (Gum Solution)") == (16.0, "oz")
+            and stock_by_name.get("Kyanite 48") == (5.0, "lb")
+            and stock_by_name.get("Turquoise colorant 6364") == (0.25, "lb"),
+            str({k: stock_by_name[k] for k in ("Alberta Slip", "CMC (Gum Solution)", "Kyanite 48")}),
+        )
+        bad_stock_table = Table(headers=["Material", "Amount"], rows=[["New Frit", "five pounds"]])
+        bad_stock_materials, bad_stock_issues = build_materials(
+            bad_stock_table, {0: "name", 1: "stock"}
+        )
+        check(
+            "an unreadable stock amount is an issue, not a silent zero",
+            bad_stock_materials == []
+            and len(bad_stock_issues) == 1
+            and "Stock amount is not a number with a unit" in bad_stock_issues[0].problem,
+            str([issue.problem for issue in bad_stock_issues]),
+        )
+        stock_db = get_connection(tmp / "stock.db")
+        try:
+            apply_plan(stock_db, plan_import(bundled_materials, [], mode="add"))
+            alberta = get_material_by_name(stock_db, "Alberta Slip")
+            bentonite = get_material_by_name(stock_db, "Bentonite")
+            upsert_inventory(stock_db, bentonite.id, 2.0, "lb")
+            pending_before = stock_fill_count(stock_db, bundled_materials)
+            filled = fill_missing_stock(
+                stock_db, bundled_materials, note="Filled from Ceramic_materials.xlsx."
+            )
+            alberta_stock = get_inventory_item(stock_db, alberta.id)
+            bentonite_stock = get_inventory_item(stock_db, bentonite.id)
+            check(
+                "stock filling sets the bundled quantity and unit",
+                pending_before == len(bundled_materials) - 1
+                and alberta_stock is not None
+                and alberta_stock.quantity == 10.0
+                and alberta_stock.unit == "lb"
+                and len(list_inventory(stock_db)) == len(bundled_materials),
+                f"pending={pending_before}, Alberta={alberta_stock}",
+            )
+            check(
+                "stock filling keeps existing stock and reports what it filled",
+                bentonite_stock is not None
+                and bentonite_stock.quantity == 2.0
+                and "Bentonite" not in filled
+                and len(filled) == len(bundled_materials) - 1,
+                f"{bentonite_stock}, filled={len(filled)}",
+            )
+            check(
+                "a second stock fill changes nothing",
+                stock_fill_count(stock_db, bundled_materials) == 0
+                and fill_missing_stock(stock_db, bundled_materials) == [],
+            )
+        finally:
+            stock_db.close()
         alias_existing = [Material(id=1, name="Ferro Frit 3134", aliases=["Frit 3134"])]
         alias_plan = plan_import(
             [Material(id=None, name="frit 3134", oxide_analysis={"SiO2": 1.0})],

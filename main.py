@@ -162,7 +162,12 @@ def smoke_test(report_path: Path | None = None) -> int:
                     material_dialog.close()
                     material_dialog.deleteLater()
 
-                from core.models import get_material_by_name, get_recipe, list_materials
+                from core.models import (
+                    get_inventory_item,
+                    get_material_by_name,
+                    get_recipe,
+                    list_materials,
+                )
                 from ui.inventory_history_dialog import InventoryHistoryDialog
 
                 materials = list_materials(window_conn)
@@ -312,8 +317,20 @@ def smoke_test(report_path: Path | None = None) -> int:
                     raise RuntimeError(
                         f"the bundled import preview is wrong: {bundled_state}"
                     )
-                if get_material_by_name(window_conn, "Alberta Slip") is None:
+                alberta = get_material_by_name(window_conn, "Alberta Slip")
+                if alberta is None:
                     raise RuntimeError("the bundled import did not add Alberta Slip")
+                alberta_stock = get_inventory_item(window_conn, alberta.id)
+                if (
+                    alberta_stock is None
+                    or alberta_stock.quantity != 10.0
+                    or alberta_stock.unit != "lb"
+                ):
+                    raise RuntimeError(
+                        f"the bundled import did not fill Alberta Slip stock: {alberta_stock}"
+                    )
+                bundled_state["stock_filled"] = True
+                bundled_state["stock_amount"] = "10 lb"
                 undo_labels = [point.label for point in list_undo_points(window_conn)]
                 if "Import bundled materials" not in undo_labels:
                     raise RuntimeError("the bundled import left no undo point")
@@ -345,6 +362,8 @@ def smoke_test(report_path: Path | None = None) -> int:
                     "rows": bundled_state["rows"],
                     "name_mapped": bundled_state["name_mapped"],
                     "material_added": "Alberta Slip",
+                    "stock_filled": bool(bundled_state.get("stock_filled")),
+                    "stock_amount": bundled_state.get("stock_amount", ""),
                     "undo_point": True,
                 },
             }
