@@ -407,6 +407,35 @@ def test_fit_preview() -> None:
             body_flux.risk_after
             == check_glaze_body_compatibility(body_flux.glaze_after, body_flux.body_after).risk_zone,
         )
+        body_clay = get_material(conn, body_material)
+        flux_material = get_material(conn, flux.id)
+        before_pos = fabbri_fiori_position(compute_umf([(body_clay, 100.0)]))
+        after_pos = fabbri_fiori_position(
+            compute_umf([(body_clay, 100.0), (flux_material, 10.0)])
+        )
+        expected_analysis = (
+            "Body analysis: "
+            f"SiO2 {before_pos.sio2_pct:.1f}% -> {after_pos.sio2_pct:.1f}% "
+            f"({after_pos.sio2_pct - before_pos.sio2_pct:+.1f}), "
+            f"Al2O3 {before_pos.al2o3_pct:.1f}% -> {after_pos.al2o3_pct:.1f}% "
+            f"({after_pos.al2o3_pct - before_pos.al2o3_pct:+.1f}), "
+            f"other oxides {before_pos.other_pct:.1f}% -> {after_pos.other_pct:.1f}% "
+            f"({after_pos.other_pct - before_pos.other_pct:+.1f})"
+        )
+        expected_field = (
+            f"Fabbri & Fiori field: {', '.join(before_pos.regions)} -> "
+            f"{', '.join(after_pos.regions)}"
+        )
+        check(
+            "body trial preview shows estimated SiO2, Al2O3, and other oxide shifts",
+            expected_analysis in body_flux.summary,
+            body_flux.summary,
+        )
+        check(
+            "body trial preview shows the Fabbri & Fiori field before and after",
+            expected_field in body_flux.summary,
+            body_flux.summary,
+        )
         saved_body = get_recipe(conn, body_recipe)
         check(
             "the saved body recipe is not changed by the preview",
@@ -435,6 +464,11 @@ def test_fit_preview() -> None:
         check(
             "glaze silica preview names the glaze recipe and material",
             "Trial: add 50.0% Silica to the glaze recipe (Preview High Glaze)" in glaze_silica.summary,
+            glaze_silica.summary,
+        )
+        check(
+            "a glaze trial does not show a clay body analysis shift",
+            "Body analysis:" not in glaze_silica.summary,
             glaze_silica.summary,
         )
         saved_glaze = get_recipe(conn, high_glaze)
@@ -551,6 +585,22 @@ def test_fit_preview() -> None:
             f"{swap.body_before} -> {swap.body_after}, expected {expected_body_coe}",
         )
         check("body swap leaves glaze COE unchanged", swap.glaze_before == swap.glaze_after)
+        swap_before_pos = fabbri_fiori_position(
+            compute_umf([(body_clay, 60.0), (silica, 40.0)])
+        )
+        swap_after_pos = fabbri_fiori_position(
+            compute_umf([(body_clay, 60.0), (silica, 20.0), (flux, 20.0)])
+        )
+        check(
+            "a silica-to-flux swap shows lower SiO2 and more other oxides",
+            swap_after_pos.sio2_pct < swap_before_pos.sio2_pct
+            and swap_after_pos.other_pct > swap_before_pos.other_pct
+            and f"SiO2 {swap_before_pos.sio2_pct:.1f}% -> {swap_after_pos.sio2_pct:.1f}%"
+            in swap.summary
+            and f"other oxides {swap_before_pos.other_pct:.1f}% -> {swap_after_pos.other_pct:.1f}%"
+            in swap.summary,
+            swap.summary,
+        )
         saved_swap_body = get_recipe(conn, swap_body)
         check(
             "the saved swap body recipe is not changed",
@@ -750,6 +800,8 @@ def test_ui() -> None:
             "choosing silica previews a trial on the body recipe",
             "Trial: add 2.0% Silica to the clay body recipe (White Body Mix)" in screen.preview_label.text()
             and "Body COE (estimated):" in screen.preview_label.text()
+            and "Body analysis:" in screen.preview_label.text()
+            and "Fabbri & Fiori field:" in screen.preview_label.text()
             and "Preview only: the recipe is not changed." in screen.preview_label.text(),
             screen.preview_label.text(),
         )
@@ -762,7 +814,8 @@ def test_ui() -> None:
             "Trial: add 50.0% Silica to the glaze recipe (High COE Glaze)" in screen.preview_label.text()
             and "Glaze COE (estimated): 89.0 -> 61.1 (-27.9)" in screen.preview_label.text()
             and "Body COE (estimated): 30.7 -> 30.7 (+0.0)" in screen.preview_label.text()
-            and "Fit risk:" in screen.preview_label.text(),
+            and "Fit risk:" in screen.preview_label.text()
+            and "Body analysis:" not in screen.preview_label.text(),
             screen.preview_label.text(),
         )
 

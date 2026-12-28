@@ -19,7 +19,11 @@ from typing import Optional
 
 from core.chemistry.coe import estimate_coe
 from core.chemistry.compatibility import check_glaze_body_compatibility
-from core.chemistry.fabbri_fiori import FabbriFioriPosition, fabbri_fiori_for_recipe
+from core.chemistry.fabbri_fiori import (
+    FabbriFioriPosition,
+    fabbri_fiori_for_recipe,
+    fabbri_fiori_position,
+)
 from core.chemistry.umf import compute_umf
 
 # Section keys and headings shared with the Clay Bodies tab.
@@ -846,6 +850,30 @@ def fit_risk_label(risk_zone: str, direction: Optional[str]) -> str:
     return "unknown risk"
 
 
+def _fabbri_field_text(position: FabbriFioriPosition) -> str:
+    """Readable Fabbri & Fiori field for one body position."""
+    if not position.in_triangle:
+        return "outside the diagram"
+    return ", ".join(position.regions) or "outside the named fields"
+
+
+def _body_shift_lines(
+    before: FabbriFioriPosition, after: FabbriFioriPosition
+) -> list[str]:
+    """Before-and-after oxide shares and Fabbri & Fiori field for a body trial."""
+    return [
+        "Body analysis: "
+        f"SiO2 {before.sio2_pct:.1f}% -> {after.sio2_pct:.1f}% "
+        f"({after.sio2_pct - before.sio2_pct:+.1f}), "
+        f"Al2O3 {before.al2o3_pct:.1f}% -> {after.al2o3_pct:.1f}% "
+        f"({after.al2o3_pct - before.al2o3_pct:+.1f}), "
+        f"other oxides {before.other_pct:.1f}% -> {after.other_pct:.1f}% "
+        f"({after.other_pct - before.other_pct:+.1f})",
+        f"Fabbri & Fiori field: {_fabbri_field_text(before)} -> "
+        f"{_fabbri_field_text(after)}",
+    ]
+
+
 def _apply_trial_change(
     pairs: list[tuple[object, float]], material, signed_amount_pct: float
 ) -> tuple[Optional[list[tuple[object, float]]], str]:
@@ -1057,6 +1085,12 @@ def preview_fit_change(
         f"Fit risk: {fit_risk_label(before.risk_zone, before.direction)} -> "
         f"{fit_risk_label(after.risk_zone, after.direction)}",
     ]
+    if is_body:
+        lines.extend(
+            _body_shift_lines(
+                fabbri_fiori_position(body_umf), fabbri_fiori_position(trial_umf)
+            )
+        )
     if note:
         lines.append(note)
     return FitPreview(
