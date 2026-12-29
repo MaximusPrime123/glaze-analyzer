@@ -376,6 +376,12 @@ def main() -> int:
                 bundled_names,
             )
             check(
+                "the bundled preview shows parsed totals for written rows only",
+                "Parsed: Alberta Slip -- 0 oxide(s), total 0%" in bundled_names
+                and "Parsed: Bentonite" not in bundled_names,
+                bundled_names,
+            )
+            check(
                 "pressing Import adds a material from the bundled list",
                 get_material_by_name(window.conn, "Alberta Slip") is not None,
                 str(imported.result_summary),
@@ -531,6 +537,15 @@ def main() -> int:
                 dialog.preview_names,
             )
             check(
+                "the preview shows parsed totals and oxide counts for written rows",
+                "Parsed: Test Frit A -- 2 oxide(s), total 63%"
+                in dialog.preview_names
+                and "Parsed: Test Frit B -- 2 oxide(s), total 60%"
+                in dialog.preview_names
+                and "Parsed: Broken Frit" not in dialog.preview_names,
+                dialog.preview_names,
+            )
+            check(
                 "the names list hides with the preview",
                 dialog.names_hidden_after_import,
                 str(dialog.names_hidden_after_import),
@@ -660,7 +675,9 @@ def main() -> int:
             dialog = run(balanced_preview)
             check(
                 "a balanced analysis is not flagged as off-total",
-                dialog.balanced_names == "Will create: Balanced Frit",
+                dialog.balanced_names
+                == "Parsed: Balanced Frit -- 1 oxide(s), total 100%\n"
+                "Will create: Balanced Frit",
                 dialog.balanced_names,
             )
 
@@ -677,7 +694,9 @@ def main() -> int:
                 dialog.no_oxides_preview
                 == "Preview: 2 to create, 0 to update, 0 to skip."
                 and dialog.no_oxides_names
-                == "No oxide analysis: No Oxides Frit\n"
+                == "Parsed: No Oxides Frit -- 0 oxide(s), total 0%\n"
+                "Parsed: Low Frit -- 2 oxide(s), total 60%\n"
+                "No oxide analysis: No Oxides Frit\n"
                 "Check oxide total: Low Frit (60%; should be about 100%)\n"
                 "Will create: No Oxides Frit, Low Frit",
                 f"preview={dialog.no_oxides_preview!r} "
@@ -813,7 +832,8 @@ def main() -> int:
                 "the preview flags the total of the material it will update",
                 dialog.preview_add_names == "Will skip: Test Frit A"
                 and dialog.preview_update_names
-                == "Check oxide total: Test Frit A (73%; should be about 100%)\n"
+                == "Parsed: Test Frit A -- 2 oxide(s), total 73%\n"
+                "Check oxide total: Test Frit A (73%; should be about 100%)\n"
                 "Will update: Test Frit A",
                 f"add={dialog.preview_add_names!r} "
                 f"update={dialog.preview_update_names!r}",

@@ -57,7 +57,7 @@ from core.material_import import (
     read_table,
     written_materials,
 )
-from core.materials_audit import off_total_value
+from core.materials_audit import analysis_total, off_total_value
 from core.models import Material
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
@@ -69,6 +69,15 @@ MODE_UPDATE = "update"
 PREVIEW_ROWS = 6
 PREVIEW_NAMES_MAX_HEIGHT = 150
 SUMMARY_MAX_HEIGHT = 180
+
+
+def analysis_summary_lines(materials: list[Material]) -> list[str]:
+    """One parsed oxide count and total line per written material."""
+    return [
+        f"Parsed: {material.name} -- {len(material.oxide_analysis)} oxide(s), "
+        f"total {analysis_total(material):g}%"
+        for material in materials
+    ]
 
 
 def analysis_warning_lines(materials: list[Material]) -> list[str]:
@@ -359,7 +368,9 @@ class MaterialImportDialog(ScreenFittingDialog):
                 text += f" Stock fills {pending} row(s) where no stock is tracked."
             if plan.skipped:
                 text += " Skipped rows are not checked for analysis warnings."
-            name_lines.extend(analysis_warning_lines(written_materials(plan)))
+            written = written_materials(plan)
+            name_lines.extend(analysis_summary_lines(written))
+            name_lines.extend(analysis_warning_lines(written))
             if plan.to_create:
                 name_lines.append(
                     "Will create: " + ", ".join(m.name for m in plan.to_create)
