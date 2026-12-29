@@ -72,6 +72,7 @@ PREVIEW_ROWS = 6
 PREVIEW_NAMES_MAX_HEIGHT = 150
 SUMMARY_MAX_HEIGHT = 180
 UPDATE_CHANGE_MAX_LINES = 20
+UPDATE_WARNING_MAX_LINES = 12
 
 
 def _oxide_value_parts(material: Material) -> list[str]:
@@ -502,9 +503,13 @@ class MaterialImportDialog(ScreenFittingDialog):
                 )
             update_warnings = analysis_warning_lines(merged_updates(plan))
             if update_warnings:
+                warning_lines = update_warnings[:UPDATE_WARNING_MAX_LINES]
+                hidden_warnings = len(update_warnings) - len(warning_lines)
+                if hidden_warnings:
+                    warning_lines.append(f"\u2026 and {hidden_warnings} more warning(s).")
                 question += (
                     "Check these rows before you continue:\n"
-                    + "\n".join(update_warnings)
+                    + "\n".join(warning_lines)
                     + "\n\n"
                 )
             question += "Continue?"

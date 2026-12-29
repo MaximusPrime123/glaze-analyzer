@@ -264,6 +264,12 @@ def main() -> int:
         + "".join(f"{name},100\n" for name in many_updates_names),
         encoding="utf-8",
     )
+    many_update_warnings_csv = workdir / "many-update-warnings.csv"
+    many_update_warnings_csv.write_text(
+        "Material,SiO2\n"
+        + "".join(f"{name},10\n" for name in many_updates_names),
+        encoding="utf-8",
+    )
     new_csv = workdir / "new.csv"
     new_csv.write_text(
         "Material,SiO2,Al2O3,LOI\nTest Frit C,40,5,1\n", encoding="utf-8"
@@ -1170,6 +1176,37 @@ def main() -> int:
             check(
                 "the capped update confirmation says how many materials are hidden",
                 "\u2026 and 4 more updated material(s)." in question,
+                question,
+            )
+
+            print("== a large update confirmation caps the warnings ==")
+
+            def many_update_warnings_confirmation(dialog):
+                load(dialog, many_update_warnings_csv)
+                dialog.mode_combo.setCurrentIndex(
+                    dialog.mode_combo.findData("update")
+                )
+                dialog.import_btn.click()
+
+            dialog = run(
+                many_update_warnings_confirmation,
+                answers=[RealQMessageBox.StandardButton.No],
+            )
+            question = (
+                BoxRecorder.questions[0][1] if len(BoxRecorder.questions) == 1 else ""
+            )
+            check(
+                "the update confirmation caps the warning list",
+                "Check oxide total: Dark Teal Blue colorant 6371 (10%; "
+                "should be about 100%)" in question
+                and "Check oxide total: Dark Turquoise colorant 6374"
+                not in question
+                and "Check oxide total: Best Black" not in question,
+                question,
+            )
+            check(
+                "the capped update confirmation says how many warnings are hidden",
+                "\u2026 and 2 more warning(s)." in question,
                 question,
             )
 
