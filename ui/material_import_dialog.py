@@ -332,6 +332,9 @@ class MaterialImportDialog(ScreenFittingDialog):
                 incoming for _existing, incoming in plan.to_update
             ]
             for material in written:
+                if not material.oxide_analysis:
+                    name_lines.append(f"No oxide analysis: {material.name}")
+                    continue
                 total = off_total_value(material)
                 if total is not None:
                     name_lines.append(

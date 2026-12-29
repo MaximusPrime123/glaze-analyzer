@@ -823,9 +823,11 @@ text as Name. Check the mapping before you press Import. A preview line shows
 how many materials the import will create, update and skip for the current
 mapping and mode. Lines below it list the names the import will create, update
 and skip, so you can check exactly what will change before you press Import.
-Rows that cannot be read and materials whose oxides plus LOI do not add up to
-about 100% are flagged in the same list before anything is written. A long
-list scrolls inside its own box.
+Rows that cannot be read are flagged in the same list. For rows the import
+will create or update, it also flags rows with no oxide analysis and materials
+whose oxides plus LOI do not add up to about 100%. A row with no analysis is
+still imported. The bundled list's Amount column still fills stock where no
+stock is tracked. A long list scrolls inside its own box.
 
 A material with no oxide analysis adds nothing to the chemistry. When a recipe
 uses one, the recipe editor and the Chemistry page show an orange warning that

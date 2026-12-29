@@ -1321,8 +1321,11 @@ Name column gets its first mostly-text column guessed as Name from the data.
 Before Import is pressed, a preview line shows how many materials would be
 created, updated and skipped for the current mapping and mode. Lines below it
 list the names in each group, so the exact materials are visible before Import.
-Rows that cannot be read and analyses whose oxides plus LOI miss 100% are
-flagged in the same list before anything is written.
+Rows that cannot be read are always flagged. For rows that will be created or
+updated, rows with no oxide analysis and analyses whose oxides plus LOI miss
+100% are flagged in the same list before anything is written. A row with no
+analysis is still imported, and the bundled list's Amount column still fills
+stock where no stock is tracked.
 Add mode also skips a name the library already answers to as an alias.
 Materials are **merged** when the same material was entered twice: recipe rows
 re-point, aliases combine, inventory is summed only when the units match, all
@@ -2489,7 +2492,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5549 automated checks pass across 95 suites.
+All 5551 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 

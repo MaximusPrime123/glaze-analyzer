@@ -213,6 +213,11 @@ def main() -> int:
     balanced_csv.write_text(
         "Material,SiO2,LOI\nBalanced Frit,90,10\n", encoding="utf-8"
     )
+    no_oxides_csv = workdir / "no-oxides.csv"
+    no_oxides_csv.write_text(
+        "Material,SiO2,Al2O3\nNo Oxides Frit,,\nLow Frit,50,10\n",
+        encoding="utf-8",
+    )
     multi_bad_csv = workdir / "multi-bad.csv"
     multi_bad_csv.write_text(
         "Material,SiO2,Al2O3\nBad Frit,x,y\nGood Frit,90,10\n", encoding="utf-8"
@@ -342,6 +347,13 @@ def main() -> int:
                 and "Bentonite" in bundled_names.split("Will skip:")[1]
                 and "Alberta Slip" not in bundled_names.split("Will skip:")[1]
                 and getattr(imported, "bundled_names_shown", False) is True,
+                bundled_names,
+            )
+            check(
+                "the bundled preview flags rows with no oxide analysis separately",
+                "No oxide analysis: Alberta Slip" in bundled_names
+                and "No oxide analysis: EPK (Kaolin)" in bundled_names
+                and "Check oxide total: Alberta Slip" not in bundled_names,
                 bundled_names,
             )
             check(
@@ -615,6 +627,26 @@ def main() -> int:
                 "a balanced analysis is not flagged as off-total",
                 dialog.balanced_names == "Will create: Balanced Frit",
                 dialog.balanced_names,
+            )
+
+            print("== a row with no oxide analysis is flagged separately ==")
+
+            def no_oxides_preview(dialog):
+                load(dialog, no_oxides_csv)
+                dialog.no_oxides_preview = dialog.plan_label.text()
+                dialog.no_oxides_names = dialog.plan_names_label.text()
+
+            dialog = run(no_oxides_preview)
+            check(
+                "a row with no oxide analysis is flagged separately from off-total rows",
+                dialog.no_oxides_preview
+                == "Preview: 2 to create, 0 to update, 0 to skip."
+                and dialog.no_oxides_names
+                == "No oxide analysis: No Oxides Frit\n"
+                "Check oxide total: Low Frit (60%; should be about 100%)\n"
+                "Will create: No Oxides Frit, Low Frit",
+                f"preview={dialog.no_oxides_preview!r} "
+                f"names={dialog.no_oxides_names!r}",
             )
 
             print("== a row with two bad oxide cells is one flagged row ==")
