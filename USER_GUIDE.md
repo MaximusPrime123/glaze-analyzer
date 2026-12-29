@@ -827,7 +827,9 @@ Rows that cannot be read are flagged in the same list. For rows the import
 will create or update, it also flags rows with no oxide analysis and materials
 whose oxides plus LOI do not add up to about 100%. A row with no analysis is
 still imported. The bundled list's Amount column still fills stock where no
-stock is tracked. A long list scrolls inside its own box.
+stock is tracked. In Update existing mode, the confirmation box repeats the
+off-total and no-analysis warnings and affected names. A long list scrolls
+inside its own box.
 
 A material with no oxide analysis adds nothing to the chemistry. When a recipe
 uses one, the recipe editor and the Chemistry page show an orange warning that

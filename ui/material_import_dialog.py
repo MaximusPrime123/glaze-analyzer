@@ -56,6 +56,7 @@ from core.material_import import (
     read_table,
 )
 from core.materials_audit import off_total_value
+from core.models import Material
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.screen_fit import ScreenFittingDialog
@@ -65,6 +66,22 @@ MODE_UPDATE = "update"
 
 PREVIEW_ROWS = 6
 PREVIEW_NAMES_MAX_HEIGHT = 150
+
+
+def analysis_warning_lines(materials: list[Material]) -> list[str]:
+    """One warning line per material with no analysis or an off-total one."""
+    lines: list[str] = []
+    for material in materials:
+        if not material.oxide_analysis:
+            lines.append(f"No oxide analysis: {material.name}")
+            continue
+        total = off_total_value(material)
+        if total is not None:
+            lines.append(
+                f"Check oxide total: {material.name} "
+                f"({total:g}%; should be about 100%)"
+            )
+    return lines
 
 
 class MaterialImportDialog(ScreenFittingDialog):
@@ -331,16 +348,7 @@ class MaterialImportDialog(ScreenFittingDialog):
             written = list(plan.to_create) + [
                 incoming for _existing, incoming in plan.to_update
             ]
-            for material in written:
-                if not material.oxide_analysis:
-                    name_lines.append(f"No oxide analysis: {material.name}")
-                    continue
-                total = off_total_value(material)
-                if total is not None:
-                    name_lines.append(
-                        f"Check oxide total: {material.name} "
-                        f"({total:g}%; should be about 100%)"
-                    )
+            name_lines.extend(analysis_warning_lines(written))
             if plan.to_create:
                 name_lines.append(
                     "Will create: " + ", ".join(m.name for m in plan.to_create)
@@ -387,12 +395,25 @@ class MaterialImportDialog(ScreenFittingDialog):
             return
 
         if mode == MODE_UPDATE:
+            question = (
+                f"This will replace the analysis of {len(plan.to_update)} existing "
+                "material(s) with data from the file. Names, usage ranking and "
+                "verified flags are kept.\n\n"
+            )
+            update_warnings = analysis_warning_lines(
+                [incoming for _existing, incoming in plan.to_update]
+            )
+            if update_warnings:
+                question += (
+                    "Check these rows before you continue:\n"
+                    + "\n".join(update_warnings)
+                    + "\n\n"
+                )
+            question += "Continue?"
             confirm = QMessageBox.question(
                 self,
                 "Update existing materials?",
-                f"This will replace the analysis of {len(plan.to_update)} existing material(s) "
-                "with data from the file. Names, usage ranking and verified flags are kept.\n\n"
-                "Continue?",
+                question,
             )
             if confirm != QMessageBox.StandardButton.Yes:
                 return

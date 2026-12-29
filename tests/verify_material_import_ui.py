@@ -228,7 +228,7 @@ def main() -> int:
     )
     update_no_csv = workdir / "update-no.csv"
     update_no_csv.write_text(
-        "Material,SiO2,Al2O3,LOI\nTest Frit A,70,10,3\n", encoding="utf-8"
+        "Material,SiO2,Al2O3,LOI\nTest Frit A,,,\n", encoding="utf-8"
     )
     new_csv = workdir / "new.csv"
     new_csv.write_text(
@@ -757,6 +757,14 @@ def main() -> int:
                 str(BoxRecorder.questions),
             )
             check(
+                "the update confirmation lists off-total warnings and names",
+                len(BoxRecorder.questions) == 1
+                and "Check these rows before you continue:\n"
+                "Check oxide total: Test Frit A (73%; should be about 100%)\n\n"
+                "Continue?" in BoxRecorder.questions[0][1],
+                str(BoxRecorder.questions),
+            )
+            check(
                 "the preview follows the add or update mode before Import",
                 dialog.preview_add_mode == "Preview: 0 to create, 0 to update, 1 to skip."
                 and dialog.preview_update_mode
@@ -795,6 +803,14 @@ def main() -> int:
 
             dialog = run(update_declined, answers=[RealQMessageBox.StandardButton.No])
             frit_a = get_material_by_name(window.conn, "Test Frit A")
+            check(
+                "the update confirmation lists no-analysis warnings and names",
+                len(BoxRecorder.questions) == 1
+                and "Check these rows before you continue:\n"
+                "No oxide analysis: Test Frit A\n\n"
+                "Continue?" in BoxRecorder.questions[0][1],
+                str(BoxRecorder.questions),
+            )
             check(
                 "declining the update leaves the material and the journal alone",
                 frit_a is not None
