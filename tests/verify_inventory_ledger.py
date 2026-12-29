@@ -86,21 +86,47 @@ try:
     check("the edit keeps its reason", history[0].reason == "mixed", history[0].reason)
     check("the ledger agrees after an absolute edit", reconcile(conn) == [], str(reconcile(conn)))
 
+    print("== a unit change starts a new ledger epoch ==")
+    unit_delta = record_stock_edit(
+        conn, material.id, 5.0, "kg", reason="correction", note="switch to kg"
+    )
+    unit_history = inventory_history(conn, material.id)
+    check(
+        "a unit change sets the new balance and logs a reset in the new unit",
+        unit_delta == 5.0
+        and _balance(conn, material.id) == 5.0
+        and unit_history[0].unit == "kg"
+        and unit_history[0].delta == 5.0
+        and "Unit changed from lb to kg" in unit_history[0].note,
+        f"delta={unit_delta} history={unit_history[0]}",
+    )
+    check(
+        "a unit change reconciles instead of staying unexplained",
+        ledger_balance(conn, material.id) == 5.0 and reconcile(conn) == [],
+        f"ledger={ledger_balance(conn, material.id)} mismatches={reconcile(conn)}",
+    )
+    record_stock_edit(conn, material.id, 4.0, "kg", reason="adjustment", note="after kg")
+    check(
+        "later edits in the new unit still reconcile",
+        _balance(conn, material.id) == 4.0 and reconcile(conn) == [],
+        f"balance={_balance(conn, material.id)} mismatches={reconcile(conn)}",
+    )
+
     print("== misuse is refused rather than guessed ==")
     try:
-        record_movement(conn, material.id, 1.0, "kg", "adjustment")
+        record_movement(conn, material.id, 1.0, "lb", "adjustment")
         check("a different unit is refused", False, "no error")
     except ValueError:
         check("a different unit is refused", True)
     try:
-        record_movement(conn, material.id, -1000.0, "lb", "mixed")
+        record_movement(conn, material.id, -1000000.0, "kg", "mixed")
         check("a deduction larger than the balance is refused", False, "no error")
     except sqlite3.IntegrityError:
         check("a deduction larger than the balance is refused", True)
-    check("a refused deduction changes nothing", _balance(conn, material.id) == 30.0, str(_balance(conn, material.id)))
+    check("a refused deduction changes nothing", _balance(conn, material.id) == 4.0, str(_balance(conn, material.id)))
     check(
         "a refused deduction records no movement",
-        len(inventory_history(conn, material.id)) == 3,
+        len(inventory_history(conn, material.id)) == 5,
         str(len(inventory_history(conn, material.id))),
     )
     check("an untracked material has no ledger total", ledger_balance(conn, 999999) is None, "")
@@ -112,18 +138,18 @@ try:
     )
     conn.commit()
     try:
-        record_purchase(conn, material.id, 10.0, "lb", cost_per_unit=3.0)
+        record_purchase(conn, material.id, 10.0, "kg", cost_per_unit=3.0)
         check("a purchase whose cost update fails raises", False, "no error")
     except sqlite3.IntegrityError:
         check("a purchase whose cost update fails raises", True)
     check(
         "the failed purchase leaves the balance alone",
-        _balance(conn, material.id) == 30.0,
+        _balance(conn, material.id) == 4.0,
         str(_balance(conn, material.id)),
     )
     check(
         "the failed purchase leaves no movement behind",
-        len(inventory_history(conn, material.id)) == 3,
+        len(inventory_history(conn, material.id)) == 5,
         str(len(inventory_history(conn, material.id))),
     )
     check(
@@ -140,27 +166,27 @@ try:
     )
     conn.commit()
     try:
-        record_stock_edit(conn, material.id, 99.0, "lb", reason="adjustment", note="rollback check")
+        record_stock_edit(conn, material.id, 99.0, "kg", reason="adjustment", note="rollback check")
         check("a stock edit whose movement fails raises", False, "no error")
     except sqlite3.IntegrityError:
         check("a stock edit whose movement fails raises", True)
     check(
         "the failed stock edit leaves the balance alone",
-        _balance(conn, material.id) == 30.0,
+        _balance(conn, material.id) == 4.0,
         str(_balance(conn, material.id)),
     )
     check(
         "the failed stock edit leaves no movement behind",
-        len(inventory_history(conn, material.id)) == 3,
+        len(inventory_history(conn, material.id)) == 5,
         str(len(inventory_history(conn, material.id))),
     )
     conn.execute("DROP TRIGGER fail_movement_insert")
     conn.commit()
-    edit_delta = record_stock_edit(conn, material.id, 40.0, "lb", reason="adjustment", note="after rollback")
-    check("a stock edit still works after a failed one", edit_delta == 10.0, str(edit_delta))
+    edit_delta = record_stock_edit(conn, material.id, 45.0, "kg", reason="adjustment", note="after rollback")
+    check("a stock edit still works after a failed one", edit_delta == 41.0, str(edit_delta))
     check(
         "the successful edit keeps the ledger reconciled",
-        _balance(conn, material.id) == 40.0 and reconcile(conn) == [],
+        _balance(conn, material.id) == 45.0 and reconcile(conn) == [],
         f"balance={_balance(conn, material.id)} mismatches={reconcile(conn)}",
     )
 finally:

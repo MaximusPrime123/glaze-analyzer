@@ -593,11 +593,25 @@ def main() -> int:
         )
         original_phone_dialog = main_window_module.PhoneImportDialog
         main_window_module.PhoneImportDialog = _PhoneDialog
+        phone_history_calls: list = []
+        original_phone_history = window.firing_history_panel.set_recipe
+
+        def _record_phone_history(recipe_id):
+            phone_history_calls.append(recipe_id)
+            original_phone_history(recipe_id)
+
+        window.firing_history_panel.set_recipe = _record_phone_history
         try:
             phone_menu_action.trigger()
         finally:
             main_window_module.PhoneImportDialog = original_phone_dialog
+            window.firing_history_panel.set_recipe = original_phone_history
 
+        check(
+            "a phone import refreshes the Firing History tab",
+            phone_history_calls == [window.current_recipe_id],
+            str(phone_history_calls),
+        )
         check(
             "the window asks for the newest file in Downloads",
             _PhoneDialog.asked == ["newest"],
@@ -1309,6 +1323,36 @@ def main() -> int:
         )
         window._refresh_library_views()
         window.open_recipe_by_id(journal_recipe)
+        window.editor.name_edit.setText("Unsaved edit")
+        opened_journals: list = []
+
+        class _NoJournal:
+            def __init__(self, *_a, **_k):
+                opened_journals.append(1)
+                self.undone = _FakeSignal()
+                self.points_changed = _FakeSignal()
+
+            def exec(self) -> int:
+                return 0
+
+        original_ask = main_window_module.ask_unsaved_changes
+        original_journal = main_window_module.UndoJournalDialog
+        main_window_module.ask_unsaved_changes = (
+            lambda _parent, _name: main_window_module.UNSAVED_CANCEL
+        )
+        main_window_module.UndoJournalDialog = _NoJournal
+        try:
+            window._on_undo_bulk_change()
+        finally:
+            main_window_module.ask_unsaved_changes = original_ask
+            main_window_module.UndoJournalDialog = original_journal
+        check(
+            "undo bulk change does not discard unsaved editor edits",
+            opened_journals == [] and window.editor.name_edit.text() == "Unsaved edit",
+            f"opened={opened_journals} name={window.editor.name_edit.text()!r}",
+        )
+        window.editor.name_edit.setText("Journal check")
+        window.editor.mark_clean()
         # Rename behind the editor and journal that state, then rename again, so
         # the rollback has a name the editor has never seen.
         window.conn.execute(

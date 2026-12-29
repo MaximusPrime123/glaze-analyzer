@@ -42,6 +42,7 @@ from core.models import (
     save_recipe,
     set_recipe_hero_photo,
 )
+from core.inventory_ledger import reconcile
 from core.recipe_files import data_dir
 
 failures: list[str] = []
@@ -259,6 +260,11 @@ try:
             (materials[0].name,),
         ).fetchone()["quantity"]
         == 5.0,
+    )
+    check(
+        "imported stock is explained by an opening ledger movement",
+        reconcile(target) == [],
+        str(reconcile(target)),
     )
 
     print("== a frozen revision keeps its chemistry and gets new ids ==")

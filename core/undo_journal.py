@@ -19,6 +19,8 @@ and imports don't move them.
 and what that copy looked like when the phone last wrote it. An undo that put
 the recipe back but left that record alone made the next import of the same
 file report an older copy, so the record travels with the library.
+`phone_name_matches` is snapshotted too: a material merge points saved phone
+name answers at the kept material, so undo must move them back with it.
 
 Restoring upserts by id instead of blanket-deleting, so a recipe that exists
 in both the snapshot and the present keeps its rows -- and therefore keeps its
@@ -36,6 +38,7 @@ from typing import Iterator, Optional
 # Parent tables first: restore inserts in this order, and deletes in reverse.
 JOURNAL_TABLES: tuple[str, ...] = (
     "materials",
+    "phone_name_matches",
     "recipes",
     "clay_bodies",
     "clay_body_tests",

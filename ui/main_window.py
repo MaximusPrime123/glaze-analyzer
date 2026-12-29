@@ -1786,7 +1786,11 @@ class MainWindow(QMainWindow):
         if box.clickedButton() is not add_button:
             return
 
-        added, backup = add_missing_seed_materials(self.conn, self.db_path)
+        try:
+            added, backup = add_missing_seed_materials(self.conn, self.db_path)
+        except (OSError, sqlite3.Error) as exc:
+            report_write_failure(self, "Couldn't add starter materials", exc)
+            return
         self._on_materials_changed()
         QMessageBox.information(
             self,
@@ -1831,7 +1835,11 @@ class MainWindow(QMainWindow):
         if box.clickedButton() is not add_button:
             return
 
-        rows, added, backup = add_missing_seed_aliases(self.conn, self.db_path)
+        try:
+            rows, added, backup = add_missing_seed_aliases(self.conn, self.db_path)
+        except (OSError, sqlite3.Error) as exc:
+            report_write_failure(self, "Couldn't add starter aliases", exc)
+            return
         self._on_materials_changed()
         QMessageBox.information(
             self,
@@ -1943,6 +1951,7 @@ class MainWindow(QMainWindow):
         # remove it, so re-read it rather than showing a stale copy.
         self._reload_open_recipe()
         self._on_materials_changed()
+        self.firing_history_panel.set_recipe(self.current_recipe_id)
 
     def _on_merge_materials(self) -> None:
         self._merge_materials()
@@ -2131,6 +2140,8 @@ class MainWindow(QMainWindow):
         self.firing_history_panel.open_new_firing_test()
 
     def _on_undo_bulk_change(self) -> None:
+        if not self._confirm_editor_not_lost():
+            return
         dialog = UndoJournalDialog(self.conn, self)
         # `undone` carries the label; `points_changed` is a bare refresh signal
         # that also fires when nothing was restored, so listening to it both

@@ -233,6 +233,25 @@ def run() -> bool:
         changes = describe_changes(existing[0], incoming[0])
         check("change summary names the oxide difference", any(line.startswith("SiO2: 60.0 -> 68.2") for line in changes), str(changes))
 
+        noted_merged = merged_material(
+            Material(id=3, name="Frit", source_notes="Old supplier note"),
+            Material(id=None, name="Frit", source_notes="Imported from sheet.csv (row 2)"),
+        )
+        check(
+            "an update keeps the existing source notes",
+            noted_merged.source_notes == "Old supplier note",
+            noted_merged.source_notes,
+        )
+        blank_note_merged = merged_material(
+            Material(id=4, name="Frit", source_notes=""),
+            Material(id=None, name="Frit", source_notes="Imported from sheet.csv (row 2)"),
+        )
+        check(
+            "an update fills empty source notes from the import",
+            blank_note_merged.source_notes == "Imported from sheet.csv (row 2)",
+            blank_note_merged.source_notes,
+        )
+
         union_merged = merged_material(
             Material(id=2, name="Frit", aliases=["F3134"]),
             Material(id=None, name="Frit", aliases=["F-3134", "f3134"]),
@@ -362,6 +381,33 @@ def run() -> bool:
                 "a second stock fill changes nothing",
                 stock_fill_count(stock_db, bundled_materials) == 0
                 and fill_missing_stock(stock_db, bundled_materials) == [],
+            )
+            apply_plan(
+                stock_db,
+                plan_import(
+                    [
+                        Material(
+                            id=None,
+                            name="Dup Fill Target",
+                            aliases=["Dup Fill Alias"],
+                            oxide_analysis={"SiO2": 100.0},
+                        )
+                    ],
+                    [],
+                    mode="add",
+                ),
+            )
+            dup_a = Material(id=None, name="Dup Fill Target", oxide_analysis={"SiO2": 100.0})
+            dup_b = Material(id=None, name="Dup Fill Alias", oxide_analysis={"SiO2": 100.0})
+            for item in (dup_a, dup_b):
+                item._import_stock_quantity = 5.0
+                item._import_stock_unit = "lb"
+            dup_pending = stock_fill_count(stock_db, [dup_a, dup_b])
+            dup_filled = fill_missing_stock(stock_db, [dup_a, dup_b])
+            check(
+                "stock fill preview counts a shared target once",
+                dup_pending == 1 and len(dup_filled) == 1,
+                f"pending={dup_pending} filled={dup_filled}",
             )
         finally:
             stock_db.close()

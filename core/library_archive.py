@@ -753,15 +753,24 @@ def import_archive(
                 ).fetchone()
                 if exists:
                     continue
+                quantity = row.get("quantity", 0.0)
+                unit = row.get("unit", "lb")
                 _insert(
                     conn,
                     "inventory",
                     {
                         "material_id": material_new,
-                        "quantity": row.get("quantity", 0.0),
-                        "unit": row.get("unit", "lb"),
+                        "quantity": quantity,
+                        "unit": unit,
                         "reorder_threshold": row.get("reorder_threshold"),
                     },
+                )
+                conn.execute(
+                    """
+                    INSERT INTO inventory_movements (material_id, delta, unit, reason, note)
+                    VALUES (?, ?, ?, 'opening', 'Carried in from a library archive.')
+                    """,
+                    (material_new, quantity, unit),
                 )
                 result.inventory_added += 1
 

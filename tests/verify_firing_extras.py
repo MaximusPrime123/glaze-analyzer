@@ -383,6 +383,51 @@ def run() -> bool:
     )
 
     # =====================================================================
+    print("== deleting a firing test keeps shared photos ==")
+    # =====================================================================
+    class _DeleteBox(FakeMessageBox):
+        @classmethod
+        def question(cls, *_a, **_k):
+            return RealQMessageBox.StandardButton.Yes
+
+    original_panel_box = firing_history_panel.QMessageBox
+    firing_history_panel.QMessageBox = _DeleteBox
+    try:
+        panel._on_delete_clicked(hero_test_id)
+    finally:
+        firing_history_panel.QMessageBox = original_panel_box
+    check(
+        "deleting a firing test keeps its photo when the recipe uses it too",
+        (folder / "tile.jpg").is_file()
+        and get_recipe(conn, recipe_id).hero_photo == relative_photo
+        and get_firing_test(conn, hero_test_id) is None,
+        f"file={(folder / 'tile.jpg').is_file()} hero={get_recipe(conn, recipe_id).hero_photo}",
+    )
+    (folder / "only-this-test.jpg").write_bytes(b"own photo")
+    own_relative = f"recipe_files/{recipe_id}/only-this-test.jpg"
+    own_test_id = add_firing_test(
+        conn,
+        FiringTest(
+            id=None,
+            recipe_id=recipe_id,
+            date_fired="2026-02-03",
+            cone_fired="6",
+            photo_paths=[own_relative],
+        ),
+    )
+    panel.refresh()
+    firing_history_panel.QMessageBox = _DeleteBox
+    try:
+        panel._on_delete_clicked(own_test_id)
+    finally:
+        firing_history_panel.QMessageBox = original_panel_box
+    check(
+        "deleting a firing test removes a photo that nothing else uses",
+        not (folder / "only-this-test.jpg").exists(),
+        str((folder / "only-this-test.jpg").exists()),
+    )
+
+    # =====================================================================
     print()
     print(f"{len(PASS)} passed, {len(FAIL)} failed")
     if FAIL:

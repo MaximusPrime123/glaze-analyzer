@@ -161,17 +161,17 @@ def record_stock_edit(
     The Inventory screen and "Receive stock" already know the new absolute
     quantity; routing them here keeps the audit trail complete so their edits
     don't show up later as unexplained differences. Returns the logged delta,
-    or None when nothing changed. A unit change is logged as a zero-delta
-    correction that says so: the old and new numbers are not comparable, and
-    pretending they were would corrupt the balance. The balance and its
-    movement commit together.
+    or None when nothing changed. A unit change is logged as a reset movement
+    in the new unit that sets the balance again: the old and new numbers are
+    not comparable, and pretending they were would corrupt the balance. The
+    balance and its movement commit together.
     """
     current = _current(conn, material_id)
     movement_unit = unit
     if current is None:
         delta: float | None = float(quantity)
     elif current[1] != unit:
-        delta = 0.0
+        delta = float(quantity)
         note = (note + " " if note else "") + f"Unit changed from {current[1]} to {unit}."
     else:
         delta = float(quantity) - float(current[0])
@@ -227,13 +227,32 @@ def inventory_history(
     ]
 
 
+def _current_epoch_total(conn: sqlite3.Connection, material_id: int) -> float | None:
+    """Sum movements since the last unit change, in the balance's own unit.
+
+    A unit change writes a reset movement with the new balance in the new
+    unit. Earlier movements are in the old unit and are not comparable, so
+    the ledger total starts at the first movement after the last movement in
+    another unit.
+    """
+    rows = conn.execute(
+        "SELECT delta, unit FROM inventory_movements WHERE material_id = ? ORDER BY id",
+        (material_id,),
+    ).fetchall()
+    if not rows:
+        return None
+    current = _current(conn, material_id)
+    current_unit = current[1] if current is not None else rows[-1]["unit"]
+    start = 0
+    for index, row in enumerate(rows):
+        if row["unit"] != current_unit:
+            start = index + 1
+    return sum(float(row["delta"]) for row in rows[start:] if row["unit"] == current_unit)
+
+
 def ledger_balance(conn: sqlite3.Connection, material_id: int) -> float | None:
     """What the movements say the balance is; None when there are none."""
-    row = conn.execute(
-        "SELECT SUM(delta) AS total FROM inventory_movements WHERE material_id = ?",
-        (material_id,),
-    ).fetchone()
-    return None if row is None or row["total"] is None else float(row["total"])
+    return _current_epoch_total(conn, material_id)
 
 
 def reconcile(conn: sqlite3.Connection) -> list[tuple[int, float, float]]:
@@ -244,18 +263,13 @@ def reconcile(conn: sqlite3.Connection) -> list[tuple[int, float, float]]:
     together this should stay empty; it is here so a hand-edited database, an
     older backup, or a future bug can be reported instead of trusted.
     """
+    mismatches: list[tuple[int, float, float]] = []
     rows = conn.execute(
-        """
-        SELECT i.material_id AS material_id,
-               i.quantity AS quantity,
-               COALESCE((SELECT SUM(delta) FROM inventory_movements m
-                         WHERE m.material_id = i.material_id), 0.0) AS ledger
-        FROM inventory i
-        ORDER BY i.material_id
-        """
+        "SELECT material_id, quantity FROM inventory ORDER BY material_id"
     ).fetchall()
-    return [
-        (row["material_id"], float(row["quantity"]), float(row["ledger"]))
-        for row in rows
-        if abs(float(row["quantity"]) - float(row["ledger"])) > 1e-6
-    ]
+    for row in rows:
+        ledger = _current_epoch_total(conn, int(row["material_id"]))
+        ledger = 0.0 if ledger is None else ledger
+        if abs(float(row["quantity"]) - ledger) > 1e-6:
+            mismatches.append((int(row["material_id"]), float(row["quantity"]), ledger))
+    return mismatches

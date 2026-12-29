@@ -209,6 +209,7 @@ class MaterialImportDialog(ScreenFittingDialog):
         self._path: Optional[Path] = None
         self._mapping_combos: dict[int, QComboBox] = {}
         self.result_summary = ""
+        self._import_completed = False
 
         self.setWindowTitle("Import materials from a spreadsheet")
         self.resize(860, 640)
@@ -387,6 +388,12 @@ class MaterialImportDialog(ScreenFittingDialog):
             table = read_table(self._path, sheet=chosen_sheet)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(self, "Can't read that worksheet", str(exc))
+            if self._table is not None:
+                current = self.sheet_combo.findText(self._table.sheet_name)
+                if current >= 0:
+                    self.sheet_combo.blockSignals(True)
+                    self.sheet_combo.setCurrentIndex(current)
+                    self.sheet_combo.blockSignals(False)
             return
         self._show_table(table)
 
@@ -401,10 +408,12 @@ class MaterialImportDialog(ScreenFittingDialog):
         )
         self.mode_combo.setEnabled(True)
         self.import_btn.setEnabled(True)
+        self.leave_out_warnings_check.setEnabled(True)
         self.summary_label.setVisible(False)
         self.summary_scroll.setVisible(False)
         self._clear_summary_warning_buttons()
-        self.result_summary = ""
+        if not self._import_completed:
+            self.result_summary = ""
         self._update_plan_preview()
 
     def _fill_preview(self, table: Table) -> None:
@@ -668,6 +677,7 @@ class MaterialImportDialog(ScreenFittingDialog):
             summary_suffix_text="\n".join(lines[summary_suffix_start:]),
         )
         self.result_summary = lines[0]
+        self._import_completed = True
         self.import_btn.setEnabled(False)
         self.mode_combo.setEnabled(False)
         self.leave_out_warnings_check.setEnabled(False)

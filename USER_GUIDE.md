@@ -700,8 +700,10 @@ the one-line summary. Pick the two versions in the **Compare … with …** list
 the newest pair shows at once. Select a version in the list and the pickers
 point at it and the save before it.
 
-**Edit → Undo bulk change…** covers the bulk operations: material merges and
-material imports. It lists recent ones and rolls back the one you pick.
+**Edit → Undo bulk change…** covers the bulk operations: material merges,
+material imports, bulk tag changes and phone imports. It lists recent ones and
+rolls back the one you pick. If the open recipe has unsaved edits, the program
+asks what to do first.
 
 ---
 
@@ -798,22 +800,26 @@ temperature and your kiln works in cones.
 The **Materials Database** tab is every material in the library, searchable and
 not limited to the open recipe or to stock.
 
-Columns: name, aliases, category, verified flag, oxide analysis, cost.
+Columns: name, two action buttons (Edit and Delete), category, verified flag,
+oxide analysis and cost. Aliases are shown and changed in the Edit form, not in
+the table.
 
-- **Add material…**: name, aliases, category, oxide analysis (one row per
-  oxide), LOI, optional cost, source notes, and a verified flag. **+ Add oxide
-  row** adds a line. **Add to analysis** adds a compound such as a frit or a
-  stain's declared breakdown. **Find analysis** searches your library and the
-  starter list for a name you type; **Use this analysis** fills the oxide rows,
-  the LOI and the category, and the name and notes only when they are empty. A
-  name nothing matches says so and changes nothing.
-- **Edit** on a row opens the same form, filled in. Editing a seeded material
-  keeps its verified flag and its usage count, so a typo fix does not demote it.
+- **+ Add material…**: name, aliases, category, oxide analysis (one row per
+  oxide), LOI, optional cost and source notes. **+ Add oxide row** adds a line.
+  **Add to analysis** adds a compound such as a frit or a stain's declared
+  breakdown. **Find analysis** searches your library and the starter list for a
+  name you type; **Use this analysis** fills the oxide rows, the LOI and the
+  category, and the name and notes only when they are empty. A name nothing
+  matches says so and changes nothing.
+- **Edit** on a row opens the same form, filled in. Edit mode also shows a
+  **Verified** checkbox. Editing a seeded material keeps its verified flag and
+  its usage count, so a typo fix does not demote it.
 - **Delete** checks first whether a recipe uses the material, and names the
   recipes that do. A material used by a recipe cannot be deleted.
 
 New hand-entered materials are saved as **unverified** until someone confirms
-the analysis. That flag is what the audit screen looks at.
+the analysis. To confirm one, edit it and tick **Verified**. That flag is what
+the audit screen looks at.
 
 **Tools → Import materials from a file…** brings in a list of materials from a
 spreadsheet or CSV. It previews what it will add and what it will skip. A
@@ -828,18 +834,26 @@ will create or update, it shows the parsed oxide values, oxide count and total
 (oxides plus LOI), flags rows with no oxide analysis, and flags materials whose
 oxides plus LOI do not add up to about 100%. When an update row keeps old values
 from the existing material, a separate "Kept from existing" line shows those
-values. A row with no analysis is still imported. The bundled list's Amount
-column still fills stock where no stock is tracked. In Update existing mode,
-the confirmation box lists the old and new values for each updated material.
-A large update set caps both the values list and the warning list and says how
-many entries are hidden. It also repeats the off-total and no-analysis warnings
-and affected names.
+values. With the leave-out option off, a row with no analysis is still
+imported. The bundled list's Amount column still fills stock where no stock is
+tracked. In Update existing mode, the confirmation box lists the old and new
+values for each updated material. A large update set caps both the values list
+and the warning list and says how many entries are hidden. It also repeats the
+off-total and no-analysis warnings and affected names. An update keeps the
+existing source notes when the sheet has no notes of its own.
+
+**Leave out rows with analysis warnings** is a checkbox in the import preview.
+It starts off. When you tick it, rows with no oxide analysis or an off-total
+analysis are left out before Import. The preview says how many rows will be
+left out, lists them under **Will leave out:** and repeats their warnings. The
+summary reports **Left out N row(s) with analysis warnings.** The option is
+hidden for the bundled material list, so bundled stock-only rows are not
+affected. The checkbox is disabled after a successful Import.
+
 After Import, the summary groups each unreadable spreadsheet row on one line
 with all of its problems. It also repeats the no-analysis and off-total
 warnings for the materials it wrote. When rows will be skipped, the preview
-says that skipped rows are not checked for analysis warnings. A default-off
-option can leave out rows with analysis warnings before Import. It does not
-affect bundled stock-only rows. The summary
+says that skipped rows are not checked for analysis warnings. The summary
 scrolls inside a capped box when it has many lines. Buttons under the warnings
 open the material editor for each warned material. After a save, the summary
 warnings and buttons update. A long list scrolls inside its own box.
@@ -862,7 +876,8 @@ nothing is added until you press Import, and the change can be undone with
 **Edit → Undo bulk change…**. Names your library already has, including as
 aliases, are skipped. The bundled list also maps its Amount column to stock,
 for example **10 lb**. Import fills stock where no stock is tracked. Stock you
-already entered is kept.
+already entered is kept. The leave-out checkbox is hidden here, so bundled
+stock-only rows are never left out.
 
 **Tools → Add missing starter materials…** adds the materials the program ships
 with that your library does not have. A library made by an older version keeps
@@ -1491,7 +1506,8 @@ and amounts are the reliable part.
 
 **I lost a recipe.**
 Check **File → Recipe history…** on that recipe (if it still exists), then
-**File → Restore from backup…**. The backup folder keeps several days.
+**File → Restore from backup…**. The backup folder keeps the number of copies
+set in **Edit → Preferences…** (5 at first).
 
 **The program says the database failed its integrity check.**
 Restore from backup before doing more work. Do not keep saving.

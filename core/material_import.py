@@ -888,7 +888,7 @@ def merged_material(existing: Material, incoming: Material) -> Material:
         cost_per_unit=cost,
         cost_unit=cost_unit,
         usage_count=existing.usage_count,
-        source_notes=incoming.source_notes or existing.source_notes,
+        source_notes=existing.source_notes or incoming.source_notes,
         verified=existing.verified,
     )
 
@@ -939,13 +939,16 @@ def stock_fill_count(conn: sqlite3.Connection, imported: list[Material]) -> int:
     existing = list_materials(conn)
     by_name, by_alias = _material_lookup(existing)
     stocked = {item.material_id for item in list_inventory(conn)}
+    counted: set[int] = set()
     count = 0
     for incoming in imported:
         if _stock_amount(incoming) is None:
             continue
         target = _match_material(incoming, by_name, by_alias)
-        if target is not None and target.id in stocked:
-            continue
+        if target is not None:
+            if target.id in stocked or target.id in counted:
+                continue
+            counted.add(target.id)
         count += 1
     return count
 

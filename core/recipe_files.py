@@ -98,8 +98,16 @@ def resolve_photo_path(conn: sqlite3.Connection, relative_path: str) -> Path:
 
 def delete_photo(conn: sqlite3.Connection, relative_path: str) -> None:
     """Removes one stored photo file. Missing files are a no-op --
-    whatever the caller's cleaning up for is already accomplished."""
-    resolve_photo_path(conn, relative_path).unlink(missing_ok=True)
+    whatever the caller's cleaning up for is already accomplished.
+
+    A path outside the recipe photo store is ignored, so a crafted imported
+    path cannot trigger a delete elsewhere on disk.
+    """
+    target = resolve_photo_path(conn, relative_path).resolve()
+    root = (_data_dir(conn) / RECIPE_FILES_SUBDIR).resolve()
+    if not target.is_relative_to(root):
+        return
+    target.unlink(missing_ok=True)
 
 
 def delete_recipe_folder(conn: sqlite3.Connection, recipe_id: int) -> None:

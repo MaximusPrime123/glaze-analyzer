@@ -269,6 +269,10 @@ def main() -> int:
     all_warned_csv.write_text(
         "Material,SiO2\nOption Only Warned Frit,50\n", encoding="utf-8"
     )
+    reuse_a_csv = workdir / "reuse-a.csv"
+    reuse_a_csv.write_text("Material,SiO2\nReuse Import One,100\n", encoding="utf-8")
+    reuse_b_csv = workdir / "reuse-b.csv"
+    reuse_b_csv.write_text("Material,SiO2\nReuse Import Two,100\n", encoding="utf-8")
     multi_bad_csv = workdir / "multi-bad.csv"
     multi_bad_csv.write_text(
         "Material,SiO2,Al2O3\nBad Frit,x,y\nGood Frit,90,10\n", encoding="utf-8"
@@ -763,6 +767,19 @@ def main() -> int:
                 dialog.book_other_mapping = dialog.current_mapping()
                 dialog.book_path = dialog.path_edit.text()
                 dialog.book_import_enabled = dialog.import_btn.isEnabled()
+
+                def fail_read(_path, sheet=None):
+                    raise ValueError("sheet is damaged")
+
+                original_read = material_dialog_module.read_table
+                dialog.sheet_combo.addItem("Broken sheet")
+                material_dialog_module.read_table = fail_read
+                try:
+                    dialog.sheet_combo.setCurrentText("Broken sheet")
+                finally:
+                    material_dialog_module.read_table = original_read
+                dialog.book_failed_sheet = dialog.sheet_combo.currentText()
+                dialog.book_failed_rows = dialog.preview_table.rowCount()
                 load(dialog, good_csv)
                 dialog.book_csv_picker_hidden = dialog._sheet_row.isHidden()
 
@@ -787,6 +804,11 @@ def main() -> int:
                 "the switched sheet guesses Name from its text column",
                 dialog.book_other_mapping == {0: "name", 1: "ignore"},
                 str(dialog.book_other_mapping),
+            )
+            check(
+                "a worksheet read failure restores the previous sheet in the picker",
+                dialog.book_failed_sheet == "Oxides" and dialog.book_failed_rows == 2,
+                f"sheet={dialog.book_failed_sheet!r} rows={dialog.book_failed_rows}",
             )
             check(
                 "a CSV file keeps the worksheet picker hidden",
@@ -1290,6 +1312,31 @@ def main() -> int:
                 and not dialog.leave_out_check_enabled
                 and not dialog.leave_out_changed_preview,
                 dialog.leave_out_summary,
+            )
+
+            print("== loading a second file after a successful import ==")
+
+            def import_reuse_check(dialog):
+                load(dialog, reuse_a_csv)
+                dialog.import_btn.click()
+                dialog.reuse_summary = dialog.result_summary
+                load(dialog, reuse_b_csv)
+                dialog.reuse_after_load = dialog.result_summary
+                dialog.reuse_option_enabled = (
+                    dialog.leave_out_warnings_check.isEnabled()
+                )
+                dialog.reuse_summary_hidden = dialog.summary_scroll.isHidden()
+                dialog.reject()
+
+            dialog = run(import_reuse_check)
+            check(
+                "loading another file after Import keeps the completed summary and unlocks leave-out",
+                dialog.reuse_summary.startswith("Created 1 material(s), updated 0, skipped 0")
+                and dialog.result_summary == dialog.reuse_summary
+                and dialog.reuse_option_enabled
+                and dialog.reuse_summary_hidden,
+                f"summary={dialog.result_summary!r} after_load={getattr(dialog, 'reuse_after_load', None)!r} "
+                f"enabled={getattr(dialog, 'reuse_option_enabled', None)}",
             )
 
             print("== leave out warnings in update mode ==")

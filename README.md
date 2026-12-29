@@ -1326,20 +1326,30 @@ updated, each row shows its parsed oxide values, oxide count and total
 (oxides plus LOI), rows with no oxide analysis are flagged, and analyses whose
 oxides plus LOI miss 100% are flagged in the same list before anything is
 written. When an update row keeps old values from the existing material, a
-separate "Kept from existing" line shows which values are kept. A row with no
-analysis is still imported, and the bundled list's Amount column still fills
-stock where no stock is tracked. Update mode lists the old and new values for
-each updated material, plus the off-total and no-analysis warnings and names,
-in its confirmation box. A large update set caps both the values list and the
-warning list and says how many entries are hidden. After Import, the summary
-groups each unreadable spreadsheet row on one line with all of its problems,
-and repeats the no-analysis and off-total warnings for the materials it wrote.
-The preview also says when skipped rows were not checked for analysis warnings.
-A default-off option can leave out rows with analysis warnings; it does not
-affect bundled stock-only rows.
-The summary scrolls inside a capped box when it has many lines, and buttons
-under the warnings open the material editor for each warned material. After a
-save, the summary warnings and buttons update.
+separate "Kept from existing" line shows which values are kept. With the
+leave-out option off, a row with no analysis is still imported, and the bundled
+list's Amount column still fills stock where no stock is tracked. Update mode
+lists the old and new values for each updated material, plus the off-total and
+no-analysis warnings and names, in its confirmation box. A large update set
+caps both the values list and the warning list and says how many entries are
+hidden.
+
+The import preview has a default-off **Leave out rows with analysis warnings**
+checkbox. When ticked, rows with no oxide analysis or an off-total analysis are
+left out before Import. The preview counts them and lists them under **Will
+leave out:** with their warnings. The summary reports **Left out N row(s) with
+analysis warnings.** The option is hidden for the bundled material list, so
+bundled stock-only rows are not affected. It is disabled after a successful
+Import. Loading another file after a successful Import keeps the completed
+summary so the undo point is not discarded, and re-enables the option. A
+worksheet read failure puts the picker back on the sheet still shown.
+
+After Import, the summary groups each unreadable spreadsheet row on one line
+with all of its problems, and repeats the no-analysis and off-total warnings
+for the materials it wrote. The preview also says when skipped rows were not
+checked for analysis warnings. The summary scrolls inside a capped box when it
+has many lines, and buttons under the warnings open the material editor for
+each warned material. After a save, the summary warnings and buttons update.
 Add mode also skips a name the library already answers to as an alias.
 Materials are **merged** when the same material was entered twice: recipe rows
 re-point, aliases combine, inventory is summed only when the units match, all
@@ -2506,7 +2516,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5584 automated checks pass across 95 suites.
+All 5601 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 

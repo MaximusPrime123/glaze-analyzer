@@ -315,6 +315,32 @@ check(
     str(saved_row.photo_paths),
 )
 
+print("== removing a photo waits for Save, and Cancel cleans up a new copy ==")
+staged_dialog = FiringTestDialog(conn, recipe_id, existing_test=get_firing_test(conn, test_id))
+staged_dialog.photo_list.setCurrentRow(0)
+staged_dialog._on_remove_photo()
+check(
+    "removing a photo from the list keeps the file and stored row for now",
+    (folder / "a.jpg").is_file()
+    and staged_dialog._photo_paths == [second_path]
+    and get_firing_test(conn, test_id).photo_paths == [first_path, second_path],
+    f"paths={staged_dialog._photo_paths}",
+)
+staged_dialog.reject()
+check(
+    "cancelling keeps the stored photos and files",
+    (folder / "a.jpg").is_file()
+    and get_firing_test(conn, test_id).photo_paths == [first_path, second_path],
+    str(get_firing_test(conn, test_id).photo_paths),
+)
+another_dialog = FiringTestDialog(conn, recipe_id, existing_test=get_firing_test(conn, test_id))
+(folder / "new.jpg").write_bytes(b"new copy")
+new_path = f"recipe_files/{recipe_id}/new.jpg"
+another_dialog._photo_paths.append(new_path)
+another_dialog._added_photo_paths.append(new_path)
+another_dialog.reject()
+check("cancelling removes a newly copied photo file", not (folder / "new.jpg").exists())
+
 print()
 print(f"{len(passed)} passed, {len(failures)} failed")
 for name in failures:

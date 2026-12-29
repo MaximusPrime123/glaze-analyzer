@@ -544,20 +544,18 @@ def run() -> bool:
         )
         check("a failed photo attach adds nothing to the list", firing_dialog._photo_paths == [])
 
-        patch(recipe_files, "delete_photo", raising(lambda: OSError("file in use")))
-        firing_dialog._photo_paths = ["recipe_files/1/a.jpg"]
+        staged_folder = recipe_files.recipe_folder(conn, rid)
+        staged_folder.mkdir(parents=True, exist_ok=True)
+        (staged_folder / "a.jpg").write_bytes(b"staged")
+        staged_photo = f"recipe_files/{rid}/a.jpg"
+        firing_dialog._photo_paths = [staged_photo]
         firing_dialog._refresh_photo_list()
         firing_dialog.photo_list.setCurrentRow(0)
-        check_write_failure(
-            "a failed photo removal",
-            firing_dialog._on_remove_photo,
-            "Couldn't remove photo",
-            "file in use",
-        )
+        firing_dialog._on_remove_photo()
         check(
-            "a photo that could not be deleted stays in the list",
-            firing_dialog._photo_paths == ["recipe_files/1/a.jpg"],
-            f"got {firing_dialog._photo_paths}",
+            "removing a photo from the dialog list keeps the file until Save",
+            firing_dialog._photo_paths == [] and (staged_folder / "a.jpg").is_file(),
+            f"paths={firing_dialog._photo_paths} file={(staged_folder / 'a.jpg').is_file()}",
         )
 
         history_panel = firing_history_panel.FiringHistoryPanel(conn)

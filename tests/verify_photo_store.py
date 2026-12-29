@@ -33,7 +33,7 @@ from core.photo_store import (
     scan_store,
     total_size,
 )
-from core.recipe_files import data_dir
+from core.recipe_files import data_dir, delete_photo
 
 failures: list[str] = []
 passed: list[str] = []
@@ -120,6 +120,13 @@ try:
         groups and groups[0].wasted_bytes == len(b"same-bytes"),
         str(groups[0].wasted_bytes if groups else None),
     )
+
+    print("== direct photo deletion refuses paths outside the store ==")
+    outside = data / "outside-delete.txt"
+    outside.write_bytes(b"not a photo")
+    delete_photo(conn, "outside-delete.txt")
+    delete_photo(conn, str(outside.resolve()))
+    check("a path outside recipe_files is not deleted", outside.is_file())
 
     print("== cleanup removes only unreferenced files ==")
     removed = remove_orphans(conn, data)

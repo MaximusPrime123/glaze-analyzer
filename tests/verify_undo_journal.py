@@ -75,6 +75,10 @@ try:
         (materials[0].id, 12.5, "lb"),
     )
     conn.execute(
+        "INSERT OR REPLACE INTO phone_name_matches (name_lower, material_id) VALUES (?, ?)",
+        ("undo alias", materials[0].id),
+    )
+    conn.execute(
         "INSERT INTO firings (date_fired, cone_fired, atmosphere) VALUES ('2026-11-01', '6', 'Oxidation')"
     )
     firing_id = conn.execute("SELECT id FROM firings ORDER BY id DESC LIMIT 1").fetchone()["id"]
@@ -123,6 +127,10 @@ try:
     conn.execute(
         "UPDATE recipe_items SET material_id = ? WHERE recipe_id = ? AND material_id = ?",
         (duplicate, recipe_id, materials[0].id),
+    )
+    conn.execute(
+        "UPDATE phone_name_matches SET material_id = ? WHERE name_lower = 'undo alias'",
+        (duplicate,),
     )
     conn.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
     conn.execute("DELETE FROM clay_bodies WHERE id = ?", (body_id,))
@@ -180,6 +188,14 @@ try:
         ).fetchone()["quantity"]
         == 12.5,
         "",
+    )
+    match_row = conn.execute(
+        "SELECT material_id FROM phone_name_matches WHERE name_lower = 'undo alias'"
+    ).fetchone()
+    check(
+        "saved phone name answers move back to the original material after undo",
+        match_row is not None and match_row["material_id"] == materials[0].id,
+        str(dict(match_row) if match_row is not None else None),
     )
     check("the used undo point is consumed", list_undo_points(conn) == [], str(list_undo_points(conn)))
 

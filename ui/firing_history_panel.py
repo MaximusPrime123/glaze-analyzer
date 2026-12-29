@@ -48,6 +48,7 @@ from core.firings import firing_ids_for_tests, firings_by_id, format_load, test_
 from core.layering import layered_summary_html
 from core.revisions import diff_snapshots
 from core import recipe_files
+from core.photo_store import normalize_path, referenced_photo_paths
 from ui.error_reporting import report_write_failure
 from ui.firing_test_dialog import FiringTestDialog
 from ui.photo_gallery import PhotoGallery
@@ -481,11 +482,14 @@ class FiringHistoryPanel(QWidget):
             # leave both the table and the record exactly as they were.
             report_write_failure(self, "Couldn't delete firing test", exc)
             return
-        # The row is gone now, so clearing its photos can only leave orphaned
-        # files behind, never a dangling reference -- clean up after the delete
-        # and report a failure as a warning rather than aborting the delete.
+        # The row is gone now. Remove only files nothing else still uses
+        # (the recipe hero photo, an uploaded photo, another firing test), and
+        # report a failure as a warning rather than aborting the delete.
+        referenced = referenced_photo_paths(self._conn)
         failed_photos = 0
         for photo_path in existing.photo_paths:
+            if normalize_path(photo_path) in referenced:
+                continue
             try:
                 recipe_files.delete_photo(self._conn, photo_path)
             except OSError:

@@ -10,13 +10,10 @@ Same add/edit dual-mode pattern as add_material_dialog.py: pass
 `existing_test` to pre-fill every field from it and save via
 update_firing_test() instead of add_firing_test() on accept.
 
-Adding/removing a photo takes effect on disk immediately (copied in /
-deleted) rather than being staged until the dialog is accepted -- a
-cancelled dialog can leave an orphaned copy in the recipe's folder if a
-photo was added, or a genuinely removed one if "Remove" was clicked.
-Harmless clutter (the whole folder goes away if the recipe is ever
-deleted) rather than a real risk, and staging file operations for
-rollback would be a lot of complexity for a single-user desktop app.
+A newly copied photo is cleaned up if the dialog is cancelled, and a
+photo removed from the list is deleted only after a successful save and
+only when nothing else (the recipe photo, an upload, another test) still
+uses the file. A failed save leaves every photo where it was.
 """
 
 from __future__ import annotations
@@ -70,6 +67,7 @@ from core.layering import (
 )
 from core import recipe_files
 from core.firing_photos import clean_caption, photo_label
+from core.photo_store import normalize_path, referenced_photo_paths
 from core.firings import (
     Firing,
     attach_test,
@@ -110,6 +108,8 @@ class FiringTestDialog(ScreenFittingDialog):
         self._recipe_id = recipe_id
         self._existing_test = existing_test
         self._photo_paths: list[str] = list(existing_test.photo_paths) if existing_test else []
+        self._original_photo_paths = list(self._photo_paths)
+        self._added_photo_paths: list[str] = []
         # Captions are staged with the paths and saved in the same row, so a
         # cancelled dialog leaves the stored captions alone.
         self._photo_captions: dict[str, str] = (
@@ -611,6 +611,7 @@ class FiringTestDialog(ScreenFittingDialog):
             report_write_failure(self, "Couldn't attach photo", exc)
             return
         self._photo_paths.append(rel_path)
+        self._added_photo_paths.append(rel_path)
         self._refresh_photo_list()
 
     def _on_view_photo(self) -> None:
@@ -626,16 +627,41 @@ class FiringTestDialog(ScreenFittingDialog):
         if item is None:
             return
         rel_path = item.data(Qt.ItemDataRole.UserRole)
-        try:
-            recipe_files.delete_photo(self._conn, rel_path)
-        except OSError as exc:
-            # The file is still on disk and still listed, so the record and
-            # the file agree -- nothing to roll back, just say so.
-            report_write_failure(self, "Couldn't remove photo", exc)
-            return
+        # The file is removed only after Save succeeds, so Cancel leaves the
+        # stored firing test and its photo intact.
         self._photo_paths.remove(rel_path)
         self._photo_captions.pop(rel_path, None)
         self._refresh_photo_list()
+
+    def reject(self) -> None:
+        for rel_path in self._added_photo_paths:
+            try:
+                recipe_files.delete_photo(self._conn, rel_path)
+            except OSError:
+                pass
+        self._added_photo_paths.clear()
+        super().reject()
+
+    def _cleanup_removed_photos(self) -> None:
+        saved_paths = {normalize_path(path) for path in self._photo_paths}
+        for rel_path in self._added_photo_paths:
+            if normalize_path(rel_path) in saved_paths:
+                continue
+            try:
+                recipe_files.delete_photo(self._conn, rel_path)
+            except OSError:
+                pass
+        referenced = referenced_photo_paths(self._conn)
+        for rel_path in self._original_photo_paths:
+            if normalize_path(rel_path) in saved_paths:
+                continue
+            if normalize_path(rel_path) in referenced:
+                continue
+            try:
+                recipe_files.delete_photo(self._conn, rel_path)
+            except OSError:
+                pass
+        self._added_photo_paths.clear()
 
     def _on_edit_caption(self) -> None:
         item = self.photo_list.currentItem()
@@ -784,5 +810,6 @@ class FiringTestDialog(ScreenFittingDialog):
             # still close, rather than reporting a save failure that wasn't one.
             report_write_failure(self, "Couldn't link the firing to its kiln load", exc)
 
+        self._cleanup_removed_photos()
         self.saved_test = firing_test
         self.accept()
