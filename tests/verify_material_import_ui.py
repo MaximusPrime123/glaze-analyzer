@@ -21,6 +21,7 @@ import sqlite3
 import sys
 import tempfile
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 # Must be set before PySide6 is imported, or Qt tries to reach a display.
@@ -44,6 +45,7 @@ from core.models import (
     get_material_by_name,
     list_inventory,
     remove_inventory_item,
+    update_material,
     upsert_inventory,
 )
 from core.seed import seed_materials
@@ -168,6 +170,31 @@ class BoxRecorder:
         return cls.StandardButton.Ok
 
 
+class FakeMaterialEditDialog:
+    """Records which material the import summary asked to edit."""
+
+    opened: list[tuple[str, int | None]] = []
+    save_fix = None
+
+    def __init__(self, cache, existing_material=None, parent=None):
+        self._cache = cache
+        self.existing_material = existing_material
+        self.created_material = None
+        if existing_material is not None:
+            FakeMaterialEditDialog.opened.append(
+                (existing_material.name, existing_material.id)
+            )
+
+    def exec(self) -> int:
+        if (
+            self.existing_material is not None
+            and FakeMaterialEditDialog.save_fix is not None
+        ):
+            FakeMaterialEditDialog.save_fix(self._cache, self.existing_material)
+            self.created_material = self._cache.by_id(self.existing_material.id)
+        return 0
+
+
 class RecordedMaterialDialog(MaterialImportDialog):
     """The real dialog; exec() runs Qt's own after queuing the requested drive."""
 
@@ -220,6 +247,11 @@ def main() -> int:
     no_oxides_csv = workdir / "no-oxides.csv"
     no_oxides_csv.write_text(
         "Material,SiO2,Al2O3\nNo Oxides Frit,,\nLow Frit,50,10\n",
+        encoding="utf-8",
+    )
+    fix_warning_csv = workdir / "fix-warning.csv"
+    fix_warning_csv.write_text(
+        "Material,SiO2\nFix Frit A,50\nFix Frit B,50\n",
         encoding="utf-8",
     )
     multi_bad_csv = workdir / "multi-bad.csv"
@@ -321,6 +353,7 @@ def main() -> int:
     original_file_dialog = material_dialog_module.QFileDialog
     original_apply = material_dialog_module.apply_plan
     original_report = material_dialog_module.report_write_failure
+    original_add_dialog = material_dialog_module.AddMaterialDialog
     write_failures: list[tuple[str, str]] = []
 
     def report_failure(_parent, title, exc, **_kwargs):
@@ -330,6 +363,7 @@ def main() -> int:
     material_dialog_module.QMessageBox = BoxRecorder
     material_dialog_module.QFileDialog = FakeFileDialog
     material_dialog_module.report_write_failure = report_failure
+    material_dialog_module.AddMaterialDialog = FakeMaterialEditDialog
 
     def load(dialog, path: Path) -> None:
         FakeFileDialog.chosen = (str(path), "")
@@ -475,6 +509,8 @@ def main() -> int:
 
             def run(driver, answers=None):
                 BoxRecorder.reset(answers)
+                FakeMaterialEditDialog.opened.clear()
+                FakeMaterialEditDialog.save_fix = None
                 RecordedMaterialDialog.driver = driver
                 window.editor.mark_clean()
                 action.trigger()
@@ -501,6 +537,12 @@ def main() -> int:
                     dialog.plan_names_scroll.isHidden()
                     and not dialog.plan_names_label.isVisible()
                 )
+                dialog.fix_button_names = [
+                    button.text() for button in dialog.summary_warning_buttons
+                ]
+                dialog.fix_heading_shown = not dialog.summary_fix_label.isHidden()
+                if dialog.summary_warning_buttons:
+                    dialog.summary_warning_buttons[0].click()
 
             dialog = run(success)
             check(
@@ -581,6 +623,25 @@ def main() -> int:
                 "(2 oxide(s), total 60%)" in dialog.preview_names
                 and "Parsed: Broken Frit" not in dialog.preview_names,
                 dialog.preview_names,
+            )
+            check(
+                "the success summary lists warned materials as editor buttons",
+                dialog.fix_button_names == ["Test Frit A", "Test Frit B"]
+                and dialog.fix_heading_shown,
+                f"buttons={dialog.fix_button_names!r} "
+                f"heading={dialog.fix_heading_shown}",
+            )
+            frit_a_saved = get_material_by_name(window.conn, "Test Frit A")
+            check(
+                "clicking a warned material opens its editor",
+                FakeMaterialEditDialog.opened
+                == [
+                    (
+                        "Test Frit A",
+                        frit_a_saved.id if frit_a_saved is not None else None,
+                    )
+                ],
+                str(FakeMaterialEditDialog.opened),
             )
             check(
                 "the names list hides with the preview",
@@ -1080,6 +1141,9 @@ def main() -> int:
             def no_oxides_summary(dialog):
                 load(dialog, no_oxides_csv)
                 dialog.import_btn.click()
+                dialog.no_oxides_fix_buttons = [
+                    button.text() for button in dialog.summary_warning_buttons
+                ]
 
             dialog = run(no_oxides_summary)
             check(
@@ -1092,6 +1156,52 @@ def main() -> int:
                 "Check oxide total: Low Frit (60%; should be about 100%)"
                 in dialog.summary_label.text(),
                 dialog.summary_label.text(),
+            )
+            check(
+                "the success summary offers buttons for no-analysis warnings too",
+                dialog.no_oxides_fix_buttons == ["No Oxides Frit", "Low Frit"],
+                str(dialog.no_oxides_fix_buttons),
+            )
+
+            print("== editing a warned material refreshes the summary ==")
+
+            def fix_warning_summary(dialog):
+                load(dialog, fix_warning_csv)
+                dialog.import_btn.click()
+                dialog.before_fix_buttons = [
+                    button.text() for button in dialog.summary_warning_buttons
+                ]
+                dialog.before_fix_summary = dialog.summary_label.text()
+
+                def save_fixed(cache, material):
+                    fixed = replace(
+                        material, oxide_analysis={"SiO2": 100.0}, loi=None
+                    )
+                    update_material(cache.conn, fixed)
+                    cache.refresh()
+
+                FakeMaterialEditDialog.save_fix = save_fixed
+                if dialog.summary_warning_buttons:
+                    dialog.summary_warning_buttons[0].click()
+                dialog.after_fix_buttons = [
+                    button.text() for button in dialog.summary_warning_buttons
+                ]
+                dialog.after_fix_summary = dialog.summary_label.text()
+
+            dialog = run(fix_warning_summary)
+            check(
+                "editing a warned material refreshes the summary warnings and buttons",
+                dialog.before_fix_buttons == ["Fix Frit A", "Fix Frit B"]
+                and "Check oxide total: Fix Frit A (50%; should be about 100%)"
+                in dialog.before_fix_summary
+                and dialog.after_fix_buttons == ["Fix Frit B"]
+                and "Check oxide total: Fix Frit A"
+                not in dialog.after_fix_summary
+                and "Check oxide total: Fix Frit B (50%; should be about 100%)"
+                in dialog.after_fix_summary,
+                f"before={dialog.before_fix_buttons!r} "
+                f"after={dialog.after_fix_buttons!r} "
+                f"summary={dialog.after_fix_summary!r}",
             )
 
             print("== a blank update keeps the old analysis warning ==")
@@ -1277,6 +1387,7 @@ def main() -> int:
         material_dialog_module.QFileDialog = original_file_dialog
         material_dialog_module.apply_plan = original_apply
         material_dialog_module.report_write_failure = original_report
+        material_dialog_module.AddMaterialDialog = original_add_dialog
         window.editor.mark_clean()
         window.close()
         shutil.rmtree(workdir, ignore_errors=True)

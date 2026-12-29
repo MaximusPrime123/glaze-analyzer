@@ -838,8 +838,9 @@ After Import, the summary groups each unreadable spreadsheet row on one line
 with all of its problems. It also repeats the no-analysis and off-total
 warnings for the materials it wrote. When rows will be skipped, the preview
 says that skipped rows are not checked for analysis warnings. The summary
-scrolls inside a capped box when it has many lines. A long list scrolls inside
-its own box.
+scrolls inside a capped box when it has many lines. Buttons under the warnings
+open the material editor for each warned material. After a save, the summary
+warnings and buttons update. A long list scrolls inside its own box.
 
 A material with no oxide analysis adds nothing to the chemistry. When a recipe
 uses one, the recipe editor and the Chemistry page show an orange warning that

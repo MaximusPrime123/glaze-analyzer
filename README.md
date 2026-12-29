@@ -1335,7 +1335,9 @@ warning list and says how many entries are hidden. After Import, the summary
 groups each unreadable spreadsheet row on one line with all of its problems,
 and repeats the no-analysis and off-total warnings for the materials it wrote.
 The preview also says when skipped rows were not checked for analysis warnings.
-The summary scrolls inside a capped box when it has many lines.
+The summary scrolls inside a capped box when it has many lines, and buttons
+under the warnings open the material editor for each warned material. After a
+save, the summary warnings and buttons update.
 Add mode also skips a name the library already answers to as an alias.
 Materials are **merged** when the same material was entered twice: recipe rows
 re-point, aliases combine, inventory is summed only when the units match, all
@@ -2502,7 +2504,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5572 automated checks pass across 95 suites.
+All 5576 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 

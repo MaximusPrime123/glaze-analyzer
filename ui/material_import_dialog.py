@@ -61,6 +61,7 @@ from core.material_import import (
 )
 from core.materials_audit import analysis_total, off_total_value
 from core.models import Material
+from ui.add_material_dialog import AddMaterialDialog
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.screen_fit import ScreenFittingDialog
@@ -146,20 +147,30 @@ def update_change_lines(plan: ImportPlan) -> list[str]:
     return lines
 
 
+def analysis_warning_line(material: Material) -> Optional[str]:
+    """The warning line for one material, or None when its analysis is fine."""
+    if not material.oxide_analysis:
+        return f"No oxide analysis: {material.name}"
+    total = off_total_value(material)
+    if total is not None:
+        return (
+            f"Check oxide total: {material.name} "
+            f"({total:g}%; should be about 100%)"
+        )
+    return None
+
+
+def analysis_warning_materials(materials: list[Material]) -> list[Material]:
+    return [material for material in materials if analysis_warning_line(material)]
+
+
 def analysis_warning_lines(materials: list[Material]) -> list[str]:
     """One warning line per material with no analysis or an off-total one."""
-    lines: list[str] = []
-    for material in materials:
-        if not material.oxide_analysis:
-            lines.append(f"No oxide analysis: {material.name}")
-            continue
-        total = off_total_value(material)
-        if total is not None:
-            lines.append(
-                f"Check oxide total: {material.name} "
-                f"({total:g}%; should be about 100%)"
-            )
-    return lines
+    return [
+        line
+        for material in materials
+        if (line := analysis_warning_line(material)) is not None
+    ]
 
 
 class MaterialImportDialog(ScreenFittingDialog):
@@ -251,11 +262,30 @@ class MaterialImportDialog(ScreenFittingDialog):
         self.mode_combo.addItem("Update existing materials by name", MODE_UPDATE)
         self.mode_combo.currentIndexChanged.connect(self._update_plan_preview)
 
-        self.summary_label = QLabel(self)
+        self.summary_content = QWidget(self)
+        summary_layout = QVBoxLayout(self.summary_content)
+        summary_layout.setContentsMargins(0, 0, 0, 0)
+        summary_layout.setSpacing(4)
+        self.summary_label = QLabel(self.summary_content)
         self.summary_label.setWordWrap(True)
         self.summary_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.summary_label.setStyleSheet("color: #333;")
         self.summary_label.setVisible(False)
+        summary_layout.addWidget(self.summary_label)
+        self.summary_fix_label = QLabel(
+            "Click a warned material to edit it:", self.summary_content
+        )
+        self.summary_fix_label.setStyleSheet("color: #555;")
+        self.summary_fix_label.setVisible(False)
+        summary_layout.addWidget(self.summary_fix_label)
+        self.summary_fix_layout = QVBoxLayout()
+        self.summary_fix_layout.setContentsMargins(0, 0, 0, 0)
+        self.summary_fix_layout.setSpacing(2)
+        summary_layout.addLayout(self.summary_fix_layout)
+        self.summary_warning_buttons: list[QPushButton] = []
+        self._summary_prefix_lines: list[str] = []
+        self._summary_suffix_text = ""
+        self._summary_warning_ids: list[int] = []
         self.summary_scroll = QScrollArea(self)
         self.summary_scroll.setAccessibleName("Import result summary")
         self.summary_scroll.setWidgetResizable(True)
@@ -263,7 +293,7 @@ class MaterialImportDialog(ScreenFittingDialog):
             Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
         self.summary_scroll.setMaximumHeight(SUMMARY_MAX_HEIGHT)
-        self.summary_scroll.setWidget(self.summary_label)
+        self.summary_scroll.setWidget(self.summary_content)
         self.summary_scroll.setVisible(False)
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel, self)
@@ -344,6 +374,8 @@ class MaterialImportDialog(ScreenFittingDialog):
         self.mode_combo.setEnabled(True)
         self.import_btn.setEnabled(True)
         self.summary_label.setVisible(False)
+        self.summary_scroll.setVisible(False)
+        self._clear_summary_warning_buttons()
         self.result_summary = ""
         self._update_plan_preview()
 
@@ -553,10 +585,23 @@ class MaterialImportDialog(ScreenFittingDialog):
             lines.append(
                 f"Filled stock for {len(stock_filled)} material(s) where no stock was tracked."
             )
-        written_warnings = analysis_warning_lines(written_materials(plan))
+        summary_prefix_lines = list(lines)
+        written = written_materials(plan)
+        written_warnings = analysis_warning_lines(written)
+        warned_saved: list[Material] = []
         if written_warnings:
             lines.append("\nCheck these imported materials:")
             lines += written_warnings
+            saved_by_name = {
+                material.name.casefold(): material
+                for material in self._cache.materials
+            }
+            warned_saved = [
+                saved_by_name[material.name.casefold()]
+                for material in analysis_warning_materials(written)
+                if material.name.casefold() in saved_by_name
+            ]
+        summary_suffix_start = len(lines)
         if issue_rows:
             lines.append(
                 f"\n{len(issue_rows)} row(s) could not be read and were left out:"
@@ -567,16 +612,89 @@ class MaterialImportDialog(ScreenFittingDialog):
             ]
             if len(issue_rows) > 12:
                 lines.append(f"  … and {len(issue_rows) - 12} more")
-        self._show_summary("\n".join(lines))
+        self._show_summary(
+            "\n".join(lines),
+            warned_materials=warned_saved,
+            summary_prefix_lines=summary_prefix_lines,
+            summary_suffix_text="\n".join(lines[summary_suffix_start:]),
+        )
         self.result_summary = lines[0]
         self.import_btn.setEnabled(False)
         self.mode_combo.setEnabled(False)
         self.plan_label.setVisible(False)
         self.plan_names_scroll.setVisible(False)
 
-    def _show_summary(self, text: str, error: bool = False) -> None:
+    def _clear_summary_warning_buttons(self) -> None:
+        for button in self.summary_warning_buttons:
+            self.summary_fix_layout.removeWidget(button)
+            button.setParent(None)
+            button.deleteLater()
+        self.summary_warning_buttons.clear()
+        self.summary_fix_label.setVisible(False)
+
+    def _set_summary_warning_buttons(self, materials: list[Material]) -> None:
+        self._clear_summary_warning_buttons()
+        for material in materials:
+            if material.id is None:
+                continue
+            button = QPushButton(material.name, self.summary_content)
+            button.setAccessibleName(f"Edit material {material.name}")
+            button.setToolTip(f"Open the material editor for {material.name}")
+            button.clicked.connect(
+                lambda _checked=False, material_id=material.id: self._open_material_editor(
+                    material_id
+                )
+            )
+            self.summary_fix_layout.addWidget(button)
+            self.summary_warning_buttons.append(button)
+        self.summary_fix_label.setVisible(bool(self.summary_warning_buttons))
+
+    def _show_summary(
+        self,
+        text: str,
+        error: bool = False,
+        warned_materials: Optional[list[Material]] = None,
+        summary_prefix_lines: Optional[list[str]] = None,
+        summary_suffix_text: str = "",
+    ) -> None:
         self.summary_label.setText(text)
         self.summary_label.setStyleSheet("color: #c62828;" if error else "color: #333;")
+        warned_materials = warned_materials or []
+        self._summary_prefix_lines = (
+            list(summary_prefix_lines) if summary_prefix_lines is not None else []
+        )
+        self._summary_suffix_text = summary_suffix_text
+        self._summary_warning_ids = [
+            material.id for material in warned_materials if material.id is not None
+        ]
+        self._set_summary_warning_buttons(warned_materials)
         self.summary_scroll.verticalScrollBar().setValue(0)
         self.summary_label.setVisible(True)
         self.summary_scroll.setVisible(True)
+
+    def _refresh_summary_warnings(self) -> None:
+        materials = [
+            material
+            for material_id in self._summary_warning_ids
+            if (material := self._cache.by_id(material_id)) is not None
+        ]
+        warning_materials = analysis_warning_materials(materials)
+        lines = list(self._summary_prefix_lines)
+        if warning_materials:
+            lines.append("\nCheck these imported materials:")
+            lines += analysis_warning_lines(warning_materials)
+        if self._summary_suffix_text:
+            lines.append(self._summary_suffix_text)
+        self.summary_label.setText("\n".join(lines))
+        self._set_summary_warning_buttons(warning_materials)
+
+    def _open_material_editor(self, material_id: int) -> None:
+        material = self._cache.by_id(material_id)
+        if material is None:
+            return
+        dialog = AddMaterialDialog(
+            self._cache, existing_material=material, parent=self
+        )
+        dialog.exec()
+        if dialog.created_material is not None:
+            self._refresh_summary_warnings()
