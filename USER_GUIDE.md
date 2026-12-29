@@ -832,6 +832,11 @@ unanalysed material in the warning has a button, for example **Add analysis
 for Ball Clay**. Press the button to open the material editor for that
 material. Save the oxides to clear the warning.
 
+A second orange warning names any material whose oxide percentages plus LOI do
+not add up to about 100%, such as **Half Total Frit (50%)**. The Chemistry
+**Warnings** tab repeats it. Check the analysis for a typo, then save the
+material to clear the warning.
+
 **Tools → Import the bundled material list…** opens the Ceramic_materials.xlsx
 file that comes with the program in the same preview. The list is optional:
 nothing is added until you press Import, and the change can be undone with

@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
+from core.materials_audit import DEFAULT_TOLERANCE, analysis_total
 from core.models import Material
 
 PERCENT = "percent"
@@ -104,30 +105,22 @@ def build_umf_items(
     return items, skipped
 
 
-def unanalysed_materials_from_items(
-    items: list[tuple[Material, float]],
-) -> list[Material]:
-    """Positive-amount materials with no oxide analysis, once each, in order."""
+def _used_materials_from_items(items: list[tuple[Material, float]]) -> list[Material]:
+    """Positive-amount materials, once each, in item order."""
     materials: list[Material] = []
     seen: set[int] = set()
     for material, amount in items:
-        if (
-            material is None
-            or amount <= 0
-            or material.oxide_analysis
-            or material.id in seen
-        ):
+        if material is None or amount <= 0 or material.id in seen:
             continue
         seen.add(material.id)
         materials.append(material)
     return materials
 
 
-def unanalysed_materials(
+def _resolved_row_items(
     rows: list[RowState],
     materials_by_id: dict[int, Material],
-) -> list[Material]:
-    """Used materials that have no oxide analysis on file, in row order."""
+) -> list[tuple[Material, float]]:
     items: list[tuple[Material, float]] = []
     for row in rows:
         if row.material_id is None or row.amount <= 0:
@@ -135,7 +128,28 @@ def unanalysed_materials(
         material = materials_by_id.get(row.material_id)
         if material is not None:
             items.append((material, row.amount))
-    return unanalysed_materials_from_items(items)
+    return items
+
+
+def unanalysed_materials_from_items(
+    items: list[tuple[Material, float]],
+) -> list[Material]:
+    """Positive-amount materials with no oxide analysis, once each, in order."""
+    return [
+        material
+        for material in _used_materials_from_items(items)
+        if not material.oxide_analysis
+    ]
+
+
+def unanalysed_materials(
+    rows: list[RowState],
+    materials_by_id: dict[int, Material],
+) -> list[Material]:
+    """Used materials that have no oxide analysis on file, in row order."""
+    return unanalysed_materials_from_items(
+        _resolved_row_items(rows, materials_by_id)
+    )
 
 
 def missing_analysis_warning(names: list[str]) -> str:
@@ -144,6 +158,40 @@ def missing_analysis_warning(names: list[str]) -> str:
         "No oxide analysis on file for: "
         + ", ".join(names)
         + ". The result leaves out these materials and is incomplete."
+    )
+
+
+def off_total_materials_from_items(
+    items: list[tuple[Material, float]],
+) -> list[tuple[Material, float]]:
+    """Used materials whose oxides plus LOI miss 100% by more than tolerance."""
+    entries: list[tuple[Material, float]] = []
+    for material in _used_materials_from_items(items):
+        if not material.oxide_analysis:
+            continue
+        total = analysis_total(material)
+        if abs(total - 100.0) > DEFAULT_TOLERANCE:
+            entries.append((material, total))
+    return entries
+
+
+def off_total_materials(
+    rows: list[RowState],
+    materials_by_id: dict[int, Material],
+) -> list[tuple[Material, float]]:
+    """Used row materials whose analysis total is not near 100%, in row order."""
+    return off_total_materials_from_items(
+        _resolved_row_items(rows, materials_by_id)
+    )
+
+
+def analysis_total_warning(entries: list[tuple[Material, float]]) -> str:
+    """One plain sentence naming materials whose analysis total is off."""
+    parts = [f"{material.name} ({total:g}%)" for material, total in entries]
+    return (
+        "Oxide percentages plus LOI do not add up to about 100% for: "
+        + ", ".join(parts)
+        + ". Check the analysis for a typo."
     )
 
 

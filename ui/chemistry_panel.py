@@ -58,7 +58,12 @@ from core.chemistry import (
     check_glaze_body_compatibility,
 )
 from ui.table_cells import compact_table, tooltip_cells
-from ui.recipe_editor_logic import missing_analysis_warning, unanalysed_materials_from_items
+from ui.recipe_editor_logic import (
+    analysis_total_warning,
+    missing_analysis_warning,
+    off_total_materials_from_items,
+    unanalysed_materials_from_items,
+)
 from ui.materials_cache import MaterialsCache
 from ui.missing_analysis_bar import MissingAnalysisBar
 from ui.chemistry_formatting import (
@@ -118,6 +123,11 @@ class ChemistryPanel(QWidget):
         self.missing_analysis_label.setVisible(False)
         self.missing_analysis_bar = MissingAnalysisBar(self._cache, self)
         self.missing_analysis_bar.materialEdited.connect(self._on_material_edited)
+        self.total_warning_label = QLabel(self)
+        self.total_warning_label.setAccessibleName("Oxide total warning")
+        self.total_warning_label.setWordWrap(True)
+        self.total_warning_label.setStyleSheet("color: #b35900;")
+        self.total_warning_label.setVisible(False)
 
         # -- second row of tabs: Summary | Warnings --------------------------------
         self.detail_tabs = QTabWidget(self)
@@ -242,6 +252,7 @@ class ChemistryPanel(QWidget):
         layout.addWidget(self.placeholder_label)
         layout.addWidget(self.missing_analysis_label)
         layout.addWidget(self.missing_analysis_bar)
+        layout.addWidget(self.total_warning_label)
         layout.addWidget(self.detail_tabs)
         layout.addWidget(QLabel("<b>UMF (flux-normalized to 1.0)</b>", self))
         layout.addWidget(self.umf_table, stretch=1)
@@ -433,6 +444,7 @@ class ChemistryPanel(QWidget):
         self.boron_chart.set_position(None)
         self.warnings_text.setPlainText("")
         self._show_missing_analysis([])
+        self._show_total_warning([])
 
     def _show_missing_analysis(self, materials: list[Material]) -> None:
         names = [m.name for m in materials]
@@ -440,6 +452,11 @@ class ChemistryPanel(QWidget):
             self.missing_analysis_label.setText(missing_analysis_warning(names))
         self.missing_analysis_label.setVisible(bool(names))
         self.missing_analysis_bar.set_materials(materials)
+
+    def _show_total_warning(self, entries: list[tuple[Material, float]]) -> None:
+        if entries:
+            self.total_warning_label.setText(analysis_total_warning(entries))
+        self.total_warning_label.setVisible(bool(entries))
 
     def _on_material_edited(self) -> None:
         """An analysis was saved from this panel; recompute the page."""
@@ -457,7 +474,11 @@ class ChemistryPanel(QWidget):
         items: list[tuple[Material, float]] = []
         for material, amount in self._current_items:
             fresh = by_id.get(material.id, material)
-            if fresh.name != material.name or fresh.oxide_analysis != material.oxide_analysis:
+            if (
+                fresh.name != material.name
+                or fresh.oxide_analysis != material.oxide_analysis
+                or fresh.loi != material.loi
+            ):
                 changed = True
             items.append((fresh, amount))
         if changed:
@@ -473,19 +494,29 @@ class ChemistryPanel(QWidget):
         missing = [m.name for m in missing_materials]
         self._show_missing_analysis(missing_materials)
         missing_note = missing_analysis_warning(missing) if missing else ""
+        off_total = off_total_materials_from_items(items)
+        self._show_total_warning(off_total)
+        total_note = analysis_total_warning(off_total) if off_total else ""
 
         umf = compute_umf(items)
         if not umf.flux and not umf.r2o3 and not umf.ro2:
             self._set_empty_state(UMF_UNDEFINED_MESSAGE)
             self._show_missing_analysis(missing_materials)
-            notes = ([missing_note] if missing_note else []) + list(umf.warnings)
+            self._show_total_warning(off_total)
+            notes = (
+                ([missing_note] if missing_note else [])
+                + ([total_note] if total_note else [])
+                + list(umf.warnings)
+            )
             self.warnings_text.setPlainText(
                 "\n".join(f"• {w}" for w in notes) or NO_WARNINGS_MESSAGE
             )
             # Still worth showing if there's a warning explaining *why*
             # UMF came back undefined, even though the Summary tab
             # itself has nothing but placeholders in this state.
-            self.detail_tabs.setVisible(bool(umf.warnings) or bool(missing))
+            self.detail_tabs.setVisible(
+                bool(umf.warnings) or bool(missing) or bool(off_total)
+            )
             return
 
         self.placeholder_label.setVisible(False)
@@ -532,6 +563,8 @@ class ChemistryPanel(QWidget):
         self.boron_caption.setText(format_boron_summary(boron))
 
         all_warnings = collect_all_warnings(umf, coe, cone, stull, tri, boron, self._current_compat)
+        if total_note:
+            all_warnings.insert(0, total_note)
         if missing_note:
             all_warnings.insert(0, missing_note)
         # Durability oxide flags (lead, barium, etc.) aren't in `warnings`

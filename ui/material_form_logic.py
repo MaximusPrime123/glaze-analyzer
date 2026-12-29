@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from core.materials_audit import DEFAULT_TOLERANCE
+
 
 @dataclass
 class OxideEntry:
@@ -31,11 +33,12 @@ class ValidationResult:
 
 # A material's oxide% + LOI% should land roughly around 100 for a raw
 # mineral (frits/calcined materials run near-0 LOI, so their oxide%
-# alone should be close to 100). This is informational only -- some
-# real entries (proprietary stains with no published breakdown) are
+# alone should be close to 100). This uses the same tolerance as the
+# Materials Audit and the recipe/chemistry warnings. Informational only --
+# some real entries (proprietary stains with no published breakdown) are
 # legitimately far from 100, per Phase 1's seed_data.py precedent.
-EXPECTED_TOTAL_LOW = 90.0
-EXPECTED_TOTAL_HIGH = 105.0
+EXPECTED_TOTAL_LOW = 100.0 - DEFAULT_TOLERANCE
+EXPECTED_TOTAL_HIGH = 100.0 + DEFAULT_TOLERANCE
 
 
 def validate_new_material(

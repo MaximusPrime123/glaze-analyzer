@@ -1331,8 +1331,10 @@ and styles, not only on test-built files. A material with no oxide analysis
 triggers a visible warning on the recipe editor and the Chemistry page, and
 the Chemistry warning list names it, so an incomplete result is not mistaken
 for a complete one. Each warning has a button for each unanalysed material
-that opens the material editor for it. Saving the analysis clears the warning,
-and both warnings refresh when the material library changes.
+that opens the material editor for it. A second warning names any used material
+whose oxides plus LOI do not add up to about 100%, so a typo in an analysis is
+visible; the Chemistry Warnings tab repeats it. Saving the analysis clears the
+warnings, and both pages refresh when the material library changes.
 
 **Editing without fear.** The recipe editor now has **undo/redo** over its
 whole state -- header fields, both tables, unit and batch weight -- as
@@ -2485,7 +2487,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5537 automated checks pass across 95 suites.
+All 5546 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 

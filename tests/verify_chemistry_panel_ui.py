@@ -225,6 +225,68 @@ def main() -> int:
             and "No oxide analysis" not in panel.warnings_text.toPlainText(),
             panel.missing_analysis_label.text(),
         )
+
+        print("== a material whose oxide total is off ==")
+        low_id = add_material(
+            conn,
+            Material(id=None, name="Half Total Frit", oxide_analysis={"SiO2": 50.0}),
+        )
+        balanced_id = add_material(
+            conn,
+            Material(
+                id=None,
+                name="Balanced Frit",
+                oxide_analysis={"SiO2": 90.0},
+                loi=10.0,
+            ),
+        )
+        cache.refresh()
+        panel.update_from_items(
+            [(custer, 500.0), (epk, 250.0), (silica, 250.0), (cache.by_id(low_id), 10.0)]
+        )
+        app.processEvents()
+        check(
+            "the page warns when a material's oxides do not total about 100%",
+            not panel.total_warning_label.isHidden()
+            and "Half Total Frit" in panel.total_warning_label.text()
+            and "50%" in panel.total_warning_label.text()
+            and "do not add up to about 100%" in panel.total_warning_label.text()
+            and "typo" in panel.total_warning_label.text(),
+            panel.total_warning_label.text(),
+        )
+        check(
+            "the oxide-total warning is also in the Warnings tab",
+            "Half Total Frit" in panel.warnings_text.toPlainText()
+            and "do not add up to about 100%" in panel.warnings_text.toPlainText(),
+            panel.warnings_text.toPlainText(),
+        )
+        update_material(
+            conn,
+            replace(cache.by_id(low_id), loi=50.0),
+        )
+        cache.refresh()
+        app.processEvents()
+        check(
+            "fixing the total clears the warning and the Warnings tab note",
+            panel.total_warning_label.isHidden()
+            and "do not add up to about 100%" not in panel.warnings_text.toPlainText(),
+            panel.total_warning_label.text(),
+        )
+        panel.update_from_items(
+            [
+                (custer, 500.0),
+                (epk, 250.0),
+                (silica, 250.0),
+                (cache.by_id(balanced_id), 10.0),
+            ]
+        )
+        app.processEvents()
+        check(
+            "a material whose oxides plus LOI total 100% hides the warning",
+            panel.total_warning_label.isHidden()
+            and "do not add up to about 100%" not in panel.warnings_text.toPlainText(),
+            panel.total_warning_label.text(),
+        )
         panel.close()
     finally:
         conn.close()

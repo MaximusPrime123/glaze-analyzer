@@ -390,6 +390,61 @@ def check_missing_analysis_warning(cache: MaterialsCache) -> None:
     )
 
 
+def check_analysis_total_warning(cache: MaterialsCache) -> None:
+    print("\n== a material whose oxide total is off ==")
+    from dataclasses import replace
+    from core.models import Material, add_material, update_material
+
+    low_id = add_material(
+        cache.conn,
+        Material(id=None, name="Low Total Clay", oxide_analysis={"SiO2": 50.0}),
+    )
+    balanced_id = add_material(
+        cache.conn,
+        Material(
+            id=None,
+            name="Balanced Clay",
+            oxide_analysis={"SiO2": 90.0},
+            loi=10.0,
+        ),
+    )
+    cache.refresh()
+    low = cache.by_id(low_id)
+    balanced = cache.by_id(balanced_id)
+
+    editor = make_editor(cache)
+    check(
+        "a fresh editor hides the oxide-total warning",
+        editor.total_warning_label.isHidden(),
+        editor.total_warning_label.text(),
+    )
+    first_field(editor).select_material(low)
+    first_spin(editor).setValue(10.0)
+    check(
+        "a material whose oxides total 50% shows a warning that names it",
+        not editor.total_warning_label.isHidden()
+        and "Low Total Clay" in editor.total_warning_label.text()
+        and "50%" in editor.total_warning_label.text()
+        and "do not add up to about 100%" in editor.total_warning_label.text()
+        and "typo" in editor.total_warning_label.text(),
+        editor.total_warning_label.text(),
+    )
+    first_field(editor).select_material(balanced)
+    check(
+        "a material whose oxides plus LOI total 100% hides the warning",
+        editor.total_warning_label.isHidden(),
+        editor.total_warning_label.text(),
+    )
+    first_field(editor).select_material(low)
+    update_material(cache.conn, replace(low, loi=50.0))
+    cache.refresh()
+    check(
+        "fixing an analysis total clears the warning without a row edit",
+        editor.total_warning_label.isHidden(),
+        editor.total_warning_label.text(),
+    )
+
+
 def check_editor_drafts(cache: MaterialsCache, tmpdir: Path) -> None:
     print("\n== editor drafts ==")
     draft_path = tmpdir / "recipe-draft.json"
@@ -449,6 +504,7 @@ def run() -> bool:
         check_draft_files(tmpdir)
         check_editor_undo(cache)
         check_missing_analysis_warning(cache)
+        check_analysis_total_warning(cache)
         check_editor_drafts(cache, tmpdir)
     finally:
         conn.close()

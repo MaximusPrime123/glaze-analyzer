@@ -222,6 +222,18 @@ def run():
             and "50.0%" in total_warning_dialog.warning_label.text(),
             total_warning_dialog.warning_label.text(),
         )
+        mid_warning_dialog = AddMaterialDialog(cache, parent=None)
+        mid_warning_dialog.name_edit.setText("Mid Total Clay")
+        mid_warning_dialog.oxide_table.cellWidget(0, 0).setCurrentText("SiO2")
+        mid_warning_dialog.oxide_table.cellWidget(0, 1).setValue(94.0)
+        check(
+            "a total 6 points off warns while editing, matching the recipe warning",
+            mid_warning_dialog.warning_label.isVisibleTo(mid_warning_dialog)
+            and "94.0%" in mid_warning_dialog.warning_label.text()
+            and "97-103" in mid_warning_dialog.warning_label.text(),
+            mid_warning_dialog.warning_label.text(),
+        )
+        mid_warning_dialog.close()
         total_warning_dialog._on_accept()
         saved_low = total_warning_dialog.created_material
         check(

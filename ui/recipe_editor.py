@@ -78,6 +78,8 @@ from ui.recipe_editor_logic import (
     row_weight_grams,
     unanalysed_materials,
     missing_analysis_warning,
+    off_total_materials,
+    analysis_total_warning,
 )
 from ui.editor_history import (
     EditorHistory,
@@ -270,6 +272,13 @@ class RecipeEditor(QWidget):
         self.analysis_fix_bar = MissingAnalysisBar(cache, self)
         self.analysis_fix_bar.materialEdited.connect(self._on_analysis_edited)
         layout.addWidget(self.analysis_fix_bar)
+
+        self.total_warning_label = QLabel(self)
+        self.total_warning_label.setAccessibleName("Oxide total warning")
+        self.total_warning_label.setWordWrap(True)
+        self.total_warning_label.setStyleSheet("color: #b35900;")
+        self.total_warning_label.setVisible(False)
+        layout.addWidget(self.total_warning_label)
 
         self.add_row(self.base_table)  # start with one empty base row for convenience
         self._update_total_labels()
@@ -714,6 +723,11 @@ class RecipeEditor(QWidget):
             self.analysis_warning_label.setText(missing_analysis_warning(missing))
         self.analysis_warning_label.setVisible(bool(missing))
         self.analysis_fix_bar.set_materials(missing_materials)
+
+        off_total = off_total_materials(rows, self._cache.as_dict())
+        if off_total:
+            self.total_warning_label.setText(analysis_total_warning(off_total))
+        self.total_warning_label.setVisible(bool(off_total))
 
         if self.amount_unit == PERCENT:
             balanced = is_percent_total_balanced(base_total)
