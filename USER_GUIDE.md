@@ -824,10 +824,11 @@ how many materials the import will create, update and skip for the current
 mapping and mode. Lines below it list the names the import will create, update
 and skip, so you can check exactly what will change before you press Import.
 Rows that cannot be read are flagged in the same list. For rows the import
-will create or update, it shows the parsed oxide count and total (oxides plus
-LOI), flags rows with no oxide analysis, and flags materials whose oxides plus
-LOI do not add up to about 100%. A row with no analysis is
-still imported. The bundled list's Amount column still fills stock where no
+will create or update, it shows the parsed oxide values, oxide count and total
+(oxides plus LOI), flags rows with no oxide analysis, and flags materials whose
+oxides plus LOI do not add up to about 100%. When an update row keeps old values
+from the existing material, a separate "Kept from existing" line shows those
+values. A row with no analysis is still imported. The bundled list's Amount column still fills stock where no
 stock is tracked. In Update existing mode, the confirmation box repeats the
 off-total and no-analysis warnings and affected names. After Import, the
 summary groups each unreadable spreadsheet row on one line with all of its

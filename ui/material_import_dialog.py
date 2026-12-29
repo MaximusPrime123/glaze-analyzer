@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
 from core.material_import import (
     FIELD_LABELS,
     IGNORE,
+    ImportPlan,
     OXIDE_SYMBOLS,
     Table,
     apply_plan,
@@ -71,13 +72,43 @@ PREVIEW_NAMES_MAX_HEIGHT = 150
 SUMMARY_MAX_HEIGHT = 180
 
 
-def analysis_summary_lines(materials: list[Material]) -> list[str]:
-    """One parsed oxide count and total line per written material."""
-    return [
-        f"Parsed: {material.name} -- {len(material.oxide_analysis)} oxide(s), "
-        f"total {analysis_total(material):g}%"
-        for material in materials
-    ]
+def _oxide_value_parts(material: Material) -> list[str]:
+    symbols = [s for s in OXIDE_SYMBOLS if s in material.oxide_analysis]
+    symbols += sorted(set(material.oxide_analysis) - set(OXIDE_SYMBOLS))
+    return [f"{symbol} {material.oxide_analysis[symbol]:g}%" for symbol in symbols]
+
+
+def _parsed_values_text(material: Material) -> str:
+    """Oxide values in standard order, then LOI, for the preview line."""
+    values = _oxide_value_parts(material)
+    if material.loi is not None:
+        values.append(f"LOI {material.loi:g}%")
+    return ", ".join(values) if values else "no oxides"
+
+
+def _parsed_line(material: Material, name: str) -> str:
+    return (
+        f"Parsed: {name} -- {_parsed_values_text(material)} "
+        f"({len(material.oxide_analysis)} oxide(s), "
+        f"total {analysis_total(material):g}%)"
+    )
+
+
+def analysis_summary_lines(plan: ImportPlan) -> list[str]:
+    """Parsed values, count and total per written row, plus kept old values."""
+    lines = [_parsed_line(material, material.name) for material in plan.to_create]
+    for existing, incoming in plan.to_update:
+        lines.append(_parsed_line(incoming, existing.name))
+        kept: list[str] = []
+        if not incoming.oxide_analysis and existing.oxide_analysis:
+            kept.extend(_oxide_value_parts(existing))
+        if incoming.loi is None and existing.loi is not None:
+            kept.append(f"LOI {existing.loi:g}%")
+        if kept:
+            lines.append(
+                f"Kept from existing: {existing.name} -- {', '.join(kept)}"
+            )
+    return lines
 
 
 def analysis_warning_lines(materials: list[Material]) -> list[str]:
@@ -368,8 +399,8 @@ class MaterialImportDialog(ScreenFittingDialog):
                 text += f" Stock fills {pending} row(s) where no stock is tracked."
             if plan.skipped:
                 text += " Skipped rows are not checked for analysis warnings."
+            name_lines.extend(analysis_summary_lines(plan))
             written = written_materials(plan)
-            name_lines.extend(analysis_summary_lines(written))
             name_lines.extend(analysis_warning_lines(written))
             if plan.to_create:
                 name_lines.append(

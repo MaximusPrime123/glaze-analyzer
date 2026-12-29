@@ -213,6 +213,10 @@ def main() -> int:
     balanced_csv.write_text(
         "Material,SiO2,LOI\nBalanced Frit,90,10\n", encoding="utf-8"
     )
+    reordered_csv = workdir / "reordered.csv"
+    reordered_csv.write_text(
+        "Material,LOI,Al2O3,SiO2\nOrder Frit,2,10,88\n", encoding="utf-8"
+    )
     no_oxides_csv = workdir / "no-oxides.csv"
     no_oxides_csv.write_text(
         "Material,SiO2,Al2O3\nNo Oxides Frit,,\nLow Frit,50,10\n",
@@ -233,6 +237,10 @@ def main() -> int:
     update_blank_csv = workdir / "update-blank.csv"
     update_blank_csv.write_text(
         "Material,SiO2,Al2O3,LOI\nTest Frit A,,,\n", encoding="utf-8"
+    )
+    update_partial_csv = workdir / "update-partial.csv"
+    update_partial_csv.write_text(
+        "Material,SiO2,Al2O3,LOI\nTest Frit A,100,,\n", encoding="utf-8"
     )
     new_csv = workdir / "new.csv"
     new_csv.write_text(
@@ -377,7 +385,8 @@ def main() -> int:
             )
             check(
                 "the bundled preview shows parsed totals for written rows only",
-                "Parsed: Alberta Slip -- 0 oxide(s), total 0%" in bundled_names
+                "Parsed: Alberta Slip -- no oxides (0 oxide(s), total 0%)"
+                in bundled_names
                 and "Parsed: Bentonite" not in bundled_names,
                 bundled_names,
             )
@@ -537,11 +546,11 @@ def main() -> int:
                 dialog.preview_names,
             )
             check(
-                "the preview shows parsed totals and oxide counts for written rows",
-                "Parsed: Test Frit A -- 2 oxide(s), total 63%"
-                in dialog.preview_names
-                and "Parsed: Test Frit B -- 2 oxide(s), total 60%"
-                in dialog.preview_names
+                "the preview shows parsed oxide values, counts and totals for written rows",
+                "Parsed: Test Frit A -- SiO2 50%, Al2O3 10%, LOI 3% "
+                "(2 oxide(s), total 63%)" in dialog.preview_names
+                and "Parsed: Test Frit B -- SiO2 45%, Al2O3 15% "
+                "(2 oxide(s), total 60%)" in dialog.preview_names
                 and "Parsed: Broken Frit" not in dialog.preview_names,
                 dialog.preview_names,
             )
@@ -676,9 +685,26 @@ def main() -> int:
             check(
                 "a balanced analysis is not flagged as off-total",
                 dialog.balanced_names
-                == "Parsed: Balanced Frit -- 1 oxide(s), total 100%\n"
+                == "Parsed: Balanced Frit -- SiO2 90%, LOI 10% "
+                "(1 oxide(s), total 100%)\n"
                 "Will create: Balanced Frit",
                 dialog.balanced_names,
+            )
+
+            print("== reordered oxide columns keep their parsed values ==")
+
+            def reordered_preview(dialog):
+                load(dialog, reordered_csv)
+                dialog.reordered_names = dialog.plan_names_label.text()
+
+            dialog = run(reordered_preview)
+            check(
+                "the preview lists oxide values under the mapped oxide names",
+                dialog.reordered_names
+                == "Parsed: Order Frit -- SiO2 88%, Al2O3 10%, LOI 2% "
+                "(2 oxide(s), total 100%)\n"
+                "Will create: Order Frit",
+                dialog.reordered_names,
             )
 
             print("== a row with no oxide analysis is flagged separately ==")
@@ -694,8 +720,8 @@ def main() -> int:
                 dialog.no_oxides_preview
                 == "Preview: 2 to create, 0 to update, 0 to skip."
                 and dialog.no_oxides_names
-                == "Parsed: No Oxides Frit -- 0 oxide(s), total 0%\n"
-                "Parsed: Low Frit -- 2 oxide(s), total 60%\n"
+                == "Parsed: No Oxides Frit -- no oxides (0 oxide(s), total 0%)\n"
+                "Parsed: Low Frit -- SiO2 50%, Al2O3 10% (2 oxide(s), total 60%)\n"
                 "No oxide analysis: No Oxides Frit\n"
                 "Check oxide total: Low Frit (60%; should be about 100%)\n"
                 "Will create: No Oxides Frit, Low Frit",
@@ -832,7 +858,8 @@ def main() -> int:
                 "the preview flags the total of the material it will update",
                 dialog.preview_add_names == "Will skip: Test Frit A"
                 and dialog.preview_update_names
-                == "Parsed: Test Frit A -- 2 oxide(s), total 73%\n"
+                == "Parsed: Test Frit A -- SiO2 60%, Al2O3 10%, LOI 3% "
+                "(2 oxide(s), total 73%)\n"
                 "Check oxide total: Test Frit A (73%; should be about 100%)\n"
                 "Will update: Test Frit A",
                 f"add={dialog.preview_add_names!r} "
@@ -1032,9 +1059,19 @@ def main() -> int:
                 dialog.mode_combo.setCurrentIndex(
                     dialog.mode_combo.findData("update")
                 )
+                dialog.blank_update_preview = dialog.plan_names_label.text()
                 dialog.import_btn.click()
 
             dialog = run(blank_update_summary)
+            check(
+                "a blank update preview separates parsed and kept old values",
+                dialog.blank_update_preview
+                == "Parsed: Test Frit A -- no oxides (0 oxide(s), total 0%)\n"
+                "Kept from existing: Test Frit A -- SiO2 60%, Al2O3 10%, LOI 3%\n"
+                "Check oxide total: Test Frit A (73%; should be about 100%)\n"
+                "Will update: Test Frit A",
+                dialog.blank_update_preview,
+            )
             frit_a = get_material_by_name(window.conn, "Test Frit A")
             check(
                 "a blank update keeps the old analysis and warns from the merged total",
@@ -1048,6 +1085,25 @@ def main() -> int:
                 and frit_a is not None
                 and frit_a.oxide_analysis.get("SiO2") == 60.0,
                 dialog.summary_label.text(),
+            )
+
+            print("== a partial update preview separates parsed and kept values ==")
+
+            def partial_update_preview(dialog):
+                load(dialog, update_partial_csv)
+                dialog.mode_combo.setCurrentIndex(
+                    dialog.mode_combo.findData("update")
+                )
+                dialog.partial_update_preview = dialog.plan_names_label.text()
+
+            dialog = run(partial_update_preview)
+            check(
+                "a partial update preview shows parsed oxides and kept LOI separately",
+                dialog.partial_update_preview
+                == "Parsed: Test Frit A -- SiO2 100% (1 oxide(s), total 100%)\n"
+                "Kept from existing: Test Frit A -- LOI 3%\n"
+                "Will update: Test Frit A",
+                dialog.partial_update_preview,
             )
 
             print("== many summary warnings scroll in a capped box ==")
