@@ -242,6 +242,28 @@ def main() -> int:
     update_partial_csv.write_text(
         "Material,SiO2,Al2O3,LOI\nTest Frit A,100,,\n", encoding="utf-8"
     )
+    many_updates_names = [
+        "Alberta Slip",
+        "Nephyline Syenite",
+        "Whiting (Calcium Carbonate)",
+        "EPK (Kaolin)",
+        "Custer Feldspar Potash",
+        "Ball Clay OM #4",
+        "New Zealand Kaolin",
+        "Fusion FZ-16 Frit",
+        "Ravenscrag Slip",
+        "Hazelnut Brown colorant 6126",
+        "Turquoise colorant 6364",
+        "Dark Teal Blue colorant 6371",
+        "Dark Turquoise colorant 6374",
+        "Best Black",
+    ]
+    many_updates_csv = workdir / "many-updates.csv"
+    many_updates_csv.write_text(
+        "Material,SiO2\n"
+        + "".join(f"{name},100\n" for name in many_updates_names),
+        encoding="utf-8",
+    )
     new_csv = workdir / "new.csv"
     new_csv.write_text(
         "Material,SiO2,Al2O3,LOI\nTest Frit C,40,5,1\n", encoding="utf-8"
@@ -1118,6 +1140,37 @@ def main() -> int:
                 "Kept from existing: Test Frit A -- LOI 3%\n"
                 "Will update: Test Frit A",
                 dialog.partial_update_preview,
+            )
+
+            print("== a large update confirmation caps the old and new values ==")
+
+            def many_updates_confirmation(dialog):
+                load(dialog, many_updates_csv)
+                dialog.mode_combo.setCurrentIndex(
+                    dialog.mode_combo.findData("update")
+                )
+                dialog.import_btn.click()
+
+            dialog = run(
+                many_updates_confirmation,
+                answers=[RealQMessageBox.StandardButton.No],
+            )
+            question = (
+                BoxRecorder.questions[0][1] if len(BoxRecorder.questions) == 1 else ""
+            )
+            check(
+                "the update confirmation caps the old and new values list",
+                "Alberta Slip:\n  SiO2: \u2014 -> 100.0" in question
+                and "Hazelnut Brown colorant 6126:\n  SiO2: \u2014 -> 100.0"
+                in question
+                and "Turquoise colorant 6364:" not in question
+                and "Best Black:" not in question,
+                question,
+            )
+            check(
+                "the capped update confirmation says how many materials are hidden",
+                "\u2026 and 4 more updated material(s)." in question,
+                question,
             )
 
             print("== many summary warnings scroll in a capped box ==")

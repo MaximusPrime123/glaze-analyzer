@@ -71,6 +71,7 @@ MODE_UPDATE = "update"
 PREVIEW_ROWS = 6
 PREVIEW_NAMES_MAX_HEIGHT = 150
 SUMMARY_MAX_HEIGHT = 180
+UPDATE_CHANGE_MAX_LINES = 20
 
 
 def _oxide_value_parts(material: Material) -> list[str]:
@@ -109,6 +110,38 @@ def analysis_summary_lines(plan: ImportPlan) -> list[str]:
             lines.append(
                 f"Kept from existing: {existing.name} -- {', '.join(kept)}"
             )
+    return lines
+
+
+def update_change_lines(plan: ImportPlan) -> list[str]:
+    """Old and new values for changed updates, capped at a fixed line count."""
+    blocks: list[tuple[str, list[str]]] = []
+    for existing, incoming in plan.to_update:
+        changes = describe_changes(existing, incoming)
+        if changes:
+            blocks.append((existing.name, changes))
+    if not blocks:
+        return []
+
+    def block_lines(name: str, changes: list[str]) -> list[str]:
+        return [f"{name}:"] + [f"  {change}" for change in changes]
+
+    first_name, first_changes = blocks[0]
+    first_block = block_lines(first_name, first_changes)
+    if len(first_block) > UPDATE_CHANGE_MAX_LINES:
+        room = UPDATE_CHANGE_MAX_LINES - 2
+        lines = first_block[: 1 + room]
+        lines.append(f"  … and {len(first_changes) - room} more value(s).")
+        if len(blocks) > 1:
+            lines.append(f"… and {len(blocks) - 1} more updated material(s).")
+        return lines
+    lines: list[str] = []
+    for index, (name, changes) in enumerate(blocks):
+        block = block_lines(name, changes)
+        if len(lines) + len(block) > UPDATE_CHANGE_MAX_LINES:
+            lines.append(f"… and {len(blocks) - index} more updated material(s).")
+            break
+        lines.extend(block)
     return lines
 
 
@@ -460,12 +493,7 @@ class MaterialImportDialog(ScreenFittingDialog):
                 "material(s) with data from the file. Names, usage ranking and "
                 "verified flags are kept.\n\n"
             )
-            change_lines: list[str] = []
-            for existing, incoming in plan.to_update:
-                changes = describe_changes(existing, incoming)
-                if changes:
-                    change_lines.append(f"{existing.name}:")
-                    change_lines.extend(f"  {change}" for change in changes)
+            change_lines = update_change_lines(plan)
             if change_lines:
                 question += (
                     "Old and new values:\n"

@@ -831,10 +831,12 @@ from the existing material, a separate "Kept from existing" line shows those
 values. A row with no analysis is still imported. The bundled list's Amount
 column still fills stock where no stock is tracked. In Update existing mode,
 the confirmation box lists the old and new values for each updated material.
-It also repeats the off-total and no-analysis warnings and affected names.
+A large update set caps the values list and says how many more materials are
+hidden. It also repeats the off-total and no-analysis warnings and affected
+names.
 After Import, the summary groups each unreadable spreadsheet row on one line
-with all of its problems. It also repeats the no-analysis and off-total warnings for the
-materials it wrote. When rows will be skipped, the preview says that skipped
+with all of its problems. It also repeats the no-analysis and off-total
+warnings for the materials it wrote. When rows will be skipped, the preview says that skipped
 rows are not checked for analysis warnings. The summary scrolls inside a
 capped box when it has many lines. A long list scrolls inside its own box.
 
