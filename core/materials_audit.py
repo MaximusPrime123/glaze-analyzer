@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass, field
+from typing import Optional
 
 from core.models import Material, list_materials
 
@@ -73,6 +74,20 @@ def format_analysis_total(material: Material) -> str:
     total = analysis_total(material)
     loi = "LOI not recorded" if material.loi is None else f"LOI {material.loi:g}%"
     return f"{total:g}% (oxides + LOI; {loi})"
+
+
+def off_total_value(
+    material: Material, tolerance: float = DEFAULT_TOLERANCE
+) -> Optional[float]:
+    """The analysis total when it is more than `tolerance` from 100%, else None.
+
+    A material with no oxides returns None -- the missing-analysis warning
+    covers that case instead of calling it an off-total analysis.
+    """
+    if not material.oxide_analysis:
+        return None
+    total = analysis_total(material)
+    return total if abs(total - 100.0) > tolerance else None
 
 
 def _recipes_using_materials(conn: sqlite3.Connection) -> dict[int, list[str]]:
@@ -121,9 +136,10 @@ def audit_materials(conn: sqlite3.Connection, tolerance: float = DEFAULT_TOLERAN
             )
             continue  # "unverified" would only repeat what this row already says
 
-        deviation = abs(analysis_total(material) - 100.0)
-        if deviation > tolerance:
-            direction = "low" if analysis_total(material) < 100.0 else "high"
+        total = off_total_value(material, tolerance)
+        if total is not None:
+            deviation = abs(total - 100.0)
+            direction = "low" if total < 100.0 else "high"
             findings.append(
                 AuditFinding(
                     material_id=material.id,

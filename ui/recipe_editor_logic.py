@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from core.materials_audit import DEFAULT_TOLERANCE, analysis_total
+from core.materials_audit import off_total_value
 from core.models import Material
 
 PERCENT = "percent"
@@ -167,10 +167,8 @@ def off_total_materials_from_items(
     """Used materials whose oxides plus LOI miss 100% by more than tolerance."""
     entries: list[tuple[Material, float]] = []
     for material in _used_materials_from_items(items):
-        if not material.oxide_analysis:
-            continue
-        total = analysis_total(material)
-        if abs(total - 100.0) > DEFAULT_TOLERANCE:
+        total = off_total_value(material)
+        if total is not None:
             entries.append((material, total))
     return entries
 

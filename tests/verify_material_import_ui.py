@@ -209,6 +209,14 @@ def main() -> int:
         "Broken Frit,not-a-number,5,0\n",
         encoding="utf-8",
     )
+    balanced_csv = workdir / "balanced.csv"
+    balanced_csv.write_text(
+        "Material,SiO2,LOI\nBalanced Frit,90,10\n", encoding="utf-8"
+    )
+    multi_bad_csv = workdir / "multi-bad.csv"
+    multi_bad_csv.write_text(
+        "Material,SiO2,Al2O3\nBad Frit,x,y\nGood Frit,90,10\n", encoding="utf-8"
+    )
     update_csv = workdir / "update.csv"
     update_csv.write_text(
         "Material,SiO2,Al2O3,LOI\nTest Frit A,60,10,3\n", encoding="utf-8"
@@ -400,10 +408,7 @@ def main() -> int:
                 name_combo = dialog._mapping_combos[0]
                 name_combo.setCurrentIndex(name_combo.findData("ignore"))
                 dialog.preview_without_name = dialog.plan_label.text()
-                dialog.names_without_name_hidden = (
-                    dialog.plan_names_scroll.isHidden()
-                    and not dialog.plan_names_label.isVisible()
-                )
+                dialog.names_without_name_text = dialog.plan_names_label.text()
                 name_combo.setCurrentIndex(name_combo.findData("name"))
                 combo = dialog._mapping_combos[2]  # Al2O3
                 combo.setCurrentIndex(combo.findData("ignore"))
@@ -462,8 +467,9 @@ def main() -> int:
             check(
                 "changing the mapping refreshes the preview",
                 dialog.preview_without_name
-                == "Preview: nothing can be read with this mapping.",
-                dialog.preview_without_name,
+                == "Preview: nothing can be read with this mapping."
+                and "No column is mapped to Name" in dialog.names_without_name_text,
+                f"{dialog.preview_without_name!r} / {dialog.names_without_name_text!r}",
             )
             check(
                 "the preview is hidden once the import has run",
@@ -471,17 +477,24 @@ def main() -> int:
                 str(dialog.preview_hidden_after_import),
             )
             check(
-                "the preview lists the names it will create",
-                dialog.preview_names == "Will create: Test Frit A, Test Frit B"
-                and "Broken Frit" not in dialog.preview_names,
+                "the preview flags the unreadable row before Import",
+                "Row 4 cannot be read: Broken Frit -- SiO2 is not a number: "
+                "'not-a-number'" in dialog.preview_names,
+                dialog.preview_names,
+            )
+            check(
+                "the preview flags off-total analyses and names what it will create",
+                "Check oxide total: Test Frit A (63%; should be about 100%)"
+                in dialog.preview_names
+                and "Check oxide total: Test Frit B (60%; should be about 100%)"
+                in dialog.preview_names
+                and "Will create: Test Frit A, Test Frit B" in dialog.preview_names,
                 dialog.preview_names,
             )
             check(
                 "the names list hides with the preview",
-                dialog.names_without_name_hidden
-                and dialog.names_hidden_after_import,
-                f"without name={dialog.names_without_name_hidden} "
-                f"after={dialog.names_hidden_after_import}",
+                dialog.names_hidden_after_import,
+                str(dialog.names_hidden_after_import),
             )
             summary = dialog.summary_label.text()
             check(
@@ -591,6 +604,39 @@ def main() -> int:
                 str(dialog.book_csv_picker_hidden),
             )
 
+            print("== a balanced analysis is not flagged ==")
+
+            def balanced_preview(dialog):
+                load(dialog, balanced_csv)
+                dialog.balanced_names = dialog.plan_names_label.text()
+
+            dialog = run(balanced_preview)
+            check(
+                "a balanced analysis is not flagged as off-total",
+                dialog.balanced_names == "Will create: Balanced Frit",
+                dialog.balanced_names,
+            )
+
+            print("== a row with two bad oxide cells is one flagged row ==")
+
+            def multi_bad_preview(dialog):
+                load(dialog, multi_bad_csv)
+                dialog.multi_preview = dialog.plan_label.text()
+                dialog.multi_names = dialog.plan_names_label.text()
+
+            dialog = run(multi_bad_preview)
+            check(
+                "a row with two bad oxide cells is flagged once with both problems",
+                dialog.multi_preview
+                == "Preview: 1 to create, 0 to update, 0 to skip. "
+                "1 row(s) cannot be read and will be left out."
+                and dialog.multi_names.count("cannot be read") == 1
+                and "Row 2 cannot be read: Bad Frit -- SiO2 is not a number: 'x'; "
+                "Al2O3 is not a number: 'y'" in dialog.multi_names
+                and dialog.multi_names.endswith("Will create: Good Frit"),
+                f"preview={dialog.multi_preview!r} names={dialog.multi_names!r}",
+            )
+
             print("== a long names list scrolls instead of clipping ==")
 
             def large_preview(dialog):
@@ -644,8 +690,10 @@ def main() -> int:
                 dialog.preview_all_existing,
             )
             check(
-                "the preview lists the names it will skip",
-                dialog.preview_all_names == "Will skip: Test Frit A, Test Frit B",
+                "the preview lists the names it will skip without flagging their totals",
+                dialog.preview_all_names.endswith("Will skip: Test Frit A, Test Frit B")
+                and "Row 4 cannot be read: Broken Frit" in dialog.preview_all_names
+                and "Check oxide total" not in dialog.preview_all_names,
                 dialog.preview_all_names,
             )
             check(
@@ -684,9 +732,11 @@ def main() -> int:
                 f"add={dialog.preview_add_mode!r} update={dialog.preview_update_mode!r}",
             )
             check(
-                "the preview names the material that will be skipped or updated",
+                "the preview flags the total of the material it will update",
                 dialog.preview_add_names == "Will skip: Test Frit A"
-                and dialog.preview_update_names == "Will update: Test Frit A",
+                and dialog.preview_update_names
+                == "Check oxide total: Test Frit A (73%; should be about 100%)\n"
+                "Will update: Test Frit A",
                 f"add={dialog.preview_add_names!r} "
                 f"update={dialog.preview_update_names!r}",
             )
@@ -754,9 +804,10 @@ def main() -> int:
                     "Nothing could be read from this file."
                 )
                 and "Row 2" in dialog.summary_label.text()
+                and "Row 2 cannot be read" in dialog.plan_names_label.text()
                 and dialog.result_summary == ""
                 and dialog.import_btn.isEnabled(),
-                dialog.summary_label.text(),
+                f"{dialog.summary_label.text()!r} / {dialog.plan_names_label.text()!r}",
             )
 
             print("== more unreadable rows than the summary shows ==")

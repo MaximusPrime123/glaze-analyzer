@@ -165,6 +165,24 @@ class ImportIssue:
     problem: str
 
 
+def group_issues_by_row(
+    issues: list[ImportIssue],
+) -> list[tuple[int, str, list[str]]]:
+    """(row_number, name, problems) with one entry per spreadsheet row."""
+    problems_by_row: dict[int, list[str]] = {}
+    names_by_row: dict[int, str] = {}
+    order: list[int] = []
+    for issue in issues:
+        if issue.row_number not in problems_by_row:
+            problems_by_row[issue.row_number] = []
+            names_by_row[issue.row_number] = issue.name
+            order.append(issue.row_number)
+        problems_by_row[issue.row_number].append(issue.problem)
+    return [
+        (row, names_by_row[row], problems_by_row[row]) for row in order
+    ]
+
+
 @dataclass
 class ImportPlan:
     """What an import would do, before anything is written."""

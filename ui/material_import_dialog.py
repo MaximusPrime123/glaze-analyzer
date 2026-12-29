@@ -49,11 +49,13 @@ from core.material_import import (
     apply_plan,
     build_materials,
     fill_missing_stock,
+    group_issues_by_row,
     guess_mapping,
     plan_import,
     stock_fill_count,
     read_table,
 )
+from core.materials_audit import off_total_value
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.screen_fit import ScreenFittingDialog
@@ -305,6 +307,12 @@ class MaterialImportDialog(ScreenFittingDialog):
             self._table, mapping, self._table.source_name
         )
         name_lines: list[str] = []
+        issue_rows = group_issues_by_row(issues)
+        for row_number, issue_name, problems in issue_rows:
+            name_lines.append(
+                f"Row {row_number} cannot be read: "
+                f"{issue_name or '(no name)'} -- {'; '.join(problems)}"
+            )
         if not materials:
             text = "Preview: nothing can be read with this mapping."
         else:
@@ -315,11 +323,21 @@ class MaterialImportDialog(ScreenFittingDialog):
                 f"Preview: {len(plan.to_create)} to create, "
                 f"{len(plan.to_update)} to update, {len(plan.skipped)} to skip."
             )
-            if issues:
-                text += f" {len(issues)} row(s) cannot be read and will be left out."
+            if issue_rows:
+                text += f" {len(issue_rows)} row(s) cannot be read and will be left out."
             if "stock" in mapping.values():
                 pending = stock_fill_count(self._cache.conn, materials)
                 text += f" Stock fills {pending} row(s) where no stock is tracked."
+            written = list(plan.to_create) + [
+                incoming for _existing, incoming in plan.to_update
+            ]
+            for material in written:
+                total = off_total_value(material)
+                if total is not None:
+                    name_lines.append(
+                        f"Check oxide total: {material.name} "
+                        f"({total:g}%; should be about 100%)"
+                    )
             if plan.to_create:
                 name_lines.append(
                     "Will create: " + ", ".join(m.name for m in plan.to_create)
