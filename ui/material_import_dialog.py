@@ -49,6 +49,7 @@ from core.material_import import (
     Table,
     apply_plan,
     build_materials,
+    describe_changes,
     fill_missing_stock,
     group_issues_by_row,
     guess_mapping,
@@ -459,6 +460,18 @@ class MaterialImportDialog(ScreenFittingDialog):
                 "material(s) with data from the file. Names, usage ranking and "
                 "verified flags are kept.\n\n"
             )
+            change_lines: list[str] = []
+            for existing, incoming in plan.to_update:
+                changes = describe_changes(existing, incoming)
+                if changes:
+                    change_lines.append(f"{existing.name}:")
+                    change_lines.extend(f"  {change}" for change in changes)
+            if change_lines:
+                question += (
+                    "Old and new values:\n"
+                    + "\n".join(change_lines)
+                    + "\n\n"
+                )
             update_warnings = analysis_warning_lines(merged_updates(plan))
             if update_warnings:
                 question += (

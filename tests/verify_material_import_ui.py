@@ -846,6 +846,14 @@ def main() -> int:
                 str(BoxRecorder.questions),
             )
             check(
+                "the update confirmation lists old and new values for updated rows",
+                len(BoxRecorder.questions) == 1
+                and "Old and new values:\nTest Frit A:\n"
+                "  Al2O3: \u2014 -> 10.0\n"
+                "  SiO2: 50.0 -> 60.0\n\n" in BoxRecorder.questions[0][1],
+                str(BoxRecorder.questions),
+            )
+            check(
                 "the preview follows the add or update mode before Import",
                 dialog.preview_add_mode
                 == "Preview: 0 to create, 0 to update, 1 to skip. "
@@ -900,6 +908,12 @@ def main() -> int:
                 and "Check these rows before you continue:\n"
                 "No oxide analysis: Alberta Slip\n\n"
                 "Continue?" in BoxRecorder.questions[0][1],
+                str(BoxRecorder.questions),
+            )
+            check(
+                "the update confirmation omits the change list when values stay the same",
+                len(BoxRecorder.questions) == 1
+                and "Old and new values:" not in BoxRecorder.questions[0][1],
                 str(BoxRecorder.questions),
             )
             check(

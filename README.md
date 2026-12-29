@@ -1328,10 +1328,10 @@ oxides plus LOI miss 100% are flagged in the same list before anything is
 written. When an update row keeps old values from the existing material, a
 separate "Kept from existing" line shows which values are kept. A row with no
 analysis is still imported, and the bundled list's Amount column still fills
-stock where no stock is tracked. Update mode lists the off-total and
-no-analysis warnings and names in its confirmation box. After Import, the
-summary groups each unreadable spreadsheet row on one line with all of its
-problems, and repeats the no-analysis and off-total warnings for the materials
+stock where no stock is tracked. Update mode lists the old and new values for
+each updated material, plus the off-total and no-analysis warnings and names,
+in its confirmation box. After Import, the summary groups each unreadable
+spreadsheet row on one line with all of its problems, and repeats the no-analysis and off-total warnings for the materials
 it wrote. The preview also says when skipped rows were not checked for analysis
 warnings. The summary scrolls inside a capped box when it has many lines.
 Add mode also skips a name the library already answers to as an alias.
@@ -2500,7 +2500,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5566 automated checks pass across 95 suites.
+All 5568 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 
