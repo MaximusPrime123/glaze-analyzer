@@ -51,9 +51,11 @@ from core.material_import import (
     fill_missing_stock,
     group_issues_by_row,
     guess_mapping,
+    merged_updates,
     plan_import,
     stock_fill_count,
     read_table,
+    written_materials,
 )
 from core.materials_audit import off_total_value
 from core.models import Material
@@ -345,10 +347,7 @@ class MaterialImportDialog(ScreenFittingDialog):
             if "stock" in mapping.values():
                 pending = stock_fill_count(self._cache.conn, materials)
                 text += f" Stock fills {pending} row(s) where no stock is tracked."
-            written = list(plan.to_create) + [
-                incoming for _existing, incoming in plan.to_update
-            ]
-            name_lines.extend(analysis_warning_lines(written))
+            name_lines.extend(analysis_warning_lines(written_materials(plan)))
             if plan.to_create:
                 name_lines.append(
                     "Will create: " + ", ".join(m.name for m in plan.to_create)
@@ -406,9 +405,7 @@ class MaterialImportDialog(ScreenFittingDialog):
                 "material(s) with data from the file. Names, usage ranking and "
                 "verified flags are kept.\n\n"
             )
-            update_warnings = analysis_warning_lines(
-                [incoming for _existing, incoming in plan.to_update]
-            )
+            update_warnings = analysis_warning_lines(merged_updates(plan))
             if update_warnings:
                 question += (
                     "Check these rows before you continue:\n"
@@ -456,6 +453,10 @@ class MaterialImportDialog(ScreenFittingDialog):
             lines.append(
                 f"Filled stock for {len(stock_filled)} material(s) where no stock was tracked."
             )
+        written_warnings = analysis_warning_lines(written_materials(plan))
+        if written_warnings:
+            lines.append("\nCheck these imported materials:")
+            lines += written_warnings
         if issue_rows:
             lines.append(
                 f"\n{len(issue_rows)} row(s) could not be read and were left out:"

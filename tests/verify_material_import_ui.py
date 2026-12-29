@@ -228,6 +228,10 @@ def main() -> int:
     )
     update_no_csv = workdir / "update-no.csv"
     update_no_csv.write_text(
+        "Material,SiO2,Al2O3,LOI\nAlberta Slip,,,\n", encoding="utf-8"
+    )
+    update_blank_csv = workdir / "update-blank.csv"
+    update_blank_csv.write_text(
         "Material,SiO2,Al2O3,LOI\nTest Frit A,,,\n", encoding="utf-8"
     )
     new_csv = workdir / "new.csv"
@@ -514,6 +518,14 @@ def main() -> int:
             )
             summary = dialog.summary_label.text()
             check(
+                "the success summary repeats off-total warnings for written rows",
+                "Check these imported materials:\n"
+                "Check oxide total: Test Frit A (53%; should be about 100%)\n"
+                "Check oxide total: Test Frit B (45%; should be about 100%)" in summary
+                and "No oxide analysis:" not in summary,
+                summary,
+            )
+            check(
                 "importing creates the readable rows and explains the bad one",
                 summary.startswith(
                     "Created 2 material(s), updated 0, skipped 0"
@@ -793,6 +805,12 @@ def main() -> int:
                 and frit_a.oxide_analysis.get("SiO2") == 60.0,
                 dialog.summary_label.text(),
             )
+            check(
+                "the update summary repeats the warning for the updated row",
+                "Check oxide total: Test Frit A (73%; should be about 100%)"
+                in dialog.summary_label.text(),
+                dialog.summary_label.text(),
+            )
 
             print("== declining an update ==")
             status_before = window.statusBar().currentMessage()
@@ -811,7 +829,7 @@ def main() -> int:
                 "the update confirmation lists no-analysis warnings and names",
                 len(BoxRecorder.questions) == 1
                 and "Check these rows before you continue:\n"
-                "No oxide analysis: Test Frit A\n\n"
+                "No oxide analysis: Alberta Slip\n\n"
                 "Continue?" in BoxRecorder.questions[0][1],
                 str(BoxRecorder.questions),
             )
@@ -943,6 +961,50 @@ def main() -> int:
                 and "Row 2: Bad Frit -- SiO2 is not a number: 'x'; "
                 "Al2O3 is not a number: 'y'" in dialog.summary_label.text()
                 and dialog.summary_label.text().count("Row 2:") == 1,
+                dialog.summary_label.text(),
+            )
+
+            print("== the summary repeats no-analysis and off-total warnings ==")
+
+            def no_oxides_summary(dialog):
+                load(dialog, no_oxides_csv)
+                dialog.import_btn.click()
+
+            dialog = run(no_oxides_summary)
+            check(
+                "the success summary repeats no-analysis and off-total warnings",
+                dialog.summary_label.text().startswith(
+                    "Created 2 material(s), updated 0, skipped 0"
+                )
+                and "Check these imported materials:\n"
+                "No oxide analysis: No Oxides Frit\n"
+                "Check oxide total: Low Frit (60%; should be about 100%)"
+                in dialog.summary_label.text(),
+                dialog.summary_label.text(),
+            )
+
+            print("== a blank update keeps the old analysis warning ==")
+
+            def blank_update_summary(dialog):
+                load(dialog, update_blank_csv)
+                dialog.mode_combo.setCurrentIndex(
+                    dialog.mode_combo.findData("update")
+                )
+                dialog.import_btn.click()
+
+            dialog = run(blank_update_summary)
+            frit_a = get_material_by_name(window.conn, "Test Frit A")
+            check(
+                "a blank update keeps the old analysis and warns from the merged total",
+                dialog.summary_label.text().startswith(
+                    "Created 0 material(s), updated 1, skipped 0"
+                )
+                and "Check oxide total: Test Frit A (73%; should be about 100%)"
+                in dialog.summary_label.text()
+                and "No oxide analysis: Test Frit A"
+                not in dialog.summary_label.text()
+                and frit_a is not None
+                and frit_a.oxide_analysis.get("SiO2") == 60.0,
                 dialog.summary_label.text(),
             )
 

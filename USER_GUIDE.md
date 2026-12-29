@@ -830,7 +830,8 @@ still imported. The bundled list's Amount column still fills stock where no
 stock is tracked. In Update existing mode, the confirmation box repeats the
 off-total and no-analysis warnings and affected names. After Import, the
 summary groups each unreadable spreadsheet row on one line with all of its
-problems. A long list scrolls inside its own box.
+problems. It also repeats the no-analysis and off-total warnings for the
+materials it wrote. A long list scrolls inside its own box.
 
 A material with no oxide analysis adds nothing to the chemistry. When a recipe
 uses one, the recipe editor and the Chemistry page show an orange warning that

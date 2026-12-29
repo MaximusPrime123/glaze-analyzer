@@ -893,6 +893,18 @@ def merged_material(existing: Material, incoming: Material) -> Material:
     )
 
 
+def merged_updates(plan: ImportPlan) -> list[Material]:
+    """The merged materials that update-mode rows write."""
+    return [
+        merged_material(existing, incoming) for existing, incoming in plan.to_update
+    ]
+
+
+def written_materials(plan: ImportPlan) -> list[Material]:
+    """The materials that applying `plan` writes, after update merges."""
+    return list(plan.to_create) + merged_updates(plan)
+
+
 def describe_changes(existing: Material, incoming: Material) -> list[str]:
     """One line per difference an update-mode import would make."""
     merged = merged_material(existing, incoming)
