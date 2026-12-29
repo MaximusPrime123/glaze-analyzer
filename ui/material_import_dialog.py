@@ -371,10 +371,16 @@ class MaterialImportDialog(ScreenFittingDialog):
         mapping = self.current_mapping()
         materials, issues = build_materials(self._table, mapping, self._table.source_name)
         mode = self.mode_combo.currentData()
+        issue_rows = group_issues_by_row(issues)
 
         if not materials:
             lines = ["Nothing could be read from this file."]
-            lines += [f"Row {issue.row_number}: {issue.problem}" for issue in issues[:12]]
+            lines += [
+                f"Row {row}: {name or '(no name)'} -- {'; '.join(problems)}"
+                for row, name, problems in issue_rows[:12]
+            ]
+            if len(issue_rows) > 12:
+                lines.append(f"\u2026 and {len(issue_rows) - 12} more")
             self._show_summary("\n".join(lines), error=True)
             return
 
@@ -450,11 +456,16 @@ class MaterialImportDialog(ScreenFittingDialog):
             lines.append(
                 f"Filled stock for {len(stock_filled)} material(s) where no stock was tracked."
             )
-        if issues:
-            lines.append(f"\n{len(issues)} row(s) could not be read and were left out:")
-            lines += [f"  Row {issue.row_number}: {issue.name or '(no name)'} -- {issue.problem}" for issue in issues[:12]]
-            if len(issues) > 12:
-                lines.append(f"  … and {len(issues) - 12} more")
+        if issue_rows:
+            lines.append(
+                f"\n{len(issue_rows)} row(s) could not be read and were left out:"
+            )
+            lines += [
+                f"  Row {row}: {name or '(no name)'} -- {'; '.join(problems)}"
+                for row, name, problems in issue_rows[:12]
+            ]
+            if len(issue_rows) > 12:
+                lines.append(f"  … and {len(issue_rows) - 12} more")
         self._show_summary("\n".join(lines))
         self.result_summary = lines[0]
         self.import_btn.setEnabled(False)

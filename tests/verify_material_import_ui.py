@@ -238,6 +238,10 @@ def main() -> int:
     nothing_csv.write_text(
         "Material,SiO2\nBroken,not-a-number\n", encoding="utf-8"
     )
+    nothing_multi_csv = workdir / "nothing-multi.csv"
+    nothing_multi_csv.write_text(
+        "Material,SiO2,Al2O3\nBroken,x,y\n", encoding="utf-8"
+    )
     large_csv = workdir / "large.csv"
     large_csv.write_text(
         "Material,SiO2\n"
@@ -858,6 +862,22 @@ def main() -> int:
                 f"{dialog.summary_label.text()!r} / {dialog.plan_names_label.text()!r}",
             )
 
+            print("== a row with two bad cells in a file with nothing readable ==")
+
+            def nothing_multi(dialog):
+                load(dialog, nothing_multi_csv)
+                dialog.import_btn.click()
+
+            dialog = run(nothing_multi)
+            check(
+                "the nothing-readable summary groups both problems on one row line",
+                dialog.summary_label.text()
+                == "Nothing could be read from this file.\n"
+                "Row 2: Broken -- SiO2 is not a number: 'x'; "
+                "Al2O3 is not a number: 'y'",
+                dialog.summary_label.text(),
+            )
+
             print("== more unreadable rows than the summary shows ==")
 
             def many_issues(dialog):
@@ -905,6 +925,25 @@ def main() -> int:
                 f"material={get_material_by_name(window.conn, 'Test Frit C') is not None}, "
                 f"summary={dialog.result_summary!r}, "
                 f"points={len(list_undo_points(window.conn))}/{undo_before}",
+            )
+
+            print("== the import summary groups a row's bad cells ==")
+
+            def multi_bad_summary(dialog):
+                load(dialog, multi_bad_csv)
+                dialog.import_btn.click()
+
+            dialog = run(multi_bad_summary)
+            check(
+                "the import summary counts a bad row once with both problems",
+                dialog.summary_label.text().startswith(
+                    "Created 1 material(s), updated 0, skipped 0"
+                )
+                and "1 row(s) could not be read and were left out:" in dialog.summary_label.text()
+                and "Row 2: Bad Frit -- SiO2 is not a number: 'x'; "
+                "Al2O3 is not a number: 'y'" in dialog.summary_label.text()
+                and dialog.summary_label.text().count("Row 2:") == 1,
+                dialog.summary_label.text(),
             )
 
         if bundled_action is not None:

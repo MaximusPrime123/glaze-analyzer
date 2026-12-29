@@ -1326,7 +1326,9 @@ updated, rows with no oxide analysis and analyses whose oxides plus LOI miss
 100% are flagged in the same list before anything is written. A row with no
 analysis is still imported, and the bundled list's Amount column still fills
 stock where no stock is tracked. Update mode lists the off-total and
-no-analysis warnings and names in its confirmation box.
+no-analysis warnings and names in its confirmation box. After Import, the
+summary groups each unreadable spreadsheet row on one line with all of its
+problems.
 Add mode also skips a name the library already answers to as an alias.
 Materials are **merged** when the same material was entered twice: recipe rows
 re-point, aliases combine, inventory is summed only when the units match, all
@@ -2493,7 +2495,7 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5553 automated checks pass across 95 suites.
+All 5555 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 
