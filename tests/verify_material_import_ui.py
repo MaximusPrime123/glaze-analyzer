@@ -753,7 +753,8 @@ def main() -> int:
                 "the preview counts the names that will be skipped",
                 dialog.preview_all_existing
                 == "Preview: 0 to create, 0 to update, 2 to skip. "
-                "1 row(s) cannot be read and will be left out.",
+                "1 row(s) cannot be read and will be left out. "
+                "Skipped rows are not checked for analysis warnings.",
                 dialog.preview_all_existing,
             )
             check(
@@ -801,7 +802,9 @@ def main() -> int:
             )
             check(
                 "the preview follows the add or update mode before Import",
-                dialog.preview_add_mode == "Preview: 0 to create, 0 to update, 1 to skip."
+                dialog.preview_add_mode
+                == "Preview: 0 to create, 0 to update, 1 to skip. "
+                "Skipped rows are not checked for analysis warnings."
                 and dialog.preview_update_mode
                 == "Preview: 0 to create, 1 to update, 0 to skip.",
                 f"add={dialog.preview_add_mode!r} update={dialog.preview_update_mode!r}",

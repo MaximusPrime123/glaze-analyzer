@@ -831,8 +831,9 @@ stock is tracked. In Update existing mode, the confirmation box repeats the
 off-total and no-analysis warnings and affected names. After Import, the
 summary groups each unreadable spreadsheet row on one line with all of its
 problems. It also repeats the no-analysis and off-total warnings for the
-materials it wrote. The summary scrolls inside a capped box when it has many
-lines. A long list scrolls inside its own box.
+materials it wrote. When rows will be skipped, the preview says that skipped
+rows are not checked for analysis warnings. The summary scrolls inside a
+capped box when it has many lines. A long list scrolls inside its own box.
 
 A material with no oxide analysis adds nothing to the chemistry. When a recipe
 uses one, the recipe editor and the Chemistry page show an orange warning that

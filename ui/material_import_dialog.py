@@ -357,6 +357,8 @@ class MaterialImportDialog(ScreenFittingDialog):
             if "stock" in mapping.values():
                 pending = stock_fill_count(self._cache.conn, materials)
                 text += f" Stock fills {pending} row(s) where no stock is tracked."
+            if plan.skipped:
+                text += " Skipped rows are not checked for analysis warnings."
             name_lines.extend(analysis_warning_lines(written_materials(plan)))
             if plan.to_create:
                 name_lines.append(
