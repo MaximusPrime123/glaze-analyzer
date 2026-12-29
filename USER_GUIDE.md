@@ -837,7 +837,9 @@ and affected names.
 After Import, the summary groups each unreadable spreadsheet row on one line
 with all of its problems. It also repeats the no-analysis and off-total
 warnings for the materials it wrote. When rows will be skipped, the preview
-says that skipped rows are not checked for analysis warnings. The summary
+says that skipped rows are not checked for analysis warnings. A default-off
+option can leave out rows with analysis warnings before Import. It does not
+affect bundled stock-only rows. The summary
 scrolls inside a capped box when it has many lines. Buttons under the warnings
 open the material editor for each warned material. After a save, the summary
 warnings and buttons update. A long list scrolls inside its own box.

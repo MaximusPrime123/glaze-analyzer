@@ -24,6 +24,7 @@ from typing import Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -53,6 +54,7 @@ from core.material_import import (
     fill_missing_stock,
     group_issues_by_row,
     guess_mapping,
+    merged_material,
     merged_updates,
     plan_import,
     stock_fill_count,
@@ -113,6 +115,24 @@ def analysis_summary_lines(plan: ImportPlan) -> list[str]:
                 f"Kept from existing: {existing.name} -- {', '.join(kept)}"
             )
     return lines
+
+
+def leave_out_warned_rows(plan: ImportPlan) -> tuple[ImportPlan, list[Material]]:
+    """Split a plan into rows to import and rows left out for analysis warnings."""
+    kept = ImportPlan(skipped=list(plan.skipped), issues=list(plan.issues))
+    left_out: list[Material] = []
+    for material in plan.to_create:
+        if analysis_warning_line(material):
+            left_out.append(material)
+        else:
+            kept.to_create.append(material)
+    for existing, incoming in plan.to_update:
+        merged = merged_material(existing, incoming)
+        if analysis_warning_line(merged):
+            left_out.append(merged)
+        else:
+            kept.to_update.append((existing, incoming))
+    return kept, left_out
 
 
 def update_change_lines(plan: ImportPlan) -> list[str]:
@@ -257,6 +277,13 @@ class MaterialImportDialog(ScreenFittingDialog):
         self.plan_names_scroll.setWidget(self.plan_names_label)
         self.plan_names_scroll.setVisible(False)
 
+        self.leave_out_warnings_check = QCheckBox(
+            "Leave out rows with analysis warnings", self
+        )
+        self.leave_out_warnings_check.setChecked(False)
+        self.leave_out_warnings_check.setVisible(not fill_stock)
+        self.leave_out_warnings_check.toggled.connect(self._update_plan_preview)
+
         self.mode_combo = QComboBox(self)
         self.mode_combo.addItem("Add new materials (skip names that already exist)", MODE_ADD)
         self.mode_combo.addItem("Update existing materials by name", MODE_UPDATE)
@@ -312,6 +339,7 @@ class MaterialImportDialog(ScreenFittingDialog):
         layout.addWidget(mapping_scroll, 1)
         layout.addWidget(self.plan_label)
         layout.addWidget(self.plan_names_scroll)
+        layout.addWidget(self.leave_out_warnings_check)
         layout.addWidget(QLabel("When a name already exists in the library:", self))
         layout.addWidget(self.mode_combo)
         layout.addWidget(self.summary_scroll)
@@ -432,6 +460,14 @@ class MaterialImportDialog(ScreenFittingDialog):
     def current_mapping(self) -> dict[int, str]:
         return {index: combo.currentData() for index, combo in self._mapping_combos.items()}
 
+    def _plan_for(self, materials: list[Material]) -> tuple[ImportPlan, list[Material]]:
+        plan = plan_import(
+            materials, self._cache.materials, mode=self.mode_combo.currentData()
+        )
+        if self.leave_out_warnings_check.isChecked() and not self._fill_stock:
+            return leave_out_warned_rows(plan)
+        return plan, []
+
     def _update_plan_preview(self) -> None:
         """Show what Import would create, update and skip, and the names."""
         if self._table is None:
@@ -452,15 +488,15 @@ class MaterialImportDialog(ScreenFittingDialog):
         if not materials:
             text = "Preview: nothing can be read with this mapping."
         else:
-            plan = plan_import(
-                materials, self._cache.materials, mode=self.mode_combo.currentData()
-            )
+            plan, left_out = self._plan_for(materials)
             text = (
                 f"Preview: {len(plan.to_create)} to create, "
                 f"{len(plan.to_update)} to update, {len(plan.skipped)} to skip."
             )
             if issue_rows:
                 text += f" {len(issue_rows)} row(s) cannot be read and will be left out."
+            if left_out:
+                text += f" {len(left_out)} row(s) with analysis warnings will be left out."
             if "stock" in mapping.values():
                 pending = stock_fill_count(self._cache.conn, materials)
                 text += f" Stock fills {pending} row(s) where no stock is tracked."
@@ -469,6 +505,11 @@ class MaterialImportDialog(ScreenFittingDialog):
             name_lines.extend(analysis_summary_lines(plan))
             written = written_materials(plan)
             name_lines.extend(analysis_warning_lines(written))
+            if left_out:
+                name_lines.extend(analysis_warning_lines(left_out))
+                name_lines.append(
+                    "Will leave out: " + ", ".join(m.name for m in left_out)
+                )
             if plan.to_create:
                 name_lines.append(
                     "Will create: " + ", ".join(m.name for m in plan.to_create)
@@ -504,7 +545,7 @@ class MaterialImportDialog(ScreenFittingDialog):
             self._show_summary("\n".join(lines), error=True)
             return
 
-        plan = plan_import(materials, self._cache.materials, mode=mode)
+        plan, left_out = self._plan_for(materials)
         plan.issues = issues
         pending_stock = (
             stock_fill_count(self._cache.conn, materials)
@@ -513,11 +554,15 @@ class MaterialImportDialog(ScreenFittingDialog):
         )
         would_change = len(plan.to_create) + len(plan.to_update) + pending_stock
         if would_change == 0:
-            self._show_summary(
-                f"Nothing to do: all {len(plan.skipped)} name(s) already exist and the mode is "
-                "\"add new\". Choose \"Update existing\" to refresh their analyses.",
-                error=True,
+            message = (
+                f"Nothing to import: {len(left_out)} row(s) with analysis "
+                "warnings were left out."
+                if left_out
+                else f"Nothing to do: all {len(plan.skipped)} name(s) already exist "
+                "and the mode is \"add new\". Choose \"Update existing\" to refresh "
+                "their analyses."
             )
+            self._show_summary(message, error=True)
             return
 
         if mode == MODE_UPDATE:
@@ -585,6 +630,10 @@ class MaterialImportDialog(ScreenFittingDialog):
             lines.append(
                 f"Filled stock for {len(stock_filled)} material(s) where no stock was tracked."
             )
+        if left_out:
+            lines.append(
+                f"Left out {len(left_out)} row(s) with analysis warnings."
+            )
         summary_prefix_lines = list(lines)
         written = written_materials(plan)
         written_warnings = analysis_warning_lines(written)
@@ -621,6 +670,7 @@ class MaterialImportDialog(ScreenFittingDialog):
         self.result_summary = lines[0]
         self.import_btn.setEnabled(False)
         self.mode_combo.setEnabled(False)
+        self.leave_out_warnings_check.setEnabled(False)
         self.plan_label.setVisible(False)
         self.plan_names_scroll.setVisible(False)
 

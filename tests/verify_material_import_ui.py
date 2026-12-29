@@ -254,6 +254,21 @@ def main() -> int:
         "Material,SiO2\nFix Frit A,50\nFix Frit B,50\n",
         encoding="utf-8",
     )
+    leave_out_csv = workdir / "leave-out.csv"
+    leave_out_csv.write_text(
+        "Material,SiO2,LOI\nOption No Analysis Frit,,\n"
+        "Option Off Total Frit,50,10\nOption Good Frit,90,10\n",
+        encoding="utf-8",
+    )
+    update_leave_out_csv = workdir / "update-leave-out.csv"
+    update_leave_out_csv.write_text(
+        "Material,SiO2,LOI\nOption Good Frit,50,0\nTest Frit B,100,0\n",
+        encoding="utf-8",
+    )
+    all_warned_csv = workdir / "all-warned.csv"
+    all_warned_csv.write_text(
+        "Material,SiO2\nOption Only Warned Frit,50\n", encoding="utf-8"
+    )
     multi_bad_csv = workdir / "multi-bad.csv"
     multi_bad_csv.write_text(
         "Material,SiO2,Al2O3\nBad Frit,x,y\nGood Frit,90,10\n", encoding="utf-8"
@@ -395,6 +410,11 @@ def main() -> int:
                     combo.findData("stock") >= 0
                     for combo in dialog._mapping_combos.values()
                 )
+                dialog.bundled_leave_out_hidden = (
+                    dialog.leave_out_warnings_check.isHidden()
+                )
+                dialog.leave_out_warnings_check.setChecked(True)
+                dialog.bundled_preview_forced = dialog.plan_label.text()
                 dialog.import_btn.click()
                 app.processEvents()
                 dialog.bundled_summary_height = dialog.summary_scroll.height()
@@ -451,6 +471,16 @@ def main() -> int:
                 in bundled_names
                 and "Parsed: Bentonite" not in bundled_names,
                 bundled_names,
+            )
+            check(
+                "the leave-out option does not affect bundled stock-only rows",
+                getattr(imported, "bundled_leave_out_hidden", False)
+                and "will be left out"
+                not in getattr(imported, "bundled_preview_forced", "")
+                and "Left out" not in imported.summary_label.text(),
+                f"hidden={getattr(imported, 'bundled_leave_out_hidden', None)} "
+                f"preview={getattr(imported, 'bundled_preview_forced', '')!r} "
+                f"summary={imported.summary_label.text()!r}",
             )
             check(
                 "pressing Import adds a material from the bundled list",
@@ -1202,6 +1232,141 @@ def main() -> int:
                 f"before={dialog.before_fix_buttons!r} "
                 f"after={dialog.after_fix_buttons!r} "
                 f"summary={dialog.after_fix_summary!r}",
+            )
+
+            print("== leave out rows with analysis warnings before Import ==")
+
+            def leave_out_check(dialog):
+                dialog.leave_out_default = dialog.leave_out_warnings_check.isChecked()
+                load(dialog, leave_out_csv)
+                dialog.leave_out_off_preview = dialog.plan_label.text()
+                dialog.leave_out_off_names = dialog.plan_names_label.text()
+                dialog.leave_out_warnings_check.setChecked(True)
+                dialog.leave_out_on_preview = dialog.plan_label.text()
+                dialog.leave_out_on_names = dialog.plan_names_label.text()
+                dialog.import_btn.click()
+                dialog.leave_out_summary = dialog.summary_label.text()
+                dialog.leave_out_check_enabled = (
+                    dialog.leave_out_warnings_check.isEnabled()
+                )
+                dialog.leave_out_changed_preview = dialog.plan_label.isVisible()
+
+            dialog = run(leave_out_check)
+            check(
+                "the leave-out option starts off and keeps the normal preview",
+                dialog.leave_out_default is False
+                and dialog.leave_out_off_preview
+                == "Preview: 3 to create, 0 to update, 0 to skip."
+                and "Will leave out:" not in dialog.leave_out_off_names,
+                f"default={dialog.leave_out_default} "
+                f"preview={dialog.leave_out_off_preview!r}",
+            )
+            check(
+                "the leave-out option previews warned rows separately",
+                dialog.leave_out_on_preview
+                == "Preview: 1 to create, 0 to update, 0 to skip. "
+                "2 row(s) with analysis warnings will be left out."
+                and dialog.leave_out_on_names
+                == "Parsed: Option Good Frit -- SiO2 90%, LOI 10% "
+                "(1 oxide(s), total 100%)\n"
+                "No oxide analysis: Option No Analysis Frit\n"
+                "Check oxide total: Option Off Total Frit (60%; "
+                "should be about 100%)\n"
+                "Will leave out: Option No Analysis Frit, Option Off Total Frit\n"
+                "Will create: Option Good Frit",
+                f"preview={dialog.leave_out_on_preview!r} "
+                f"names={dialog.leave_out_on_names!r}",
+            )
+            check(
+                "importing with the leave-out option writes only rows without warnings",
+                dialog.leave_out_summary.startswith(
+                    "Created 1 material(s), updated 0, skipped 0"
+                )
+                and "Left out 2 row(s) with analysis warnings."
+                in dialog.leave_out_summary
+                and get_material_by_name(window.conn, "Option Good Frit") is not None
+                and get_material_by_name(window.conn, "Option No Analysis Frit") is None
+                and get_material_by_name(window.conn, "Option Off Total Frit") is None
+                and not dialog.leave_out_check_enabled
+                and not dialog.leave_out_changed_preview,
+                dialog.leave_out_summary,
+            )
+
+            print("== leave out warnings in update mode ==")
+
+            def update_leave_out_check(dialog):
+                dialog.leave_out_warnings_check.setChecked(True)
+                load(dialog, update_leave_out_csv)
+                dialog.mode_combo.setCurrentIndex(
+                    dialog.mode_combo.findData("update")
+                )
+                dialog.update_leave_preview = dialog.plan_label.text()
+                dialog.update_leave_names = dialog.plan_names_label.text()
+                dialog.import_btn.click()
+                dialog.update_leave_summary = dialog.summary_label.text()
+
+            dialog = run(update_leave_out_check)
+            fixed_b = get_material_by_name(window.conn, "Test Frit B")
+            option_good = get_material_by_name(window.conn, "Option Good Frit")
+            check(
+                "the preview leaves out a warned update and keeps a fixed one",
+                dialog.update_leave_preview
+                == "Preview: 0 to create, 1 to update, 0 to skip. "
+                "1 row(s) with analysis warnings will be left out."
+                and "Will update: Test Frit B" in dialog.update_leave_names
+                and "Will leave out: Option Good Frit" in dialog.update_leave_names
+                and "Check oxide total: Option Good Frit (50%; "
+                "should be about 100%)" in dialog.update_leave_names,
+                f"preview={dialog.update_leave_preview!r} "
+                f"names={dialog.update_leave_names!r}",
+            )
+            check(
+                "update mode applies only the kept row and reports the left-out one",
+                dialog.update_leave_summary.startswith(
+                    "Created 0 material(s), updated 1, skipped 0"
+                )
+                and "Left out 1 row(s) with analysis warnings."
+                in dialog.update_leave_summary
+                and fixed_b is not None
+                and fixed_b.oxide_analysis == {"SiO2": 100.0}
+                and option_good is not None
+                and option_good.oxide_analysis == {"SiO2": 90.0}
+                and option_good.loi == 10.0,
+                dialog.update_leave_summary,
+            )
+
+            print("== all readable rows are left out ==")
+
+            def all_warned_check(dialog):
+                dialog.leave_out_warnings_check.setChecked(True)
+                load(dialog, all_warned_csv)
+                dialog.all_warned_preview = dialog.plan_label.text()
+                dialog.import_btn.click()
+                dialog.all_warned_summary = dialog.summary_label.text()
+                dialog.all_warned_check_enabled = (
+                    dialog.leave_out_warnings_check.isEnabled()
+                )
+
+            undo_ids_before = {point.id for point in list_undo_points(window.conn)}
+            dialog = run(all_warned_check)
+            check(
+                "the preview shows when all readable rows will be left out",
+                dialog.all_warned_preview
+                == "Preview: 0 to create, 0 to update, 0 to skip. "
+                "1 row(s) with analysis warnings will be left out.",
+                dialog.all_warned_preview,
+            )
+            undo_ids_after = {point.id for point in list_undo_points(window.conn)}
+            check(
+                "leaving out every row writes nothing and keeps the option usable",
+                dialog.all_warned_summary
+                == "Nothing to import: 1 row(s) with analysis warnings were left out."
+                and get_material_by_name(window.conn, "Option Only Warned Frit")
+                is None
+                and undo_ids_after <= undo_ids_before
+                and dialog.all_warned_check_enabled,
+                f"summary={dialog.all_warned_summary!r} "
+                f"undo={sorted(undo_ids_after)}/{sorted(undo_ids_before)}",
             )
 
             print("== a blank update keeps the old analysis warning ==")
