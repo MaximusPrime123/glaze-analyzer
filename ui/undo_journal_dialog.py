@@ -56,9 +56,10 @@ class UndoJournalDialog(QDialog):
 
         intro = QLabel(
             "Only bulk operations appear here: a material merge, a library "
-            "import, or a bulk tag change. Undoing one restores the library as "
-            "it was just before that operation, and discards any newer bulk "
-            "change made since. Recipe revisions and photos are untouched."
+            "import, a bulk tag change, or a phone import. Undoing one restores "
+            "the library as it was just before that operation, and discards any "
+            "newer bulk change made since. Recipe revisions and photos are "
+            "untouched."
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)

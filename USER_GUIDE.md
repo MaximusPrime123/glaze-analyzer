@@ -315,8 +315,9 @@ attached photos with it. Its whole photo folder goes, including Lookbook
 uploads.
 
 **Undo and Redo** in the Edit menu cover edits inside the editor, not saves.
-For bulk work there is **Edit → Undo bulk change…**, which rolls back the last
-material merge or material import.
+For bulk work there is **Edit → Undo bulk change…**, which covers material
+merges, material imports, bulk tag changes and phone imports. It lists recent
+operations and rolls back the one you pick.
 
 ## 6. Reading the Chemistry tab
 
@@ -564,6 +565,9 @@ supplier's safety data sheet.
 - The **search box** filters the left list as you type. It matches names and
   tags.
 - The **project filter** shows all recipes, unfiled recipes, or one project.
+- A recipe with no firing tests shows **never fired** after its name in the list.
+  Saving a firing test clears this badge at once. Deleting its last firing test
+  brings it back.
 - Tags are edited in the recipe editor. **Tools → Tag manager…** renames or
   deletes a tag across the library in one step, and adds or removes a tag from
   checked recipes.
@@ -800,9 +804,9 @@ temperature and your kiln works in cones.
 The **Materials Database** tab is every material in the library, searchable and
 not limited to the open recipe or to stock.
 
-Columns: name, two action buttons (Edit and Delete), category, verified flag,
-oxide analysis and cost. Aliases are shown and changed in the Edit form, not in
-the table.
+Columns: name, two action buttons (**Edit** and **✕**), category, verified flag,
+oxide analysis and cost. The **✕** button deletes the material. Aliases are
+shown and changed in the Edit form, not in the table.
 
 - **+ Add material…**: name, aliases, category, oxide analysis (one row per
   oxide), LOI, optional cost and source notes. **+ Add oxide row** adds a line.
@@ -814,8 +818,8 @@ the table.
 - **Edit** on a row opens the same form, filled in. Edit mode also shows a
   **Verified** checkbox. Editing a seeded material keeps its verified flag and
   its usage count, so a typo fix does not demote it.
-- **Delete** checks first whether a recipe uses the material, and names the
-  recipes that do. A material used by a recipe cannot be deleted.
+- **✕** deletes the material. It checks first whether a recipe uses the material,
+  and names the recipes that do. A material used by a recipe cannot be deleted.
 
 New hand-entered materials are saved as **unverified** until someone confirms
 the analysis. To confirm one, edit it and tick **Verified**. That flag is what
@@ -832,11 +836,14 @@ and skip, so you can check exactly what will change before you press Import.
 Rows that cannot be read are flagged in the same list. For rows the import
 will create or update, it shows the parsed oxide values, oxide count and total
 (oxides plus LOI), flags rows with no oxide analysis, and flags materials whose
-oxides plus LOI do not add up to about 100%. When an update row keeps old values
-from the existing material, a separate "Kept from existing" line shows those
-values. With the leave-out option off, a row with no analysis is still
-imported. The bundled list's Amount column still fills stock where no stock is
-tracked. In Update existing mode, the confirmation box lists the old and new
+oxides plus LOI do not add up to about 100%. In **Update existing** mode, the
+sheet replaces the material's oxide analysis when the row has at least one
+oxide value. Oxides not listed in the sheet are removed. An empty LOI cell
+keeps the old LOI. When an update row keeps old values from the existing
+material, a separate "Kept from existing" line shows those values. With the
+leave-out option off, a row with no analysis is still imported. The bundled
+list's Amount column still fills stock where no stock is tracked. In Update
+existing mode, the confirmation box lists the old and new
 values for each updated material. A large update set caps both the values list
 and the warning list and says how many entries are hidden. It also repeats the
 off-total and no-analysis warnings and affected names. An update keeps the
@@ -857,6 +864,10 @@ says that skipped rows are not checked for analysis warnings. The summary
 scrolls inside a capped box when it has many lines. Buttons under the warnings
 open the material editor for each warned material. After a save, the summary
 warnings and buttons update. A long list scrolls inside its own box.
+
+Each press of **Import** adds its own entry to **Edit → Undo bulk change…**.
+If you import two files in one open dialog, you can undo only the second
+import.
 
 A material with no oxide analysis adds nothing to the chemistry. When a recipe
 uses one, the recipe editor and the Chemistry page show an orange warning that

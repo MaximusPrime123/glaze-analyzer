@@ -369,6 +369,10 @@ class MainWindow(QMainWindow):
         # in sync without the log needing its own live cache.
         self.firing_history_panel.firingTestsChanged.connect(self.recipe_log_screen.refresh)
         self.firing_history_panel.firingTestsChanged.connect(self.glaze_lookbook_screen.refresh)
+        # Keep the sidebar's "never fired" badge and tooltip current too.
+        self.firing_history_panel.firingTestsChanged.connect(
+            self._on_firing_tests_changed
+        )
         # Suggestions for a recorded defect come from the chemistry of the
         # recipe that is loaded (the firing history always belongs to it).
         self.firing_history_panel.set_advice_provider(self._advice_for_firing)
@@ -931,6 +935,10 @@ class MainWindow(QMainWindow):
             if select_id is not None and recipe.id == select_id:
                 self.recipe_list.setCurrentItem(item)
         self.recipe_list.blockSignals(False)
+
+    def _on_firing_tests_changed(self) -> None:
+        """Refresh the sidebar after a firing test is added, edited or deleted."""
+        self._reload_recipe_list(select_id=self.current_recipe_id)
 
     def _refresh_library_views(self, select_id: Optional[int] = None) -> None:
         """Rebuild every view that keeps its own copy of the recipe list.
@@ -1873,23 +1881,23 @@ class MainWindow(QMainWindow):
         path: Optional[Path] = None,
         fill_stock: bool = False,
     ) -> None:
-        # Journalled so a wrong mapping can be rolled back instead of restored
-        # from a whole-library backup.
-        point_id, dialog = run_bulk_operation(
-            self.conn,
-            label,
-            lambda: self._run_material_import_dialog(path, fill_stock),
-        )
-        if not dialog.result_summary:
-            discard_undo_point(self.conn, point_id)
-            return
-        self.statusBar().showMessage(dialog.result_summary, 8000)
-        self._on_materials_changed()
+        # Each Import press records its own undo point in the dialog, so a
+        # later import can be undone without the earlier ones.
+        dialog = self._run_material_import_dialog(path, fill_stock, undo_label=label)
+        if dialog.result_summary:
+            self.statusBar().showMessage(dialog.result_summary, 8000)
+        if dialog.imported_any:
+            self._on_materials_changed()
 
     def _run_material_import_dialog(
-        self, path: Optional[Path] = None, fill_stock: bool = False
+        self,
+        path: Optional[Path] = None,
+        fill_stock: bool = False,
+        undo_label: str = "Import materials",
     ):
-        dialog = MaterialImportDialog(self.cache, self, fill_stock=fill_stock)
+        dialog = MaterialImportDialog(
+            self.cache, self, fill_stock=fill_stock, undo_label=undo_label
+        )
         if path is not None:
             dialog.load_file(path)
         dialog.exec()

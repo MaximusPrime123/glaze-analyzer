@@ -64,6 +64,7 @@ from core.material_import import (
 from core.materials_audit import analysis_total, off_total_value
 from core.models import Material
 from ui.add_material_dialog import AddMaterialDialog
+from ui.bulk_operation import BulkOperationError, run_bulk_operation
 from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.screen_fit import ScreenFittingDialog
@@ -201,15 +202,19 @@ class MaterialImportDialog(ScreenFittingDialog):
         cache: MaterialsCache,
         parent: Optional[QWidget] = None,
         fill_stock: bool = False,
+        undo_label: str = "Import materials",
     ):
         super().__init__(parent)
         self._cache = cache
         self._fill_stock = fill_stock
+        self._undo_label = undo_label
         self._table: Optional[Table] = None
         self._path: Optional[Path] = None
         self._mapping_combos: dict[int, QComboBox] = {}
         self.result_summary = ""
-        self._import_completed = False
+        # True once any Import press has written; keeps a completed summary
+        # visible when another file is loaded in the same dialog.
+        self.imported_any = False
 
         self.setWindowTitle("Import materials from a spreadsheet")
         self.resize(860, 640)
@@ -412,7 +417,7 @@ class MaterialImportDialog(ScreenFittingDialog):
         self.summary_label.setVisible(False)
         self.summary_scroll.setVisible(False)
         self._clear_summary_warning_buttons()
-        if not self._import_completed:
+        if not self.imported_any:
             self.result_summary = ""
         self._update_plan_preview()
 
@@ -538,6 +543,7 @@ class MaterialImportDialog(ScreenFittingDialog):
     def _on_import(self) -> None:
         if self._table is None:
             return
+        self.result_summary = ""
         mapping = self.current_mapping()
         materials, issues = build_materials(self._table, mapping, self._table.source_name)
         mode = self.mode_combo.currentData()
@@ -607,25 +613,35 @@ class MaterialImportDialog(ScreenFittingDialog):
             if confirm != QMessageBox.StandardButton.Yes:
                 return
 
-        try:
+        stock_note = (
+            f"Filled from {self._table.source_name}."
+            if self._table.source_name
+            else "Filled from an imported material list."
+        )
+
+        def write_import():
             result = apply_plan(self._cache.conn, plan)
-            stock_note = (
-                f"Filled from {self._table.source_name}."
-                if self._table.source_name
-                else "Filled from an imported material list."
-            )
             stock_filled = fill_missing_stock(
                 self._cache.conn, materials, note=stock_note
             )
-        except (ValueError, sqlite3.Error) as exc:
+            return result, stock_filled
+
+        try:
+            _point_id, (result, stock_filled) = run_bulk_operation(
+                self._cache.conn, self._undo_label, write_import
+            )
+        except (ValueError, sqlite3.Error, BulkOperationError) as exc:
+            summary = (
+                "The import stopped and the library could not be rolled back."
+                if isinstance(exc, BulkOperationError)
+                else "Nothing was imported; the library was restored."
+            )
             report_write_failure(
-                self,
-                "Couldn't import the materials",
-                exc,
-                summary="Materials imported before the failure were saved; the rest were not.",
+                self, "Couldn't import the materials", exc, summary=summary
             )
             return
 
+        self.imported_any = True
         self._cache.refresh()
         lines = [
             f"Created {len(result.created)} material(s), updated {len(result.updated)}, "
@@ -677,7 +693,6 @@ class MaterialImportDialog(ScreenFittingDialog):
             summary_suffix_text="\n".join(lines[summary_suffix_start:]),
         )
         self.result_summary = lines[0]
-        self._import_completed = True
         self.import_btn.setEnabled(False)
         self.mode_combo.setEnabled(False)
         self.leave_out_warnings_check.setEnabled(False)

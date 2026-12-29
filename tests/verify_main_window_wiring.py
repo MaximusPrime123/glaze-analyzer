@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+import ui.firing_history_panel as firing_history_panel_module
 import ui.main_window as main_window_module
 import ui.recipe_editor as recipe_editor
 from core import phone_import
@@ -316,6 +317,123 @@ def main() -> int:
                 for i in range(window.recipe_list.count())
             ),
         )
+
+        print("== firing tests refresh the sidebar badge at once ==")
+
+        def sidebar_state(recipe_id: int) -> tuple[str, str]:
+            for index in range(window.recipe_list.count()):
+                item = window.recipe_list.item(index)
+                if item.data(Qt.ItemDataRole.UserRole) == recipe_id:
+                    return item.text(), item.toolTip()
+            return "", ""
+
+        def current_sidebar_id():
+            current = window.recipe_list.currentItem()
+            return (
+                current.data(Qt.ItemDataRole.UserRole)
+                if current is not None
+                else None
+            )
+
+        never_item = next(
+            window.recipe_list.item(index)
+            for index in range(window.recipe_list.count())
+            if window.recipe_list.item(index).text().startswith("Never fired matte")
+        )
+        never_id = never_item.data(Qt.ItemDataRole.UserRole)
+        selected_before = current_sidebar_id()
+        original_panel_recipe = window.firing_history_panel._recipe_id
+
+        class _SavingFiringDialog:
+            saved_id = None
+
+            def __init__(self, conn, recipe_id, parent=None, existing_test=None):
+                self.conn = conn
+                self.recipe_id = recipe_id
+                self.existing_test = existing_test
+
+            def exec(self) -> int:
+                if self.existing_test is None:
+                    _SavingFiringDialog.saved_id = add_firing_test(
+                        self.conn,
+                        FiringTest(
+                            id=None,
+                            recipe_id=self.recipe_id,
+                            date_fired="2026-09-01",
+                            cone_fired="6",
+                        ),
+                    )
+                else:
+                    self.conn.execute(
+                        "UPDATE firing_tests SET date_fired = ? WHERE id = ?",
+                        ("2026-09-02", self.existing_test.id),
+                    )
+                    self.conn.commit()
+                return 1
+
+        class _YesBox:
+            StandardButton = RealQMessageBox.StandardButton
+
+            @staticmethod
+            def question(*_args, **_kwargs):
+                return RealQMessageBox.StandardButton.Yes
+
+        original_firing_dialog = firing_history_panel_module.FiringTestDialog
+        original_firing_box = firing_history_panel_module.QMessageBox
+        try:
+            panel = window.firing_history_panel
+            panel.set_recipe(never_id)
+            firing_history_panel_module.FiringTestDialog = _SavingFiringDialog
+            firing_history_panel_module.QMessageBox = _YesBox
+            before_text, _before_tip = sidebar_state(never_id)
+
+            panel._on_add_clicked()
+            added_id = _SavingFiringDialog.saved_id
+            add_text, add_tip = sidebar_state(never_id)
+            check(
+                "saving a firing test clears its never-fired badge at once",
+                "never fired" in before_text
+                and added_id is not None
+                and add_text.startswith("Never fired matte")
+                and "never fired" not in add_text
+                and "1 firing test(s); last fired 2026-09-01" in add_tip
+                and current_sidebar_id() == selected_before,
+                f"text={add_text!r} tip={add_tip!r} "
+                f"selected={current_sidebar_id()}/{selected_before}",
+            )
+
+            panel._on_edit_clicked(added_id)
+            edit_text, edit_tip = sidebar_state(never_id)
+            check(
+                "editing a firing test refreshes its sidebar tooltip at once",
+                "never fired" not in edit_text
+                and "1 firing test(s); last fired 2026-09-02" in edit_tip
+                and current_sidebar_id() == selected_before,
+                f"text={edit_text!r} tip={edit_tip!r} "
+                f"selected={current_sidebar_id()}/{selected_before}",
+            )
+
+            panel._on_delete_clicked(added_id)
+            delete_text, delete_tip = sidebar_state(never_id)
+            check(
+                "deleting a firing test restores its never-fired badge at once",
+                delete_text == "Never fired matte  ·  never fired"
+                and delete_tip == "No firing tests recorded yet"
+                and current_sidebar_id() == selected_before,
+                f"text={delete_text!r} tip={delete_tip!r} "
+                f"selected={current_sidebar_id()}/{selected_before}",
+            )
+        finally:
+            firing_history_panel_module.FiringTestDialog = original_firing_dialog
+            firing_history_panel_module.QMessageBox = original_firing_box
+            if _SavingFiringDialog.saved_id is not None:
+                window.conn.execute(
+                    "DELETE FROM firing_tests WHERE id = ?",
+                    (_SavingFiringDialog.saved_id,),
+                )
+                window.conn.commit()
+            window.firing_history_panel.set_recipe(original_panel_recipe)
+            window._reload_recipe_list(select_id=window.current_recipe_id)
 
         print("== the project filter narrows the sidebar ==")
         project_recipe = window.recipe_list.item(0).data(Qt.ItemDataRole.UserRole)
@@ -2360,18 +2478,23 @@ def main() -> int:
             f"{notes_refresh.call_count} call(s)",
         )
 
-        # -- Import materials: journalled, and its summary reported -------------
+        # -- Import materials: undo label passed, and its summary reported -----
         class _MaterialImportRecorder:
             created: list = []
 
-            def __init__(self, cache, parent=None, fill_stock=False):
+            def __init__(
+                self, cache, parent=None, fill_stock=False, undo_label="Import materials"
+            ):
                 self.cache = cache
                 self.fill_stock = fill_stock
+                self.undo_label = undo_label
                 self.result_summary = ""
+                self.imported_any = False
                 _MaterialImportRecorder.created.append(self)
 
             def exec(self) -> int:
                 self.result_summary = "Imported 3 materials."
+                self.imported_any = True
                 return 1
 
         undo_before = len(list_undo_points(window.conn))
@@ -2386,18 +2509,19 @@ def main() -> int:
         undo_points = list_undo_points(window.conn)
         built = _MaterialImportRecorder.created[0] if _MaterialImportRecorder.created else None
         check(
-            "an import runs on the window's cache and reports the summary",
+            "an import runs on the window's cache with its undo label and reports the summary",
             window.statusBar().currentMessage() == "Imported 3 materials."
             and built is not None
-            and built.cache is window.cache,
+            and built.cache is window.cache
+            and built.undo_label == "Import materials",
             f"status={window.statusBar().currentMessage()!r} "
             f"dialog={'built' if built else 'missing'} "
-            f"cache={'window' if built and built.cache is window.cache else 'other'}",
+            f"cache={'window' if built and built.cache is window.cache else 'other'} "
+            f"label={getattr(built, 'undo_label', None)!r}",
         )
         check(
-            "an import is left in the undo journal",
-            len(undo_points) == undo_before + 1
-            and any(point.label == "Import materials" for point in undo_points),
+            "opening the material import dialog does not record an undo point",
+            len(undo_points) == undo_before,
             str([point.label for point in undo_points]),
         )
 

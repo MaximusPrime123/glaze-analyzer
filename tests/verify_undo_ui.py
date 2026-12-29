@@ -15,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 
 from support import seeded_conn
 
@@ -50,6 +50,12 @@ print("== an empty journal says so ==")
 conn = seeded_conn("undo_ui")
 try:
     dialog = UndoJournalDialog(conn)
+    intro_text = " ".join(label.text() for label in dialog.findChildren(QLabel))
+    check(
+        "the introduction names phone imports",
+        "phone import" in intro_text,
+        intro_text,
+    )
     check("no rows are shown", dialog.table.rowCount() == 0, str(dialog.table.rowCount()))
     check("the empty state is visible", dialog.empty_label.isVisibleTo(dialog), "")
     check("there is nothing to select", dialog.selected_point() is None, "")

@@ -49,7 +49,7 @@ from core.models import (
     upsert_inventory,
 )
 from core.seed import seed_materials
-from core.undo_journal import list_undo_points
+from core.undo_journal import list_undo_points, restore_point
 from ui.main_window import MainWindow
 from ui.material_import_dialog import MaterialImportDialog
 from ui.settings import AppSettings
@@ -201,11 +201,12 @@ class RecordedMaterialDialog(MaterialImportDialog):
     instances: list["RecordedMaterialDialog"] = []
     driver = None
 
-    def __init__(self, cache, parent=None, fill_stock=False):
-        super().__init__(cache, parent, fill_stock=fill_stock)
+    def __init__(self, cache, parent=None, fill_stock=False, undo_label="Import materials"):
+        super().__init__(cache, parent, fill_stock=fill_stock, undo_label=undo_label)
         self.guessed_mapping: dict[int, str] | None = None
         self.import_was_enabled = False
         self.fill_stock_requested = fill_stock
+        self.undo_label_requested = undo_label
         RecordedMaterialDialog.instances.append(self)
 
     def exec(self) -> int:
@@ -273,6 +274,10 @@ def main() -> int:
     reuse_a_csv.write_text("Material,SiO2\nReuse Import One,100\n", encoding="utf-8")
     reuse_b_csv = workdir / "reuse-b.csv"
     reuse_b_csv.write_text("Material,SiO2\nReuse Import Two,100\n", encoding="utf-8")
+    per_press_a_csv = workdir / "per-press-a.csv"
+    per_press_a_csv.write_text("Material,SiO2\nPer Press One,100\n", encoding="utf-8")
+    per_press_b_csv = workdir / "per-press-b.csv"
+    per_press_b_csv.write_text("Material,SiO2\nPer Press Two,100\n", encoding="utf-8")
     multi_bad_csv = workdir / "multi-bad.csv"
     multi_bad_csv.write_text(
         "Material,SiO2,Al2O3\nBad Frit,x,y\nGood Frit,90,10\n", encoding="utf-8"
@@ -529,6 +534,12 @@ def main() -> int:
                 "the bundled import is one undoable bulk change",
                 "Import bundled materials" in point_labels,
                 str(point_labels),
+            )
+            check(
+                "the bundled import passes its undo label to the dialog",
+                getattr(imported, "undo_label_requested", None)
+                == "Import bundled materials",
+                str(getattr(imported, "undo_label_requested", None)),
             )
 
         print("== the menu action opens the importer ==")
@@ -1563,6 +1574,70 @@ def main() -> int:
                 f"max={getattr(dialog, 'warning_summary_scroll_max', None)} "
                 f"value={getattr(dialog, 'warning_summary_scroll_value', None)}",
             )
+
+            print("== each Import press gets its own undo entry ==")
+            before_ids = {point.id for point in list_undo_points(window.conn)}
+
+            def two_imports_in_one_dialog(dialog):
+                load(dialog, per_press_a_csv)
+                dialog.import_btn.click()
+                load(dialog, per_press_b_csv)
+                dialog.import_btn.click()
+                dialog.per_press_summary = dialog.result_summary
+
+            dialog = run(two_imports_in_one_dialog)
+            new_points = [
+                point
+                for point in list_undo_points(window.conn)
+                if point.id not in before_ids
+            ]
+            check(
+                "two Import presses in one dialog leave two undo entries",
+                len(new_points) == 2
+                and all(point.label == "Import materials" for point in new_points)
+                and dialog.per_press_summary.startswith(
+                    "Created 1 material(s), updated 0, skipped 0"
+                ),
+                f"points={[(point.id, point.label) for point in new_points]} "
+                f"summary={getattr(dialog, 'per_press_summary', '')!r}",
+            )
+            if len(new_points) == 2:
+                newer, older = new_points
+                restored_label = restore_point(window.conn, newer.id)
+                per_press_a = get_material_by_name(window.conn, "Per Press One")
+                per_press_b = get_material_by_name(window.conn, "Per Press Two")
+                remaining_ids = {
+                    point.id for point in list_undo_points(window.conn)
+                }
+                check(
+                    "undoing the newer entry removes only the second import",
+                    restored_label == "Import materials"
+                    and per_press_b is None
+                    and per_press_a is not None
+                    and older.id in remaining_ids,
+                    f"label={restored_label!r} "
+                    f"one={'kept' if per_press_a else 'missing'} "
+                    f"two={'kept' if per_press_b else 'removed'} "
+                    f"remaining={sorted(remaining_ids)}",
+                )
+                restore_point(window.conn, older.id)
+                window.cache.refresh()
+                per_press_a_after = get_material_by_name(window.conn, "Per Press One")
+                per_press_b_after = get_material_by_name(window.conn, "Per Press Two")
+                new_ids_after = {
+                    point.id
+                    for point in list_undo_points(window.conn)
+                    if point.id not in before_ids
+                }
+                check(
+                    "undoing the older entry removes the first import",
+                    per_press_a_after is None
+                    and per_press_b_after is None
+                    and not new_ids_after,
+                    f"one={'kept' if per_press_a_after else 'removed'} "
+                    f"two={'kept' if per_press_b_after else 'removed'} "
+                    f"new_ids={sorted(new_ids_after)}",
+                )
 
         if bundled_action is not None:
             print("== the bundled import fills stock when names already exist ==")
