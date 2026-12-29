@@ -68,6 +68,7 @@ MODE_UPDATE = "update"
 
 PREVIEW_ROWS = 6
 PREVIEW_NAMES_MAX_HEIGHT = 150
+SUMMARY_MAX_HEIGHT = 180
 
 
 def analysis_warning_lines(materials: list[Material]) -> list[str]:
@@ -180,6 +181,15 @@ class MaterialImportDialog(ScreenFittingDialog):
         self.summary_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.summary_label.setStyleSheet("color: #333;")
         self.summary_label.setVisible(False)
+        self.summary_scroll = QScrollArea(self)
+        self.summary_scroll.setAccessibleName("Import result summary")
+        self.summary_scroll.setWidgetResizable(True)
+        self.summary_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.summary_scroll.setMaximumHeight(SUMMARY_MAX_HEIGHT)
+        self.summary_scroll.setWidget(self.summary_label)
+        self.summary_scroll.setVisible(False)
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel, self)
         self.import_btn = self.buttons.addButton("Import", QDialogButtonBox.ButtonRole.AcceptRole)
@@ -199,7 +209,7 @@ class MaterialImportDialog(ScreenFittingDialog):
         layout.addWidget(self.plan_names_scroll)
         layout.addWidget(QLabel("When a name already exists in the library:", self))
         layout.addWidget(self.mode_combo)
-        layout.addWidget(self.summary_label)
+        layout.addWidget(self.summary_scroll)
         layout.addWidget(self.buttons)
 
     # -- loading -----------------------------------------------------------
@@ -477,4 +487,6 @@ class MaterialImportDialog(ScreenFittingDialog):
     def _show_summary(self, text: str, error: bool = False) -> None:
         self.summary_label.setText(text)
         self.summary_label.setStyleSheet("color: #c62828;" if error else "color: #333;")
+        self.summary_scroll.verticalScrollBar().setValue(0)
         self.summary_label.setVisible(True)
+        self.summary_scroll.setVisible(True)

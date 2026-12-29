@@ -252,6 +252,12 @@ def main() -> int:
         + "".join(f"Preview Frit {index:03d},50\n" for index in range(1, 121)),
         encoding="utf-8",
     )
+    many_warnings_csv = workdir / "many-warnings.csv"
+    many_warnings_csv.write_text(
+        "Material,SiO2\n"
+        + "".join(f"Warn Frit {index:02d},50\n" for index in range(1, 21)),
+        encoding="utf-8",
+    )
     many_issues_csv = workdir / "many-issues.csv"
     many_issues_csv.write_text(
         "Material,SiO2\nTest Frit D,40\n"
@@ -320,6 +326,11 @@ def main() -> int:
                     for combo in dialog._mapping_combos.values()
                 )
                 dialog.import_btn.click()
+                app.processEvents()
+                dialog.bundled_summary_height = dialog.summary_scroll.height()
+                dialog.bundled_summary_scroll_max = (
+                    dialog.summary_scroll.verticalScrollBar().maximum()
+                )
 
             BoxRecorder.reset()
             RecordedMaterialDialog.driver = bundled_driver
@@ -368,6 +379,14 @@ def main() -> int:
                 "pressing Import adds a material from the bundled list",
                 get_material_by_name(window.conn, "Alberta Slip") is not None,
                 str(imported.result_summary),
+            )
+            check(
+                "the bundled success summary scrolls inside a capped box",
+                "No oxide analysis: Alberta Slip" in imported.summary_label.text()
+                and getattr(imported, "bundled_summary_height", 999) <= 180
+                and getattr(imported, "bundled_summary_scroll_max", 0) > 0,
+                f"height={getattr(imported, 'bundled_summary_height', None)} "
+                f"max={getattr(imported, 'bundled_summary_scroll_max', None)}",
             )
             alberta = get_material_by_name(window.conn, "Alberta Slip")
             cmc = get_material_by_name(window.conn, "CMC (Gum Solution)")
@@ -1006,6 +1025,38 @@ def main() -> int:
                 and frit_a is not None
                 and frit_a.oxide_analysis.get("SiO2") == 60.0,
                 dialog.summary_label.text(),
+            )
+
+            print("== many summary warnings scroll in a capped box ==")
+
+            def many_warnings_summary(dialog):
+                load(dialog, many_warnings_csv)
+                dialog.import_btn.click()
+                app.processEvents()
+                bar = dialog.summary_scroll.verticalScrollBar()
+                dialog.warning_summary_count = dialog.summary_label.text().count(
+                    "Check oxide total:"
+                )
+                dialog.warning_summary_height = dialog.summary_scroll.height()
+                dialog.warning_summary_scroll_max = bar.maximum()
+                bar.setValue(bar.maximum())
+                app.processEvents()
+                dialog.warning_summary_scroll_value = bar.value()
+
+            dialog = run(many_warnings_summary)
+            check(
+                "many success summary warnings scroll inside a capped box",
+                getattr(dialog, "warning_summary_count", 0) == 20
+                and getattr(dialog, "warning_summary_height", 999) <= 180
+                and getattr(dialog, "warning_summary_scroll_max", 0) > 0
+                and getattr(dialog, "warning_summary_scroll_value", -1)
+                == getattr(dialog, "warning_summary_scroll_max", 0)
+                and "Check oxide total: Warn Frit 20 (50%; should be about 100%)"
+                in dialog.summary_label.text(),
+                f"count={getattr(dialog, 'warning_summary_count', None)} "
+                f"height={getattr(dialog, 'warning_summary_height', None)} "
+                f"max={getattr(dialog, 'warning_summary_scroll_max', None)} "
+                f"value={getattr(dialog, 'warning_summary_scroll_value', None)}",
             )
 
         if bundled_action is not None:
