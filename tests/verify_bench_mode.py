@@ -25,6 +25,11 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 import ui.bench_mode_dialog as bench_mode
+from core.specific_gravity import (
+    DEFAULT_DRY_MATERIAL_SG,
+    DEFAULT_TARGET_SG,
+    water_to_add_for_target_sg,
+)
 from ui.bench_mode_dialog import (
     COL_MATERIAL,
     COL_TICK,
@@ -55,14 +60,24 @@ def rows_percent() -> list[RowState]:
     ]
 
 
-def make_dialog(rows=None, unit=PERCENT, batch=1000.0) -> BenchModeDialog:
+def make_dialog(rows=None, unit=PERCENT, batch=1000.0, target_sg=None) -> BenchModeDialog:
     return BenchModeDialog(
         recipe_name="Cone 6 Clear",
         cone="cone 6",
         rows=rows if rows is not None else rows_percent(),
         amount_unit=unit,
         batch_weight_g=batch,
+        target_sg=target_sg,
     )
+
+
+def water_row(dialog: BenchModeDialog):
+    """(table row, weight text) for the Water to add row, or None."""
+    for row in range(dialog.table.rowCount()):
+        item = dialog.table.item(row, COL_MATERIAL)
+        if item is not None and item.text() == "Water to add":
+            return row, dialog.table.item(row, COL_WEIGHT).text()
+    return None
 
 
 def run() -> bool:
@@ -169,6 +184,42 @@ def run() -> bool:
     check("Esc closes the dialog", not dialog.isVisible())
     dialog.close()
 
+    print("== water to add ==")
+    default_water = water_to_add_for_target_sg(830.0, DEFAULT_TARGET_SG, DEFAULT_DRY_MATERIAL_SG)
+    found = water_row(dialog)
+    check(
+        "the bench list shows water to add below the materials",
+        found is not None
+        and found[0] == dialog.table.rowCount() - 1
+        and found[1] == format_grams(default_water),
+        str(found),
+    )
+    check(
+        "the water row is not tickable and not counted in the dry progress",
+        found is not None
+        and dialog.row_count == 3
+        and not (dialog.table.item(found[0], COL_MATERIAL).flags() & Qt.ItemFlag.ItemIsSelectable),
+        str(dialog.row_count),
+    )
+    check(
+        "the water note names SG 1.45 and dry-material SG 2.5",
+        dialog.water_note.isVisibleTo(dialog)
+        and "SG 1.45" in dialog.water_note.text()
+        and "dry-material SG of 2.5" in dialog.water_note.text(),
+        dialog.water_note.text(),
+    )
+    bucket_dialog = make_dialog(target_sg=1.42)
+    bucket_water = water_to_add_for_target_sg(830.0, 1.42, DEFAULT_DRY_MATERIAL_SG)
+    bucket_found = water_row(bucket_dialog)
+    check(
+        "a passed target SG sets the water row and note",
+        bucket_found is not None
+        and bucket_found[1] == format_grams(bucket_water)
+        and "SG 1.42" in bucket_dialog.water_note.text(),
+        str(bucket_found),
+    )
+    bucket_dialog.close()
+
     print("== grams recipe ==")
     grams_rows = [
         RowState(material_id=1, material_name="Ferro Frit 3134", amount=400.0),
@@ -199,6 +250,11 @@ def run() -> bool:
     ]
     junk_dialog = make_dialog(rows=junk_rows)
     check("blank names and zero amounts are skipped", junk_dialog.row_count == 0, str(junk_dialog.row_count))
+    check(
+        "an empty bench list gets no water row and no water note",
+        water_row(junk_dialog) is None
+        and not junk_dialog.water_note.isVisibleTo(junk_dialog),
+    )
     check("an empty dialog still reports a safe progress line", junk_dialog.progress_label.text() == "0 of 0 weighed  ·  0 / 0 g", junk_dialog.progress_label.text())
     check("reset on an empty dialog is harmless", junk_dialog.reset() is None)
     check("next unweighed on an empty dialog returns None", junk_dialog.next_unweighed() is None)

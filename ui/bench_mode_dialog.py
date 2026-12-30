@@ -41,6 +41,11 @@ from PySide6.QtWidgets import (
 )
 
 from core.hazards import flag_materials, hazards_present
+from core.specific_gravity import (
+    DEFAULT_DRY_MATERIAL_SG,
+    DEFAULT_TARGET_SG,
+    water_to_add_for_target_sg,
+)
 from ui.recipe_editor_logic import GRAMS, RowState, row_weight_grams
 from ui.table_cells import compact_table, tooltip_cells
 
@@ -116,7 +121,11 @@ class BenchModeDialog(QDialog):
             rows=editor.row_states(),
             amount_unit=editor.amount_unit,
             batch_weight_g=editor.target_batch_weight_grams(),
+            target_sg=bucket_sg_or_none,
         )
+
+    `target_sg` is the SG the water row is estimated for; None uses
+    DEFAULT_TARGET_SG (the same 1.45 the batch-from-volume dialog starts on).
 
     Rows with no amount or no name are skipped: there is nothing to weigh, and
     a row of zeroes would only pad the tick count.
@@ -129,6 +138,7 @@ class BenchModeDialog(QDialog):
         rows: list[RowState],
         amount_unit: str,
         batch_weight_g: float,
+        target_sg: Optional[float] = None,
         parent: Optional[QWidget] = None,
     ):
         super().__init__(parent)
@@ -137,6 +147,7 @@ class BenchModeDialog(QDialog):
 
         self._amount_unit = amount_unit
         self._batch_weight_g = float(batch_weight_g or 0.0)
+        self._target_sg = float(target_sg) if target_sg is not None else DEFAULT_TARGET_SG
         self._display: list[_DisplayRow] = []
         self._divider_row: Optional[int] = None
 
@@ -178,9 +189,14 @@ class BenchModeDialog(QDialog):
         self.table.cellClicked.connect(self._on_cell_clicked)
         self.table.setAccessibleName("Weigh-out materials")
         self.table.setAccessibleDescription(
-            "One row per material with its weight. Space or Enter ticks the "
-            "highlighted row; R resets every tick."
+            "One row per material with its weight, then water to add (not ticked). "
+            "Space or Enter ticks the highlighted row; R resets every tick."
         )
+
+        self.water_note = QLabel(self)
+        self.water_note.setWordWrap(True)
+        self.water_note.setStyleSheet("font-size:11pt; color:#555;")
+        self.water_note.setVisible(False)
 
         # Hazard flags stand beside the weigh-out, not in a menu: this screen
         # exists to stand at the scale, and the warning is for that moment.
@@ -227,6 +243,7 @@ class BenchModeDialog(QDialog):
         layout.addWidget(header)
         layout.addWidget(self.progress_label)
         layout.addWidget(self.table, stretch=1)
+        layout.addWidget(self.water_note)
         layout.addWidget(self.hazard_label)
         layout.addLayout(button_row)
 
@@ -255,6 +272,37 @@ class BenchModeDialog(QDialog):
             self._add_divider()
         for row in usable_additions:
             self._add_material_row(row)
+        self._add_water_row()
+
+    def _add_water_row(self) -> None:
+        water_g = water_to_add_for_target_sg(
+            self.total_grams(), self._target_sg, DEFAULT_DRY_MATERIAL_SG
+        )
+        if water_g is None:
+            return
+        table_row = self.table.rowCount()
+        self.table.insertRow(table_row)
+        self.table.setRowHeight(table_row, 58)
+
+        # Enabled (so it paints like the dry weights) but not selectable, so
+        # arrow keys and Space never land on it and it stays out of the ticks.
+        name_item = QTableWidgetItem("Water to add")
+        name_item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+        name_item.setFont(QFont("Segoe UI", NAME_POINT_SIZE))
+        self.table.setItem(table_row, COL_MATERIAL, name_item)
+
+        weight_item = QTableWidgetItem(format_grams(water_g))
+        weight_item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+        weight_item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        weight_item.setFont(QFont("Segoe UI", WEIGHT_POINT_SIZE))
+        self.table.setItem(table_row, COL_WEIGHT, weight_item)
+
+        self.water_note.setText(
+            f"Water to add is an estimate for SG {self._target_sg:g} at an average "
+            f"dry-material SG of {DEFAULT_DRY_MATERIAL_SG:g}; 1 g = 1 mL. "
+            "Confirm with a weighed sample once mixed."
+        )
+        self.water_note.setVisible(True)
 
     @staticmethod
     def _usable(row: RowState) -> bool:

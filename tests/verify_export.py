@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from core.buckets import Bucket
 from core.chemistry.umf import compute_umf
 from core.export import (
     ComparisonChart,
@@ -31,6 +32,11 @@ from core.export import (
 from core.layering import TOP_FIRST, LayeredChemistry, layer_shares
 from core.print_html import pad_cells
 from core.models import FiringTest, Material, Recipe, RecipeItem
+from core.specific_gravity import (
+    DEFAULT_DRY_MATERIAL_SG,
+    DEFAULT_TARGET_SG,
+    water_to_add_for_target_sg,
+)
 
 PASS: list[str] = []
 FAIL: list[str] = []
@@ -209,6 +215,40 @@ def run() -> bool:
     check("the firing history names the clay body", "B-Mix 5" in doc)
     check("the firing history shows the defects", "Crazing" in doc)
     check("the firing history shows how it was applied", "Dip (2 coats)" in doc)
+
+    sheet_water = water_to_add_for_target_sg(
+        total_grams(rows), DEFAULT_TARGET_SG, DEFAULT_DRY_MATERIAL_SG
+    )
+    check(
+        "the sheet lists water to add after the dry materials",
+        "Water to add" in doc
+        and sheet_water is not None
+        and f"{sheet_water:,.1f} g" in doc
+        and doc.index("Water to add") > doc.index("Custer Feldspar"),
+        str(sheet_water),
+    )
+    check(
+        "the water estimate names the SG and dry-material SG it uses",
+        "SG 1.45" in doc and "dry-material SG of 2.5" in doc,
+    )
+    bucket_rows = bench_sheet_rows(percent_recipe, materials, 2000.0)
+    bucket_doc = bench_sheet_html(
+        percent_recipe, bucket_rows, bucket=Bucket(specific_gravity=1.42)
+    )
+    bucket_water = water_to_add_for_target_sg(
+        total_grams(bucket_rows), 1.42, DEFAULT_DRY_MATERIAL_SG
+    )
+    check(
+        "a bucket's recorded SG sets the sheet's water estimate",
+        bucket_water is not None
+        and f"{bucket_water:,.1f} g" in bucket_doc
+        and "SG 1.42" in bucket_doc,
+        str(bucket_water),
+    )
+    check(
+        "a recipe with no materials gets no water row",
+        "Water to add" not in bench_sheet_html(percent_recipe, []),
+    )
 
     no_firings_doc = bench_sheet_html(percent_recipe, rows)
     check("a recipe with no firings says so", "No test firings logged yet." in no_firings_doc)

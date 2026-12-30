@@ -45,6 +45,10 @@ DEFAULT_DRY_MATERIAL_SG = 2.5  # rough average across common glaze raw materials
 # shown as reference context in the UI, not a pass/fail judgment.
 TYPICAL_DIPPING_SG_RANGE = (1.40, 1.50)
 
+# Starting target SG for the batch-from-volume dialog and for water estimates
+# on printed sheets and bench mode when no bucket SG is recorded.
+DEFAULT_TARGET_SG = 1.45
+
 # US liquid measure, in millilitres, for a finished glaze volume.
 US_PINT_ML = 473.176473
 US_QUART_ML = 946.352946

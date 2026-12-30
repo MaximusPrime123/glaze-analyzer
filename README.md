@@ -2575,9 +2575,12 @@ now sits next to the batch weight in the recipe editor: enter a finished glaze
 volume in US pints, quarts, gallons or mL and a target SG, and it sets the
 batch weight in grams so the Weight (g) column shows how much of each material
 to weigh out. It uses the same model as the Specific Gravity window, shows the
-dry weight and water to add before you accept, and is off in Grams mode.
+dry weight and water to add before you accept, and is off in Grams mode. The
+printed bench sheet and bench mode now show **Water to add** after the dry
+materials, estimated with the same model (the bucket's SG when recorded,
+otherwise 1.45, and an average dry-material SG of 2.5).
 
-All 5849 automated checks pass across 97 suites.
+All 5858 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 

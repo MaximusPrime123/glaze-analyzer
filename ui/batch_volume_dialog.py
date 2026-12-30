@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from core.specific_gravity import (
     DEFAULT_DRY_MATERIAL_SG,
+    DEFAULT_TARGET_SG,
     TYPICAL_DIPPING_SG_RANGE,
     dry_weight_for_finished_volume,
     volume_to_ml,
@@ -69,7 +70,7 @@ class BatchVolumeDialog(QDialog):
         self.target_sg_spin.setRange(1.01, 3.0)
         self.target_sg_spin.setDecimals(3)
         self.target_sg_spin.setSingleStep(0.01)
-        self.target_sg_spin.setValue(1.45)
+        self.target_sg_spin.setValue(DEFAULT_TARGET_SG)
         self.target_sg_spin.valueChanged.connect(self._update_result)
 
         self.dry_material_sg_spin = QDoubleSpinBox(self)

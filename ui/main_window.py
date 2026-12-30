@@ -1754,13 +1754,19 @@ class MainWindow(QMainWindow):
                 self, "Nothing to weigh out", "This recipe has no material rows yet."
             )
             return
+        target_sg = None
+        if self.current_recipe_id is not None:
+            bucket = latest_bucket(self.conn, self.current_recipe_id)
+            if bucket is not None and bucket.specific_gravity is not None:
+                target_sg = float(bucket.specific_gravity)
         BenchModeDialog(
             self.editor.name_edit.text().strip() or "Untitled recipe",
             self.editor.target_cone_edit.text().strip(),
             rows,
             self.editor.amount_unit,
             self.editor.target_batch_weight_grams(),
-            self,
+            target_sg=target_sg,
+            parent=self,
         ).exec()
 
     def _on_open_substitution(self) -> None:

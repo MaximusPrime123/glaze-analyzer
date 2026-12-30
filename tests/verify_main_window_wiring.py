@@ -1841,12 +1841,13 @@ def main() -> int:
         class _BenchRecorder:
             created: list = []
 
-            def __init__(self, name, cone, rows, unit, grams, parent=None):
+            def __init__(self, name, cone, rows, unit, grams, target_sg=None, parent=None):
                 self.name = name
                 self.cone = cone
                 self.rows = list(rows)
                 self.unit = unit
                 self.grams = grams
+                self.target_sg = target_sg
                 _BenchRecorder.created.append(self)
 
             def exec(self) -> int:

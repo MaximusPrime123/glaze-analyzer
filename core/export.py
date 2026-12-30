@@ -25,6 +25,11 @@ from typing import Optional
 from core.buckets import bucket_sheet_label
 from core.layering import LAYER_ORDER_LABELS, layer_chemistry_text, layer_coats_text
 from core.print_html import pad_cells
+from core.specific_gravity import (
+    DEFAULT_DRY_MATERIAL_SG,
+    DEFAULT_TARGET_SG,
+    water_to_add_for_target_sg,
+)
 
 # Amount units are the same two the schema allows (recipe_items.amount_unit).
 PERCENT = "percent"
@@ -122,8 +127,11 @@ def bench_sheet_html(
 
     Prints the recipe's own fields (name, cone, batch as entered), every
     material with its stored amount and the grams to weigh, the notes, and the
-    test-firing history. Every user-supplied string is escaped, so a note or
-    material name containing markup is shown as text rather than rendered.
+    test-firing history. When the recipe has dry materials it adds a Water to
+    add row, estimated for the bucket's SG when recorded (otherwise
+    DEFAULT_TARGET_SG) at an average dry-material SG. Every user-supplied
+    string is escaped, so a note or material name containing markup is shown
+    as text rather than rendered.
 
     `layer_details` maps a firing test id to a core.layering.LayeredChemistry,
     so a fired layered tile prints its two glazes, coats, order and combined
@@ -163,8 +171,29 @@ def bench_sheet_html(
             f"<td class='num'>{row.weight_g:,.2f} g</td>"
             "</tr>"
         )
+    bucket_sg = getattr(bucket, "specific_gravity", None)
+    target_sg = float(bucket_sg) if bucket_sg is not None else DEFAULT_TARGET_SG
+    water_g = water_to_add_for_target_sg(
+        total_grams(rows), target_sg, DEFAULT_DRY_MATERIAL_SG
+    )
+    if water_g is not None:
+        material_rows.append(
+            "<tr>"
+            "<td>Water to add</td>"
+            "<td class='num'>—</td>"
+            f"<td class='num'>{water_g:,.1f} g</td>"
+            "</tr>"
+        )
     if not material_rows:
         material_rows.append("<tr><td colspan='3' class='empty'>No materials in this recipe.</td></tr>")
+    water_note = ""
+    if water_g is not None:
+        sg_source = "this bucket's SG" if bucket_sg is not None else "the default target SG"
+        water_note = (
+            f"<p class='chem'>Water to add is an estimate for {sg_source} {target_sg:g}, "
+            f"at an average dry-material SG of {DEFAULT_DRY_MATERIAL_SG:g}. "
+            "Confirm with a weighed sample once mixed.</p>"
+        )
 
     firing_rows = []
     for test in firing_tests:
@@ -326,6 +355,7 @@ def bench_sheet_html(
     {''.join(material_rows)}
   </tbody>
 </table>
+{water_note}
 {hazard_section}
 <h2>Notes</h2>
 <pre class="notes">{notes}</pre>
