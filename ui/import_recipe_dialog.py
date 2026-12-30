@@ -127,7 +127,7 @@ class ImportRecipeDialog(ScreenFittingDialog):
         open_button.clicked.connect(self._on_open_file)
         table_button = QPushButton("Import a table…", self)
         table_button.setToolTip(
-            "Read a .csv or .xlsx recipe table: one column of materials, one of amounts"
+            "Read a .csv, .xlsx or .xls recipe table: one column of materials, one of amounts"
         )
         table_button.clicked.connect(self._on_import_table)
         heading = QHBoxLayout()
@@ -200,12 +200,12 @@ class ImportRecipeDialog(ScreenFittingDialog):
         self.text_edit.setPlainText(text)
 
     def _on_import_table(self) -> None:
-        """Read a .csv/.xlsx recipe table into the same preview."""
+        """Read a .csv/.xlsx/.xls recipe table into the same preview."""
         chosen, _selected_filter = QFileDialog.getOpenFileName(
             self,
             "Import a recipe table",
             "",
-            "Spreadsheets and text (*.csv *.xlsx *.tsv *.txt);;All files (*)",
+            "Spreadsheets and text (*.csv *.xlsx *.xls *.tsv *.txt);;All files (*)",
         )
         if not chosen:
             return

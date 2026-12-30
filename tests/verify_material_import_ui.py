@@ -135,9 +135,11 @@ def write_workbook(path: Path, sheets: list[tuple[str, list[list[object]]]]) -> 
 
 class FakeFileDialog:
     chosen = ("", "")
+    last_filter = ""
 
     @classmethod
-    def getOpenFileName(cls, *_args, **_kwargs):
+    def getOpenFileName(cls, *args, **kwargs):
+        cls.last_filter = str(args[-1]) if args else str(kwargs.get("filter", ""))
         return cls.chosen
 
 
@@ -1080,6 +1082,33 @@ def main() -> int:
                 "a declined update does not reach the status bar",
                 window.statusBar().currentMessage() == status_before,
                 window.statusBar().currentMessage(),
+            )
+
+            print("== an Excel 97-2003 .xls material workbook ==")
+
+            def legacy_xls(dialog):
+                load(dialog, Path(__file__).resolve().parent / "fixtures" / "materials_excel.xls")
+                dialog.legacy_rows = dialog.preview_table.rowCount()
+                dialog.legacy_columns = dialog.preview_table.columnCount()
+                dialog.legacy_name = dialog._table.sheet_name if dialog._table is not None else ""
+                dialog.legacy_mapping = dialog.current_mapping()
+
+            dialog = run(legacy_xls)
+            check(
+                "an .xls material workbook loads into the dialog preview",
+                dialog.legacy_rows == 3
+                and dialog.legacy_columns == 6
+                and dialog.legacy_name == "Materials"
+                and dialog.legacy_mapping.get(0) == "name"
+                and dialog.current_mapping().get(2) == "SiO2"
+                and dialog.import_btn.isEnabled(),
+                f"rows={dialog.legacy_rows} cols={dialog.legacy_columns} "
+                f"sheet={dialog.legacy_name} mapping={dialog.legacy_mapping}",
+            )
+            check(
+                "the material file picker filter offers .xls",
+                "*.xls" in FakeFileDialog.last_filter,
+                FakeFileDialog.last_filter,
             )
 
             print("== files that cannot be used ==")

@@ -4,7 +4,7 @@ Recipe import from a spreadsheet file (File -> Import recipe from text ->
 
 The paste path has its own suites (verify_recipe_import for the parsing,
 verify_import_recipe_ui for the dialog). What is new here is the file path:
-which columns of a .csv/.xlsx become the material and the amount, what a cell
+which columns of a .csv/.xlsx/.xls become the material and the amount, what a cell
 holding "1,250 g" or "68,2" means, and the plain refusal of a file that has no
 usable rows -- with nothing written on the way out. Also covered: tables with
 no header row (read from row 1, columns guessed from the data), merged cells
@@ -594,6 +594,38 @@ def main() -> int:
             str([(line.line_no, line.reason) for line in excel_parsed.skipped]),
         )
 
+        print("== an Excel 97-2003 .xls recipe workbook ==")
+        legacy_path = Path(__file__).resolve().parent / "fixtures" / "recipes_excel.xls"
+        legacy_table, legacy_columns, legacy_parsed = parse_recipe_file(legacy_path)
+        check(
+            "the .xls recipe workbook picks its table sheet",
+            legacy_table.sheet_name == "Glaze"
+            and legacy_table.available_sheets == ["Notes", "Glaze"]
+            and legacy_columns == (0, 1)
+            and legacy_parsed.name == "recipes_excel",
+            f"sheet={legacy_table.sheet_name} sheets={legacy_table.available_sheets} "
+            f"columns={legacy_columns} name={legacy_parsed.name}",
+        )
+        check(
+            "its rows keep names and amounts",
+            [(row.material_name, row.amount) for row in legacy_parsed.rows]
+            == [
+                ("Silica", 25.0),
+                ("Custer Feldspar", 30.0),
+                ("Whiting", 20.0),
+                ("EPK Kaolin", 15.0),
+                ("Cobalt Oxide", 2.0),
+            ]
+            and all(row.unit == PERCENT for row in legacy_parsed.rows),
+            str([(row.material_name, row.amount, row.unit) for row in legacy_parsed.rows]),
+        )
+        check(
+            "the .xls Total line is skipped, not imported",
+            [row.reason for row in legacy_parsed.skipped] == ["total line"]
+            and sum(row.amount for row in legacy_parsed.rows) == 92.0,
+            str([(line.line_no, line.reason) for line in legacy_parsed.skipped]),
+        )
+
         print("== the dialog: an 'Import a table…' button fills the preview ==")
         cache = MaterialsCache(conn)
         BoxRecorder.reset()
@@ -683,6 +715,30 @@ def main() -> int:
             [book_dialog.preview.cellWidget(row, 0).current_text() for row in range(book_dialog.preview.rowCount())]
             == ["Feldspar", "Silica"],
             str([book_dialog.preview.cellWidget(row, 0).current_text() for row in range(book_dialog.preview.rowCount())]),
+        )
+
+        legacy_dialog = ImportRecipeDialog(cache)
+        captured_filters: list[str] = []
+
+        def choose_legacy(*args, **_kwargs):
+            captured_filters.extend(str(arg) for arg in args if isinstance(arg, str))
+            return (str(legacy_path), "")
+
+        dialog_module.QFileDialog.getOpenFileName = choose_legacy
+        legacy_dialog._on_import_table()
+        check(
+            "an .xls recipe table loads in the dialog preview",
+            legacy_dialog.preview.rowCount() == 5
+            and legacy_dialog.sheet_combo.count() == 2
+            and legacy_dialog.sheet_combo.currentText() == "Glaze",
+            f"rows={legacy_dialog.preview.rowCount()} "
+            f"sheets={legacy_dialog.sheet_combo.count()} "
+            f"current={legacy_dialog.sheet_combo.currentText()!r}",
+        )
+        check(
+            "the recipe table file picker filter offers .xls",
+            any("*.xls" in text for text in captured_filters),
+            str(captured_filters),
         )
 
         BoxRecorder.reset()

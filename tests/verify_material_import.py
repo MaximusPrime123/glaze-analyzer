@@ -3,10 +3,11 @@ Validation suite for core/material_import.py -- reading supplier spreadsheets
 and CSVs into materials without silently corrupting an analysis.
 
 Covers: CSV delimiter/quoted-field handling, .xlsx reading (shared strings,
-inline strings, numbers, missing cells, missing sharedStrings part), header
-guessing including "SiO2 %"-style columns, build issues (no name, non-numeric
-oxide, negative oxide), decimal commas, add-vs-update planning, and applying a
-plan to a throwaway database.
+inline strings, numbers, missing cells, missing sharedStrings part), .xls
+reading (BIFF8 workbooks, worksheets, dates, merged cells, Unicode, corrupt
+files), header guessing including "SiO2 %"-style columns, build issues (no
+name, non-numeric oxide, negative oxide), decimal commas, add-vs-update
+planning, and applying a plan to a throwaway database.
 
 Run: python tests/verify_material_import.py
 """
@@ -31,6 +32,7 @@ from core.material_import import (
     describe_changes,
     fill_missing_stock,
     guess_mapping,
+    list_sheets,
     merged_material,
     parse_stock_amount,
     plan_import,
@@ -466,6 +468,105 @@ def run() -> bool:
             and first_excel.loi == 0.4
             and first_excel.cost_per_unit == 1.25,
             str((excel_materials, excel_issues)),
+        )
+
+        print("== Excel 97-2003 .xls reading ==")
+        xls_path = FIXTURES / "materials_excel.xls"
+        xls_table = read_table(xls_path)
+        check(
+            "the .xls materials workbook is read",
+            xls_table.headers
+            == ["Material", "Category", "SiO2 %", "Al2O3", "LOI", "Cost per lb"]
+            and len(xls_table.rows) == 3,
+            f"headers={xls_table.headers} rows={len(xls_table.rows)}",
+        )
+        check(
+            "its worksheet name and sheet list are reported",
+            xls_table.sheet_name == "Materials"
+            and xls_table.available_sheets == ["Materials"]
+            and list_sheets(xls_path) == ["Materials"],
+            f"sheet={xls_table.sheet_name} available={xls_table.available_sheets}",
+        )
+        xls_mapping = guess_mapping(xls_table.headers, xls_table.rows)
+        xls_materials, xls_issues = build_materials(
+            xls_table, xls_mapping, xls_table.source_name
+        )
+        first_xls = xls_materials[0] if xls_materials else None
+        check(
+            "its rows become materials with numeric analyses",
+            len(xls_materials) == 3
+            and xls_issues == []
+            and first_xls is not None
+            and first_xls.name == "Custer Feldspar"
+            and first_xls.oxide_analysis == {"SiO2": 68.2, "Al2O3": 17.5}
+            and first_xls.loi == 0.4
+            and first_xls.cost_per_unit == 1.25,
+            str((xls_materials, xls_issues)),
+        )
+        check(
+            "the worksheet name can be chosen, ignoring case",
+            read_table(xls_path, sheet="materials").sheet_name == "Materials",
+        )
+        try:
+            read_table(xls_path, sheet="Missing")
+            check("an unknown .xls worksheet is refused", False, "no ValueError")
+        except ValueError as exc:
+            check(
+                "an unknown .xls worksheet is refused",
+                "no worksheet named 'Missing'" in str(exc),
+                str(exc),
+            )
+
+        features_path = FIXTURES / "materials_features.xls"
+        features = read_table(features_path)
+        check(
+            "a non-table cover sheet is skipped and the data sheet picked",
+            features.sheet_name == "Données"
+            and features.available_sheets == ["Cover", "Données"]
+            and features.headers == ["Matériau", "SiO2 %", "Date", "Merged", "Flag"],
+            f"sheet={features.sheet_name} sheets={features.available_sheets} headers={features.headers}",
+        )
+        check(
+            "a custom date format reads as an ISO date",
+            features.rows[0][2] == "2024-05-17",
+            repr(features.rows[0][2]),
+        )
+        check(
+            "merged cells copy their value across the block",
+            features.rows[0][3:] == ["merged value", "merged value"]
+            and features.rows[2][3:] == ["merged value", "merged value"],
+            str([row[3:] for row in features.rows]),
+        )
+        long_name = features.rows[1][0]
+        check(
+            "a Unicode shared string split across SST records is complete",
+            len(long_name) == 5005
+            and long_name.startswith("Long ")
+            and long_name.endswith("é")
+            and long_name.count("é") == 5000,
+            f"length={len(long_name)} start={long_name[:10]!r} end={long_name[-5:]!r}",
+        )
+        check(
+            "a boolean cell reads as TRUE",
+            features.rows[3][4] == "TRUE",
+            repr(features.rows[3][4]),
+        )
+
+        bad_xls = tmp / "broken.xls"
+        bad_xls.write_bytes(b"not an Excel workbook")
+        try:
+            read_table(bad_xls)
+            check("a corrupt .xls file is refused with a clear message", False, "no ValueError")
+        except ValueError as exc:
+            check(
+                "a corrupt .xls file is refused with a clear message",
+                "isn't a readable .xls workbook" in str(exc),
+                str(exc),
+            )
+        check(
+            "list_sheets returns no sheets for a corrupt .xls file",
+            list_sheets(bad_xls) == [],
+            str(list_sheets(bad_xls)),
         )
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

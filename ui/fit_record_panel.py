@@ -188,6 +188,8 @@ class FitRecordPanel(QWidget):
                 if risk.measured_method:
                     measured += f" ({risk.measured_method})"
                 coe_tooltip.append(measured)
+                if risk.measured_conversion_note:
+                    coe_tooltip.append(risk.measured_conversion_note)
             if risk.estimated_coe is not None:
                 coe_tooltip.append(f"Estimated {risk.estimated_coe:g}")
             if coe_tooltip:

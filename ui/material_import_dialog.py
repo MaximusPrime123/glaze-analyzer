@@ -1,5 +1,5 @@
 """
-Bulk material import dialog: pick a .csv/.xlsx, confirm the column mapping,
+Bulk material import dialog: pick a .csv/.xlsx/.xls, confirm the column mapping,
 preview what will change, then write it.
 
 The mapping UI exists because no two supplier sheets agree on headers. Guessing
@@ -220,7 +220,7 @@ class MaterialImportDialog(ScreenFittingDialog):
         self.resize(860, 640)
 
         intro = QLabel(
-            "Read materials from a .csv or .xlsx file. Check the column mapping "
+            "Read materials from a .csv, .xlsx or .xls file. Check the column mapping "
             "below before importing -- a misread oxide column changes every "
             "calculation that uses the material.",
             self,
@@ -358,7 +358,7 @@ class MaterialImportDialog(ScreenFittingDialog):
             self,
             "Choose a materials file",
             str(Path.home()),
-            "Spreadsheets and CSV (*.csv *.xlsx *.txt);;All files (*)",
+            "Spreadsheets and CSV (*.csv *.xlsx *.xls *.txt);;All files (*)",
         )
         if chosen:
             self.load_file(Path(chosen))

@@ -40,6 +40,7 @@ from core.test_records import (
     TEST_TYPES,
     TestRecord,
     add_record,
+    coe_unit_factor,
     coe_unit_matches,
     delete_record,
     format_record,
@@ -47,6 +48,8 @@ from core.test_records import (
     latest_measured_coe,
     latest_measured_coe_unit_problem,
     list_records,
+    measured_coe_conversion_note,
+    measured_coe_in_app_unit,
     summarize,
     test_type_description,
     test_type_label,
@@ -176,7 +179,7 @@ def main() -> int:
             )
         ),
     )
-    wrong_unit_problems = validate_record(
+    ppm_problems = validate_record(
         conn,
         record(
             recipe_id,
@@ -187,13 +190,43 @@ def main() -> int:
         ),
     )
     check(
-        "a measured COE in another unit is refused",
+        "a measured COE in ppm/°C is accepted",
+        ppm_problems == [],
+        str(ppm_problems),
+    )
+    six_scale_problems = validate_record(
+        conn,
+        record(
+            recipe_id,
+            test_type="measured_coe",
+            result="measured",
+            value=6.25,
+            unit="×10⁻⁶/°C",
+        ),
+    )
+    check(
+        "a measured COE in ×10⁻⁶/°C is accepted",
+        six_scale_problems == [],
+        str(six_scale_problems),
+    )
+    wrong_unit_problems = validate_record(
+        conn,
+        record(
+            recipe_id,
+            test_type="measured_coe",
+            result="measured",
+            value=62.5,
+            unit="in/in/°F",
+        ),
+    )
+    check(
+        "a measured COE in an unsupported unit is refused",
         any("unit" in problem.lower() and COE_UNIT in problem for problem in wrong_unit_problems),
         str(wrong_unit_problems),
     )
     check(
-        "the refusal names the required unit",
-        any(COE_UNIT in problem for problem in wrong_unit_problems),
+        "the refusal names the accepted units",
+        any(COE_UNIT in problem and "ppm/°C" in problem for problem in wrong_unit_problems),
         str(wrong_unit_problems),
     )
     variant_problems = validate_record(
@@ -213,7 +246,10 @@ def main() -> int:
     )
     check("the canonical COE unit is recognized", coe_unit_matches(COE_UNIT))
     check("a common COE unit spelling is recognized", coe_unit_matches("x10^-7/°C"))
-    check("a different expansion unit is not recognized", not coe_unit_matches("ppm/°C"))
+    check("ppm/°C is not the app's own COE scale", not coe_unit_matches("ppm/°C"))
+    check("ppm/°C converts by a factor of 10", coe_unit_factor("ppm/°C") == 10.0)
+    check("×10⁻⁶/°C converts by a factor of 10", coe_unit_factor("×10⁻⁶/°C") == 10.0)
+    check("an unsupported expansion unit has no factor", coe_unit_factor("in/in/°F") is None)
     check(
         "a negative measured value is refused",
         any("negative" in problem for problem in validate_record(conn, record(recipe_id, value=-1.0))),
@@ -327,17 +363,18 @@ def main() -> int:
         conn,
         record(lookup_recipe, date_tested="2026-04-01"),
     )
-    # Simulate a record imported before unit validation existed. It must not be
-    # treated as if it were in the app's COE unit.
-    conn.execute(
+    # A ppm/°C record may come from an older database or a lab sheet. It is
+    # converted to the app's scale, not skipped.
+    ppm_record_id = conn.execute(
         """
         INSERT INTO test_records
             (recipe_id, test_type, date_tested, result, value, unit, method, notes)
         VALUES (?, 'measured_coe', ?, 'measured', ?, ?, '', '')
         """,
         (lookup_recipe, "2026-05-01", 70.0, "ppm/°C"),
-    )
+    ).lastrowid
     conn.commit()
+    ppm_record = get_record(conn, ppm_record_id)
     linked = latest_measured_coe(conn, lookup_recipe, lookup_firing)
     check(
         "a measurement linked to the firing wins",
@@ -347,27 +384,63 @@ def main() -> int:
     fallback = latest_measured_coe(conn, lookup_recipe)
     check(
         "the newest measurement is the fallback",
-        fallback is not None and fallback.id == newer_measure,
-        f"{fallback.id if fallback else None} vs {newer_measure}",
+        fallback is not None and fallback.id == ppm_record_id,
+        f"{fallback.id if fallback else None} vs {ppm_record_id}",
+    )
+    check(
+        "a ppm/°C reading is converted to the app scale",
+        fallback is not None and measured_coe_in_app_unit(fallback) == 700.0,
+        str(measured_coe_in_app_unit(fallback) if fallback else None),
+    )
+    check(
+        "the conversion note says the reading was converted",
+        ppm_record is not None
+        and "converted from 70 ppm/°C" in measured_coe_conversion_note(ppm_record)
+        and "700" in measured_coe_conversion_note(ppm_record)
+        and COE_UNIT in measured_coe_conversion_note(ppm_record),
+        measured_coe_conversion_note(ppm_record) if ppm_record else "None",
     )
     check(
         "a non-measured test is not used as a COE",
         fallback is not None and fallback.test_type == "measured_coe",
         fallback.test_type if fallback else "None",
     )
+    ppm_summary = summarize(conn, lookup_recipe)
+    check(
+        "the summary shows the converted reading with a note",
+        ppm_summary.latest_coe == 700.0
+        and "converted from 70 ppm/°C" in ppm_summary.text(),
+        ppm_summary.text(),
+    )
     unit_problem = latest_measured_coe_unit_problem(conn, lookup_recipe)
     check(
-        "a newer reading in another unit is not used",
-        fallback is not None and fallback.id == newer_measure,
-        f"{fallback.id if fallback else None} vs {newer_measure}",
+        "a convertible reading is not reported as a unit problem",
+        unit_problem is None,
+        str(unit_problem),
     )
+    # An unsupported unit still cannot be compared and must not be used.
+    conn.execute(
+        """
+        INSERT INTO test_records
+            (recipe_id, test_type, date_tested, result, value, unit, method, notes)
+        VALUES (?, 'measured_coe', ?, 'measured', ?, ?, '', '')
+        """,
+        (lookup_recipe, "2026-06-01", 80.0, "in/in/°F"),
+    )
+    conn.commit()
     check(
-        "the ignored reading is reported",
-        unit_problem is not None and unit_problem.unit == "ppm/°C",
+        "an unsupported unit is still skipped by the lookup",
+        latest_measured_coe(conn, lookup_recipe).id == ppm_record_id,
+        str(latest_measured_coe(conn, lookup_recipe).id),
+    )
+    unit_problem = latest_measured_coe_unit_problem(conn, lookup_recipe)
+    check(
+        "the unsupported reading is reported",
+        unit_problem is not None and unit_problem.unit == "in/in/°F",
         str(unit_problem),
     )
     check(
-        "a newer wrong-unit reading is still reported beside the used measurement",
+        "a newer unsupported-unit reading is reported beside the used measurement",
         latest_measured_coe_unit_problem(conn, lookup_recipe, used_record=fallback) is not None,
     )
     newer_valid_id = add_record(
@@ -376,14 +449,14 @@ def main() -> int:
             lookup_recipe,
             test_type="measured_coe",
             result="measured",
-            date_tested="2026-06-01",
+            date_tested="2026-07-01",
             value=65.0,
             unit="×10⁻⁷/°C",
         ),
     )
     newer_valid = get_record(conn, newer_valid_id)
     check(
-        "the older wrong-unit record is not reported beside a newer valid one",
+        "the older unsupported-unit record is not reported beside a newer valid one",
         newer_valid is not None
         and latest_measured_coe(conn, lookup_recipe).id == newer_valid_id
         and latest_measured_coe_unit_problem(conn, lookup_recipe, used_record=newer_valid)
@@ -546,6 +619,27 @@ def main() -> int:
         "Pass \u00b7 0.4 mg/L" in valued_report,
         valued_report[valued_report.find("Pass") :][:40],
     )
+    ppm_report = physical_test_report_html(
+        dialog._recipe,
+        [
+            TestRecord(
+                id=None,
+                recipe_id=empty_recipe,
+                test_type="measured_coe",
+                date_tested="2026-12-11",
+                result="measured",
+                value=62.5,
+                unit="ppm/°C",
+                method="dilatometer",
+            )
+        ],
+    )
+    check(
+        "a ppm/°C COE report shows the converted value and note",
+        "converted to 625 ×10⁻⁷/°C" in ppm_report
+        and "converted from 62.5 ppm/°C" in ppm_report,
+        ppm_report[ppm_report.find("62.5") :][:240],
+    )
     check(
         "the report uses print sizes and spaced cells",
         "border-collapse: collapse" not in report
@@ -682,22 +776,68 @@ def main() -> int:
         )
         measured.close()
 
-        wrong_unit = TestRecordFormDialog(conn, empty_recipe)
-        wrong_unit.type_combo.setCurrentIndex(wrong_unit.type_combo.findData("measured_coe"))
-        wrong_unit.value_edit.setText("62.5")
-        wrong_unit.unit_edit.setText("ppm/°C")
-        wrong_unit._on_accept()
+        FakeBox.reset()
+        ppm_form = TestRecordFormDialog(conn, empty_recipe)
+        ppm_form.type_combo.setCurrentIndex(ppm_form.type_combo.findData("measured_coe"))
+        ppm_form.value_edit.setText("62.5")
+        ppm_form.unit_edit.setText("ppm/°C")
         check(
-            "a measured COE in another unit is not saved by the form",
-            wrong_unit.saved_record is None,
-            str(wrong_unit.saved_record),
+            "the form shows that ppm/°C will be converted",
+            not ppm_form.conversion_label.isHidden()
+            and "625" in ppm_form.conversion_label.text()
+            and "convert" in ppm_form.conversion_label.text().lower(),
+            ppm_form.conversion_label.text(),
+        )
+        ppm_form._on_accept()
+        ppm_saved = ppm_form.saved_record
+        check(
+            "a measured COE in ppm/°C is saved as recorded",
+            ppm_saved is not None
+            and ppm_saved.value == 62.5
+            and ppm_saved.unit == "ppm/°C"
+            and not FakeBox.warnings,
+            f"{ppm_saved} warnings={FakeBox.warnings}",
+        )
+        if ppm_saved is not None:
+            dialog.refresh()
+            check(
+                "the dialog summary shows the converted reading and note",
+                "625" in dialog.summary_label.text()
+                and "converted from 62.5 ppm/°C" in dialog.summary_label.text(),
+                dialog.summary_label.text(),
+            )
+            dialog.select_record(ppm_saved.id)
+            value_item = dialog.table.item(dialog.table.currentRow(), 3)
+            check(
+                "the table value tooltip says it was converted",
+                value_item is not None
+                and "converted from 62.5 ppm/°C" in value_item.toolTip(),
+                value_item.toolTip() if value_item is not None else "missing",
+            )
+            delete_record(conn, ppm_saved.id)
+            dialog.refresh()
+        ppm_form.close()
+
+        unsupported_form = TestRecordFormDialog(conn, empty_recipe)
+        unsupported_form.type_combo.setCurrentIndex(
+            unsupported_form.type_combo.findData("measured_coe")
+        )
+        unsupported_form.value_edit.setText("62.5")
+        unsupported_form.unit_edit.setText("in/in/°F")
+        unsupported_form._on_accept()
+        check(
+            "a measured COE in an unsupported unit is not saved by the form",
+            unsupported_form.saved_record is None,
+            str(unsupported_form.saved_record),
         )
         check(
-            "the form refusal names the required unit",
-            FakeBox.warnings and COE_UNIT in FakeBox.warnings[-1][1],
+            "the form refusal names the accepted units",
+            FakeBox.warnings
+            and COE_UNIT in FakeBox.warnings[-1][1]
+            and "ppm/°C" in FakeBox.warnings[-1][1],
             str(FakeBox.warnings),
         )
-        wrong_unit.close()
+        unsupported_form.close()
     finally:
         test_records_dialog.QMessageBox = original_box
 

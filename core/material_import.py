@@ -10,10 +10,10 @@ cone estimate computed from that material afterwards.
 
 Two deliberate constraints:
 
-* Standard library only. There is no openpyxl dependency here (and adding one
-  for a single import path would be a poor trade), so .xlsx is read directly:
-  an .xlsx is a zip of XML parts, and all this needs is the shared-string table
-  plus the first worksheet's cells.
+* Standard library only. There is no openpyxl or xlrd dependency here (and
+  adding one for a single import path would be a poor trade), so .xlsx is
+  read directly (a zip of XML parts) and .xls through core.xls_reader (an OLE2
+  compound document holding a BIFF8 workbook stream).
 * Nothing is written here. `read_table` / `guess_mapping` / `build_materials`
   produce values and a list of issues; `plan_import` decides what would be
   created or updated against the current library; `apply_plan` is the one
@@ -37,7 +37,7 @@ import zipfile
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 from xml.etree import ElementTree
 
 from core.inventory_ledger import record_stock_edit
@@ -47,6 +47,10 @@ from core.models import (
     list_inventory,
     list_materials,
     update_material,
+)
+from core.xls_reader import (
+    read_sheets as read_xls_sheets,
+    sheet_names as xls_sheet_names,
 )
 
 # Canonical oxide symbols a column header may name. FeO/MnO2/SO3 are included
@@ -152,7 +156,7 @@ class Table:
     source_name: str = ""
     first_row_number: int = 2  # spreadsheet row of rows[0]; 1 when there is no header
     title: str = ""  # a single title row above the header, when there is one
-    sheet_name: str = ""  # the worksheet this table came from, for .xlsx
+    sheet_name: str = ""  # the worksheet this table came from, for .xlsx/.xls
     available_sheets: list[str] = field(default_factory=list)
 
 
@@ -487,8 +491,41 @@ def _xlsx_date1904(archive: zipfile.ZipFile, names: set[str]) -> bool:
     return props is not None and props.get("date1904") in ("1", "true", "True")
 
 
-def _xlsx_sheet_rows(raw_rows: list[list[str]]) -> int:
-    return sum(1 for row in raw_rows if any(cell.strip() for cell in row))
+def _choose_table_sheet(
+    sheet_names: list[str],
+    load_rows: Callable[[str], list[list[str]]],
+    sheet: Optional[str],
+    kind: str,
+) -> tuple[list[list[str]], str, list[str]]:
+    """Read the requested sheet, or the first one that looks like a table."""
+    if not sheet_names:
+        raise ValueError(f"That .{kind} file has no worksheets")
+    if sheet is not None:
+        match = next((name for name in sheet_names if name == sheet), None)
+        if match is None:
+            match = next(
+                (name for name in sheet_names if name.casefold() == sheet.casefold()),
+                None,
+            )
+        if match is None:
+            raise ValueError(f"That .{kind} file has no worksheet named {sheet!r}")
+        choices = [match]
+    else:
+        choices = sheet_names
+    first_rows: list[list[str]] | None = None
+    first_name = sheet_names[0]
+    for name in choices:
+        rows = load_rows(name)
+        if first_rows is None:
+            first_rows, first_name = rows, name
+        width = max((len(row) for row in rows), default=0)
+        non_empty_cols = max(
+            (sum(1 for cell in row if cell.strip()) for row in rows), default=0
+        )
+        non_empty_rows = sum(1 for row in rows if any(cell.strip() for cell in row))
+        if width >= 2 and non_empty_cols >= 2 and non_empty_rows >= 2:
+            return rows, name, sheet_names
+    return first_rows or [], first_name, sheet_names
 
 
 def _xlsx_choose_sheet(path: Path, sheet: Optional[str]) -> tuple[list[list[str]], str, list[str]]:
@@ -499,49 +536,40 @@ def _xlsx_choose_sheet(path: Path, sheet: Optional[str]) -> tuple[list[list[str]
         raise ValueError("That file isn't a readable .xlsx workbook") from exc
     with archive:
         names = set(archive.namelist())
-        try:
-            sheets = _xlsx_sheet_paths(archive, names)
-        except ValueError:
-            raise
-        sheet_names = [name for name, _path in sheets]
-        if sheet is not None:
-            match = next((item for item in sheets if item[0] == sheet), None)
-            if match is None:
-                match = next(
-                    (item for item in sheets if item[0].casefold() == sheet.casefold()), None
-                )
-            if match is None:
-                raise ValueError(f"That .xlsx file has no worksheet named {sheet!r}")
-            choices = [match]
-        else:
-            choices = sheets
+        sheets = _xlsx_sheet_paths(archive, names)
+        sheet_paths = dict(sheets)
         shared = _xlsx_shared_strings(archive, names)
         date_styles = _xlsx_date_styles(archive, names)
         date1904 = _xlsx_date1904(archive, names)
-        first_rows: list[list[str]] | None = None
-        first_name = sheet_names[0]
-        for name, sheet_path in choices:
+
+        def load_rows(name: str) -> list[list[str]]:
             try:
-                rows = _read_xlsx_sheet(archive, sheet_path, shared, date_styles, date1904)
+                return _read_xlsx_sheet(
+                    archive, sheet_paths[name], shared, date_styles, date1904
+                )
             except (ElementTree.ParseError, KeyError, zipfile.BadZipFile, EOFError) as exc:
                 raise ValueError("That .xlsx file isn't a readable workbook") from exc
-            if first_rows is None:
-                first_rows, first_name = rows, name
-            width = max((len(row) for row in rows), default=0)
-            non_empty_cols = max(
-                (sum(1 for cell in row if cell.strip()) for row in rows), default=0
-            )
-            if width >= 2 and non_empty_cols >= 2 and _xlsx_sheet_rows(rows) >= 2:
-                return rows, name, sheet_names
-        if first_rows is None:
-            raise ValueError("That .xlsx file has no worksheets")
-        return first_rows, first_name, sheet_names
+
+        return _choose_table_sheet(
+            [name for name, _path in sheets], load_rows, sheet, "xlsx"
+        )
+
+
+def _xls_choose_sheet(path: Path, sheet: Optional[str]) -> tuple[list[list[str]], str, list[str]]:
+    """Read the requested .xls worksheet, or the first table-looking one."""
+    rows_by_name = {item.name: item.rows for item in read_xls_sheets(path)}
+    return _choose_table_sheet(
+        list(rows_by_name), rows_by_name.__getitem__, sheet, "xls"
+    )
 
 
 def list_sheets(path: Path | str) -> list[str]:
-    """Worksheet names of an .xlsx file, in workbook order; [] for other files."""
+    """Worksheet names of an .xlsx/.xls file, in workbook order; [] for other files."""
     path = Path(path)
-    if path.suffix.lower() != ".xlsx":
+    suffix = path.suffix.lower()
+    if suffix == ".xls":
+        return xls_sheet_names(path)
+    if suffix != ".xlsx":
         return []
     try:
         with zipfile.ZipFile(path) as archive:
@@ -555,14 +583,14 @@ def _looks_like_data_row(row: list[str]) -> bool:
 
 
 def read_table(path: Path | str, sheet: Optional[str] = None) -> Table:
-    """Read a .csv/.txt or .xlsx file into a Table.
+    """Read a .csv/.txt, .xlsx or .xls file into a Table.
 
     Blank leading rows are skipped. The first row with content is the header
     unless it contains a number, which means the table has no header row: all
     rows are then data and first_row_number is 1. A single-value row above a
-    real header (a merged title, for example) is kept as `title`. For .xlsx,
-    `sheet` picks a worksheet by name; with None the first worksheet that
-    looks like a table is used.
+    real header (a merged title, for example) is kept as `title`. For .xlsx
+    and .xls, `sheet` picks a worksheet by name; with None the first worksheet
+    that looks like a table is used.
     """
     path = Path(path)
     suffix = path.suffix.lower()
@@ -572,8 +600,10 @@ def read_table(path: Path | str, sheet: Optional[str] = None) -> Table:
         raw_rows = _read_csv(path)
     elif suffix == ".xlsx":
         raw_rows, sheet_name, sheet_names = _xlsx_choose_sheet(path, sheet)
+    elif suffix == ".xls":
+        raw_rows, sheet_name, sheet_names = _xls_choose_sheet(path, sheet)
     else:
-        raise ValueError("Only .csv and .xlsx files can be imported")
+        raise ValueError("Only .csv, .xlsx and .xls files can be imported")
     raw_rows = [[(cell or "").strip() for cell in row] for row in raw_rows]
     while raw_rows and not any(raw_rows[0]):
         raw_rows.pop(0)

@@ -18,7 +18,13 @@ from datetime import date
 from typing import Optional
 
 from core.print_html import pad_cells
-from core.test_records import summarize_records, test_type_label
+from core.test_records import (
+    COE_UNIT,
+    coe_unit_factor,
+    measured_coe_in_app_unit,
+    summarize_records,
+    test_type_label,
+)
 
 
 def _text(value: object, empty: str = "—") -> str:
@@ -31,7 +37,12 @@ def _value_text(record) -> str:
     if record.value is None:
         return "—"
     unit = str(record.unit or "").strip()
-    return html.escape(f"{record.value:g} {unit}".strip())
+    text = f"{record.value:g} {unit}".strip()
+    factor = coe_unit_factor(record.unit)
+    converted = measured_coe_in_app_unit(record)
+    if converted is not None and factor not in (None, 1.0):
+        text += f" (converted to {converted:g} {COE_UNIT})"
+    return html.escape(text)
 
 
 def physical_test_report_html(

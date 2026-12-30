@@ -20,29 +20,86 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Iterator, Optional
 
-# The one unit the fit check understands. A reading in another unit cannot be
-# compared with the engine's COE without a conversion, so it is never used.
+# The app's COE unit. A reading in ppm/°C (×10⁻⁶/°C) is on a scale ten
+# times larger per degree, so it is converted to this unit before use.
 COE_UNIT = "×10⁻⁷/°C"
 _COE_UNIT_NORMALIZED = "10-7/c"
+_PPM_COE_UNITS = {"10-6/c", "ppm/c", "ppm/k"}
+_SUPERSCRIPT_TRANSLATION = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
 
 
 def _normalize_coe_unit(unit: str) -> str:
-    """Normalize common spellings of the app's COE unit for comparison."""
-    text = str(unit or "").strip().casefold()
+    """Normalize common spellings of a COE unit for comparison."""
+    text = str(unit or "").strip().casefold().translate(_SUPERSCRIPT_TRANSLATION)
     text = (
         text.replace("×", "x")
         .replace("−", "-")
-        .replace("⁻⁷", "-7")
         .replace("^", "")
         .replace(" ", "")
     )
-    text = text.replace("degc", "c").replace("°c", "c")
+    text = (
+        text.replace("degc", "c")
+        .replace("°c", "c")
+        .replace("degk", "k")
+        .replace("°k", "k")
+    )
     return text.removeprefix("x")
+
+
+def coe_unit_factor(unit: str) -> Optional[float]:
+    """Multiplier from `unit` to the app's COE unit, or None if unsupported.
+
+    ppm/°C and ×10⁻⁶/°C are ten times the app's ×10⁻⁷/°C scale, so their
+    factor is 10. ppm/K has the same size per kelvin as ppm/°C.
+    """
+    normalized = _normalize_coe_unit(unit)
+    if normalized == _COE_UNIT_NORMALIZED:
+        return 1.0
+    if normalized in _PPM_COE_UNITS:
+        return 10.0
+    return None
 
 
 def coe_unit_matches(unit: str) -> bool:
     """True when `unit` means the same scale as `COE_UNIT`."""
-    return _normalize_coe_unit(unit) == _COE_UNIT_NORMALIZED
+    return coe_unit_factor(unit) == 1.0
+
+
+def measured_coe_in_app_unit(record: "TestRecord") -> Optional[float]:
+    """The recorded COE converted to the app's unit, or None if unusable."""
+    if record.test_type != "measured_coe" or record.value is None:
+        return None
+    value = float(record.value)
+    if not math.isfinite(value) or value <= 0:
+        return None
+    factor = coe_unit_factor(record.unit)
+    if factor is None:
+        return None
+    return value * factor
+
+
+def measured_coe_conversion_summary(record: "TestRecord") -> str:
+    """Short wording for a converted ppm/°C reading, or '' when not converted."""
+    if record.test_type != "measured_coe":
+        return ""
+    factor = coe_unit_factor(record.unit)
+    if factor is None or factor == 1.0 or record.value is None:
+        return ""
+    value = float(record.value)
+    if not math.isfinite(value) or value <= 0:
+        return ""
+    unit = str(record.unit or "").strip()
+    converted = value * factor
+    return (
+        f"converted from {value:g} {unit} to {converted:g} {COE_UNIT} "
+        "(ppm/°C = ×10⁻⁶/°C)"
+    )
+
+
+def measured_coe_conversion_note(record: "TestRecord") -> str:
+    """A plain sentence saying a measured COE was converted, or ''."""
+    summary = measured_coe_conversion_summary(record)
+    return f"Measured COE was {summary}." if summary else ""
 
 
 # Fixed test types, with a plain label and a one-line explanation. Keeping
@@ -77,7 +134,10 @@ TEST_TYPES: tuple[dict[str, str], ...] = (
     {
         "key": "measured_coe",
         "label": "Measured COE",
-        "description": f"A dilatometer reading in {COE_UNIT}, the app's COE unit.",
+        "description": (
+            f"A dilatometer reading in {COE_UNIT} or ppm/°C (×10⁻⁶/°C); "
+            "ppm/°C is converted automatically."
+        ),
     },
     {
         "key": "other",
@@ -164,16 +224,16 @@ def validate_record(conn: sqlite3.Connection, record: TestRecord) -> list[str]:
             problems.append("A measured COE needs a number.")
         elif not math.isfinite(record.value) or record.value <= 0:
             problems.append("A measured COE must be a real number greater than 0.")
-        if not coe_unit_matches(record.unit):
+        if coe_unit_factor(record.unit) is None:
             if str(record.unit or "").strip():
                 problem = (
-                    f"Measured COE must use {COE_UNIT}; the unit '{record.unit}' "
-                    "does not match, so this reading cannot be used in fit checks."
+                    f"Measured COE must use {COE_UNIT} or ppm/°C (×10⁻⁶/°C); "
+                    f"the unit '{record.unit}' cannot be used in fit checks."
                 )
             else:
                 problem = (
-                    f"Measured COE must use {COE_UNIT}; the unit is blank, so "
-                    "this reading cannot be used in fit checks."
+                    f"Measured COE must use {COE_UNIT} or ppm/°C (×10⁻⁶/°C); "
+                    "the unit is blank, so this reading cannot be used in fit checks."
                 )
             problems.append(problem)
     elif record.value is not None and (
@@ -275,10 +335,11 @@ def latest_measured_coe(
     A measurement from the firing being judged is the best evidence: it came
     from that tile. If none is linked, the newest measurement for the recipe is
     still better than no measurement, and the caller can say how old it is.
-    A record in another unit is skipped because it cannot be compared directly.
+    A ppm/°C record is usable because its value can be converted. A record in
+    an unsupported unit is skipped because it cannot be compared.
     """
     for record in _measured_coe_candidates(conn, recipe_id, firing_test_id):
-        if coe_unit_matches(record.unit):
+        if measured_coe_in_app_unit(record) is not None:
             return record
     return None
 
@@ -294,14 +355,15 @@ def latest_measured_coe_unit_problem(
     firing_test_id: Optional[int] = None,
     used_record: Optional[TestRecord] = None,
 ) -> Optional[TestRecord]:
-    """The newest measured COE whose unit the fit check cannot use, or None.
+    """The newest measured COE whose unit cannot be converted, or None.
 
-    When `used_record` is given, a wrong-unit record older than that
+    ppm/°C records are convertible and are not reported here. When
+    `used_record` is given, an unsupported-unit record older than that
     measurement is skipped. The fit check already uses a newer reading, so the
     old one must not be named in a warning.
     """
     for record in _measured_coe_candidates(conn, recipe_id, firing_test_id):
-        if not coe_unit_matches(record.unit):
+        if coe_unit_factor(record.unit) is None:
             if (
                 used_record is not None
                 and _record_recency(record) < _record_recency(used_record)
@@ -356,6 +418,7 @@ class TestSummary:
     inconclusive: int = 0
     latest_coe: Optional[float] = None
     latest_coe_date: str = ""
+    latest_coe_note: str = ""
 
     def text(self) -> str:
         if not self.total:
@@ -370,6 +433,8 @@ class TestSummary:
         if self.latest_coe is not None:
             suffix = f" on {self.latest_coe_date}" if self.latest_coe_date else ""
             parts.append(f"latest measured COE {self.latest_coe:g}{suffix}")
+            if self.latest_coe_note:
+                parts.append(self.latest_coe_note)
         return " · ".join(parts)
 
 
@@ -385,16 +450,14 @@ def summarize_records(records: list[TestRecord]) -> TestSummary:
         elif result == "inconclusive":
             summary.inconclusive += 1
     # list_records is newest first, so the first usable measured COE is the
-    # latest. A reading in another unit is left out: the summary does not
-    # print the unit, so showing it here would imply the app's COE scale.
+    # latest. A ppm/°C reading is shown converted to the app's COE scale, with
+    # a note; a reading in an unsupported unit is left out.
     for record in records:
-        if (
-            record.test_type == "measured_coe"
-            and record.value is not None
-            and coe_unit_matches(record.unit)
-        ):
-            summary.latest_coe = record.value
+        converted = measured_coe_in_app_unit(record)
+        if converted is not None:
+            summary.latest_coe = converted
             summary.latest_coe_date = record.date_tested
+            summary.latest_coe_note = measured_coe_conversion_note(record)
             break
     return summary
 
@@ -410,4 +473,7 @@ def format_record(record: TestRecord) -> str:
         pieces.append(record.result.capitalize())
     if record.value is not None:
         pieces.append(f"{record.value:g} {record.unit}".strip())
+    conversion_note = measured_coe_conversion_note(record)
+    if conversion_note:
+        pieces.append(conversion_note)
     return " · ".join(piece for piece in pieces if piece)

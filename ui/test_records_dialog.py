@@ -10,6 +10,7 @@ a test can be read back in the way the studio actually ran it.
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -45,10 +46,12 @@ from core.test_records import (
     TEST_TYPES,
     TestRecord,
     add_record,
+    coe_unit_factor,
     delete_record,
     format_record,
     get_record,
     list_records,
+    measured_coe_conversion_note,
     summarize_records,
     test_type_description,
     test_type_label,
@@ -120,8 +123,16 @@ class TestRecordFormDialog(ScreenFittingDialog):
         self.unit_edit = QLineEdit(self)
         self.unit_edit.setPlaceholderText(f"e.g. cycles, % loss, {COE_UNIT}")
         self.unit_edit.setToolTip(
-            f"For a measured COE, use {COE_UNIT}; another unit is refused."
+            f"For a measured COE, use {COE_UNIT} or ppm/°C (×10⁻⁶/°C); "
+            "ppm/°C is converted automatically."
         )
+
+        self.conversion_label = QLabel(self)
+        self.conversion_label.setWordWrap(True)
+        self.conversion_label.setStyleSheet("color: #555; font-size: 11px;")
+        self.conversion_label.setVisible(False)
+        self.value_edit.textChanged.connect(self._update_conversion_note)
+        self.unit_edit.textChanged.connect(self._update_conversion_note)
 
         self.method_edit = QLineEdit(self)
         self.method_edit.setPlaceholderText("how the test was run")
@@ -160,6 +171,7 @@ class TestRecordFormDialog(ScreenFittingDialog):
         form.addRow("Result", self.result_combo)
         form.addRow("Measured value", self.value_edit)
         form.addRow("Unit", self.unit_edit)
+        form.addRow("", self.conversion_label)
         form.addRow("Method", self.method_edit)
         form.addRow("Linked firing", self.firing_combo)
         form.addRow("Notes", self.notes_edit)
@@ -184,6 +196,30 @@ class TestRecordFormDialog(ScreenFittingDialog):
                 self.result_combo.setCurrentIndex(index)
             if not self.unit_edit.text().strip():
                 self.unit_edit.setText(COE_UNIT)
+        self._update_conversion_note()
+
+    def _update_conversion_note(self) -> None:
+        """Show the converted value when a measured COE uses ppm/°C."""
+        value = self._value()
+        factor = coe_unit_factor(self.unit_edit.text().strip())
+        if (
+            self.type_combo.currentData() == "measured_coe"
+            and value is not None
+            and math.isfinite(value)
+            and value > 0
+            and factor is not None
+            and factor != 1.0
+        ):
+            converted = value * factor
+            self.conversion_label.setText(
+                f"Will save {value:g} {self.unit_edit.text().strip()} and use "
+                f"the converted value {converted:g} {COE_UNIT} in fit checks "
+                "(ppm/°C = ×10⁻⁶/°C)."
+            )
+            self.conversion_label.setVisible(True)
+        else:
+            self.conversion_label.setText("")
+            self.conversion_label.setVisible(False)
 
     def _value(self) -> Optional[float]:
         text = self.value_edit.text().strip()
@@ -365,11 +401,14 @@ class TestRecordsDialog(ScreenFittingDialog):
                 firings.get(record.firing_test_id, "—") if record.firing_test_id else "—",
                 record.notes or "—",
             ]
+            conversion_note = measured_coe_conversion_note(record)
             for column, text in enumerate(values):
                 cell = QTableWidgetItem(text)
                 if column == 0:
                     cell.setData(Qt.ItemDataRole.UserRole, record.id)
                     cell.setToolTip(format_record(record))
+                elif column == 3 and conversion_note:
+                    cell.setToolTip(f"{text} — {conversion_note}")
                 self.table.setItem(row, column, cell)
 
         compact_table(

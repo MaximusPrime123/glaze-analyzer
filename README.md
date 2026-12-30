@@ -1311,8 +1311,9 @@ entry**: pick a compound (whiting, dolomite, borax, boric acid, zircon, talc,
 wollastonite and ten more), enter a percentage, and `core/chemistry/
 compound_oxides.py` converts it to oxides + LOI from molar masses -- the most
 common way a hand-entered analysis goes wrong. Materials can also be **imported
-from CSV or XLSX** with a column-mapping preview (`core/material_import.py`
-reads both with the standard library, including the bundled
+from CSV, XLSX or XLS** with a column-mapping preview (`core/material_import.py`
+reads all three with the standard library -- `.xls` through `core/xls_reader.py`
+for Excel 97-2003 BIFF8 workbooks -- including the bundled
 `Ceramic_materials.xlsx`), and **Tools -> Import the bundled material list...**
 opens that bundled file in the same preview (optional; nothing is added until
 Import is pressed, and the change can be undone). The bundled import maps its
@@ -1357,10 +1358,12 @@ Materials are **merged** when the same material was entered twice: recipe rows
 re-point, aliases combine, inventory is summed only when the units match, all
 in one transaction (`core/material_merge.py`). The import suites also read
 workbooks saved by Microsoft Excel (`tests/fixtures/materials_excel.xlsx` and
-`recipes_excel.xlsx`), so the reader is tested on Excel's own shared strings
-and styles, not only on test-built files. A material with no oxide analysis
-triggers a visible warning on the recipe editor and the Chemistry page, and
-the Chemistry warning list names it, so an incomplete result is not mistaken
+`recipes_excel.xlsx`), so the .xlsx reader is tested on Excel's own shared
+strings and styles, plus Excel 97-2003 `.xls` fixtures (`materials_excel.xls`,
+`recipes_excel.xls` and `materials_features.xls`). A material with no oxide
+analysis triggers a visible warning on the recipe editor and the Chemistry
+page, and the Chemistry warning list names it, so an incomplete result is not
+mistaken
 for a complete one. Each warning has a button for each unanalysed material
 that opens the material editor for it. A second warning names any used material
 whose oxides plus LOI do not add up to about 100%, so a typo in an analysis is
@@ -1701,10 +1704,13 @@ both values, and the firing-history warning uses the measured value when it
 decides whether a recorded failure was unexpected. The Physical Tests dialog
 shows the latest measured COE beside the current estimate. A
 measurement linked to the firing is preferred; an older or unlinked one is
-still used, with a note that says where it came from. A measured COE must use
-×10⁻⁷/°C. A record in another unit is refused when it is saved, and a record
-from an older database or an imported archive with another unit is ignored by
-the fit check, which names the rejected unit.
+still used, with a note that says where it came from. A measured COE can use
+×10⁻⁷/°C, the app's unit, or ppm/°C (×10⁻⁶/°C). A ppm/°C reading is converted
+(×10) to ×10⁻⁷/°C for the fit check, the Physical Tests summary and report,
+and the fit table tooltip; each place notes that it was converted. A record
+with an unsupported unit is refused when it is saved, and a record from an
+older database or an imported archive with an unsupported unit is ignored by
+the fit check, which names the rejected unit and the accepted units.
 
 New suites: `verify_limits` (54 checks), `verify_target_solver_ui` (31),
 `verify_schedule_library` (38), `verify_test_records` (76), `verify_projects`
@@ -2417,7 +2423,7 @@ field with the older and the newer value, and the old one-line diff is built
 from the same rows so the two cannot disagree. A firing photo takes a caption
 and moves earlier or later inside its own test (schema 16,
 `firing_tests.photo_captions`, keyed by photo path so a caption follows its
-photo). **Import a table...** reads a recipe out of a CSV or XLSX sheet,
+photo). **Import a table...** reads a recipe out of a CSV, XLSX or XLS sheet,
 reusing `core.material_import.read_table`: a table without a header row is read
 from row 1 and its columns are guessed from the numbers and text, a merged
 title becomes the recipe name, date cells show as dates, and a workbook with
@@ -2555,7 +2561,7 @@ filled analysis with its source's verified flag, and adds one undo point.
 The preview now shows the current analysis beside the new one, and a flagged
 material is never used as a source for another fill.
 
-All 5726 automated checks pass across 96 suites.
+All 5764 automated checks pass across 96 suites.
 
 ## Not built yet / known limitations
 
@@ -2569,9 +2575,11 @@ deleting an existing material's chemistry data has an edit flow
 (Materials Database tab); editing/deleting a *firing test* or a *clay body test* does too.
 
 The eighteen-item pass above removed most of the remaining list. What is
-still deliberately missing: the reader does not open old `.xls` files or pick
-several worksheets from one workbook at once (it reads one sheet per import,
-automatically the first with a table and otherwise from a picker); a recipe
+still deliberately missing: the reader opens one worksheet per import
+(automatically the first with a table, otherwise from a picker) and does not
+pick several at once; `.xls` support covers Excel 97-2003 (BIFF8) and refuses
+Excel 95 or earlier BIFF5/7 files, encrypted workbooks and non-worksheet
+sheets; a recipe
 table needs two columns, and an unusual layout is fixed by picking the material
 and amount columns rather than by mapping every column; desktop-to-
 phone export writes a file the user sends themselves, because there is no

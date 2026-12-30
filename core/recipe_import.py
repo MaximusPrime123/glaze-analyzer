@@ -328,7 +328,7 @@ def parse_recipe_text(text: str) -> ParsedRecipe:
 #
 # A recipe saved as a spreadsheet has the same two facts a pasted recipe has:
 # a material name and an amount. Reading the file is core.material_import's
-# job (it already reads .csv and .xlsx with no third-party library), and the
+# job (it already reads .csv, .xlsx and .xls with no third-party library), and the
 # two chosen columns become the same ParsedRecipe the paste parser produces,
 # so the dialog's preview, material matching and save path stay unchanged.
 
@@ -484,7 +484,7 @@ def parse_recipe_file(
     recipe_name: Optional[str] = None,
     sheet: Optional[str] = None,
 ) -> tuple[Table, tuple[int, int], ParsedRecipe]:
-    """Read a .csv/.xlsx recipe table and parse it.
+    """Read a .csv/.xlsx/.xls recipe table and parse it.
 
     Returns the table, the columns used and the parsed recipe, so the caller
     can show the column choice and re-parse when the user changes it. Raises

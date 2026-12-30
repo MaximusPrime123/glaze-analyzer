@@ -48,6 +48,8 @@ from core.test_records import (
     COE_UNIT,
     latest_measured_coe,
     latest_measured_coe_unit_problem,
+    measured_coe_conversion_note,
+    measured_coe_in_app_unit,
 )
 
 # Defect names are free text (the dialog offers Crazing among checkboxes and
@@ -101,6 +103,7 @@ class PredictedRisk:
     measured_date: str = ""
     measured_unit: str = ""
     measured_method: str = ""
+    measured_conversion_note: str = ""
     coe_basis: str = BASIS_NONE
     warnings: list[str] = field(default_factory=list)
 
@@ -232,17 +235,19 @@ def predicted_risk(conn: sqlite3.Connection, firing_test: FiringTest) -> Predict
         risk.warnings.append(revision_note)
     risk.estimated_coe = coe
     measured = latest_measured_coe(conn, firing_test.recipe_id, firing_test.id)
+    measured_value = (
+        measured_coe_in_app_unit(measured) if measured is not None else None
+    )
     used_coe = coe
-    if measured is not None:
-        risk.measured_coe = float(measured.value)
+    if measured is not None and measured_value is not None:
+        risk.measured_coe = measured_value
         risk.measured_date = measured.date_tested
-        risk.measured_unit = measured.unit
+        risk.measured_unit = COE_UNIT
         risk.measured_method = measured.method
+        risk.measured_conversion_note = measured_coe_conversion_note(measured)
         used_coe = risk.measured_coe
         risk.coe_basis = BASIS_MEASURED
-        measured_text = f"{risk.measured_coe:g}"
-        if risk.measured_unit:
-            measured_text += f" {risk.measured_unit}"
+        measured_text = f"{risk.measured_coe:g} {COE_UNIT}"
         if risk.measured_date:
             measured_text += f" from {risk.measured_date}"
         if coe is None:
@@ -259,6 +264,8 @@ def predicted_risk(conn: sqlite3.Connection, firing_test: FiringTest) -> Predict
             message += " The measurement is not linked to a firing."
         elif measured.firing_test_id != firing_test.id:
             message += " The measurement was recorded on a different firing."
+        if risk.measured_conversion_note:
+            message += " " + risk.measured_conversion_note
         risk.warnings.append(message)
     elif coe is not None:
         risk.coe_basis = BASIS_ESTIMATED
@@ -281,8 +288,8 @@ def predicted_risk(conn: sqlite3.Connection, firing_test: FiringTest) -> Predict
         when = f" on {unit_problem.date_tested}" if unit_problem.date_tested else ""
         newer = "A newer measured COE" if measured is not None else "A measured COE"
         risk.warnings.append(
-            f"{newer} recorded{when} uses {shown}, not {COE_UNIT}, so it "
-            "was not used in this fit check."
+            f"{newer} recorded{when} uses {shown}, not {COE_UNIT} or ppm/°C "
+            "(×10⁻⁶/°C), so it was not used in this fit check."
         )
 
     body: Optional[ClayBody] = None

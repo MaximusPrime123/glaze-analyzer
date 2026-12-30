@@ -749,6 +749,11 @@ tests, thermal shock cycles, dishwasher cycles, and whatever else you define.
 out. Use it for the slow evidence that a glaze is food safe or durable in
 service.
 
+**Measured COE.** Choose **Measured COE** in **Add test…** for a dilatometer
+reading. Enter the value in ×10⁻⁷/°C or ppm/°C (×10⁻⁶/°C). A ppm/°C value is
+converted (×10) to ×10⁻⁷/°C for the fit check. The form, the test summary,
+the fit warning and the fit table tooltip say that it was converted.
+
 **Tools → Test curves…** plots shrinkage and absorption against cone, for a
 recipe or a clay body, from your recorded tests. Use it to see a trend rather
 than a single number.
@@ -840,7 +845,8 @@ the analysis. To confirm one, edit it and tick **Verified**. That flag is what
 the audit screen looks at.
 
 **Tools → Import materials from a file…** brings in a list of materials from a
-spreadsheet or CSV. It previews what it will add and what it will skip. A
+spreadsheet (`.xlsx` or Excel 97-2003 `.xls`) or CSV. It previews what it will
+add and what it will skip. A
 workbook with more than one worksheet shows a **Worksheet** picker. If no
 header names a Name column, the program guesses the first column that holds
 text as Name. Check the mapping before you press Import. A preview line shows
@@ -1047,7 +1053,8 @@ you had open is not touched.
 **File → Import recipe from text…** or **Ctrl+I**.
 
 1. Paste the recipe, or press **Open a file…**. To read a table from a
-   spreadsheet, press **Import a table…**: the program picks the material and
+   spreadsheet (`.xlsx` or Excel 97-2003 `.xls`), press **Import a table…**:
+   the program picks the material and
    amount columns from the header row, and the **Material column** and **Amount
    column** lists change the pick. Amounts may carry a unit or a comma: `25`,
    `25%`, `250 g`, `0.5 kg`, `4 oz`, `1,250`.

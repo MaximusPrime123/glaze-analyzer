@@ -333,15 +333,15 @@ try:
             firing_test_id=measured_firing_id,
         ),
     )
-    # A wrong-unit record can still arrive from an older database or an archive
-    # import. It must never be read as if it were in the app's COE unit.
+    # An unsupported-unit record can still arrive from an older database or an
+    # archive import. It must never be read as if it were in the app's COE unit.
     conn.execute(
         """
         INSERT INTO test_records
             (recipe_id, test_type, date_tested, result, value, unit, method, notes)
         VALUES (?, 'measured_coe', ?, 'measured', ?, ?, '', '')
         """,
-        (measured_recipe_id, "2026-03-06", 200.0, "ppm/°C"),
+        (measured_recipe_id, "2026-03-06", 200.0, "in/in/°F"),
     )
     conn.commit()
     measured_risk = predicted_risk(conn, measured_firing)
@@ -386,13 +386,16 @@ try:
         outcome_matches(measured_risk, ["Crazing"]),
     )
     check(
-        "a wrong-unit reading leaves the valid measurement in use",
+        "an unsupported-unit reading leaves the valid measurement in use",
         abs(measured_risk.coe - measured_value) < 1e-9,
         f"{measured_risk.coe} vs {measured_value}",
     )
     check(
-        "the warning names the ignored unit",
-        any("ppm/°C" in warning and "not used" in warning for warning in measured_risk.warnings),
+        "the warning names the ignored unit and the accepted units",
+        any(
+            "in/in/°F" in warning and "not used" in warning and "ppm/°C" in warning
+            for warning in measured_risk.warnings
+        ),
         str(measured_risk.warnings),
     )
     warnings_after = body_warnings(conn, measured_recipe_id, measured_body_id)
@@ -402,6 +405,63 @@ try:
         and not any("even though" in warning for warning in warnings_after),
         str(warnings_after),
     )
+
+    print("== a ppm/°C measurement is converted, not ignored ==")
+    ppm_value = measured_value
+    add_record(
+        conn,
+        TestRecord(
+            id=None,
+            recipe_id=measured_recipe_id,
+            test_type="measured_coe",
+            date_tested="2026-03-07",
+            result="measured",
+            value=ppm_value / 10.0,
+            unit="ppm/°C",
+            method="dilatometer",
+            firing_test_id=measured_firing_id,
+        ),
+    )
+    converted_risk = predicted_risk(conn, measured_firing)
+    check(
+        "a ppm/°C measurement is converted and used",
+        converted_risk.coe_basis == BASIS_MEASURED
+        and abs(converted_risk.coe - ppm_value) < 1e-9,
+        f"basis={converted_risk.coe_basis} coe={converted_risk.coe} expected={ppm_value}",
+    )
+    check(
+        "the warning says the ppm/°C reading was converted",
+        any(
+            "converted from" in warning
+            and "ppm/°C" in warning
+            and f"{ppm_value:g}" in warning
+            for warning in converted_risk.warnings
+        ),
+        str(converted_risk.warnings),
+    )
+    check(
+        "the measured value carries the conversion note",
+        "converted from" in converted_risk.measured_conversion_note
+        and "ppm/°C" in converted_risk.measured_conversion_note,
+        converted_risk.measured_conversion_note,
+    )
+    check(
+        "the table names the converted measured value",
+        format_coe_used(converted_risk) == f"measured {ppm_value:g}",
+        format_coe_used(converted_risk),
+    )
+    conversion_panel = FitRecordPanel()
+    conversion_panel.set_context(conn, measured_recipe_id)
+    conversion_item = conversion_panel.table.item(0, 2)
+    check(
+        "the panel tooltip notes the ppm/°C conversion",
+        conversion_item is not None
+        and "converted from" in conversion_item.toolTip()
+        and "ppm/°C" in conversion_item.toolTip(),
+        conversion_item.toolTip() if conversion_item is not None else "missing",
+    )
+    conversion_panel.close()
+
     replacement_value = estimated + 30.0
     add_record(
         conn,
@@ -424,8 +484,11 @@ try:
         f"{replacement_risk.coe} vs {replacement_value}",
     )
     check(
-        "the old wrong-unit record is not named when a newer valid reading is used",
-        not any("ppm/°C" in warning for warning in replacement_risk.warnings),
+        "the old converted record is not named when a newer valid reading is used",
+        not any(
+            "ppm/°C" in warning or "converted from" in warning
+            for warning in replacement_risk.warnings
+        ),
         str(replacement_risk.warnings),
     )
 
