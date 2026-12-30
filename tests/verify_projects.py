@@ -23,7 +23,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from core import models, projects
@@ -273,6 +274,109 @@ def run() -> bool:
 
     dialog.close()
     app.processEvents()
+
+    print("== projects: close guard ==")
+
+    def show_dirty_project_dialog() -> ProjectsDialog:
+        new_dialog = ProjectsDialog(conn2)
+        new_dialog.show()
+        app.processEvents()
+        new_dialog.name_edit.setText("Unsaved rename")
+        return new_dialog
+
+    close_dialog = show_dirty_project_dialog()
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as asked:
+        closed = close_dialog.close()
+    app.processEvents()
+    check(
+        "the window close asks about unsaved edits",
+        asked.called and not closed and close_dialog.isVisible(),
+        f"asked={asked.called} closed={closed} visible={close_dialog.isVisible()}",
+    )
+    check(
+        "answering No to the window close keeps the edits",
+        close_dialog.name_edit.text() == "Unsaved rename",
+        close_dialog.name_edit.text(),
+    )
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as asked:
+        closed = close_dialog.close()
+    app.processEvents()
+    check(
+        "answering Yes to the window close closes the dialog",
+        asked.called and closed and not close_dialog.isVisible(),
+        f"asked={asked.called} closed={closed} visible={close_dialog.isVisible()}",
+    )
+
+    button_dialog = show_dirty_project_dialog()
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as asked:
+        button_dialog.close_btn.click()
+    app.processEvents()
+    check(
+        "the Close button asks about unsaved edits",
+        asked.called and button_dialog.isVisible(),
+        f"asked={asked.called} visible={button_dialog.isVisible()}",
+    )
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as asked:
+        button_dialog.close_btn.click()
+    app.processEvents()
+    check(
+        "answering Yes to the Close button closes the dialog",
+        asked.called and not button_dialog.isVisible(),
+        f"asked={asked.called} visible={button_dialog.isVisible()}",
+    )
+
+    escape_dialog = show_dirty_project_dialog()
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as asked:
+        QTest.keyClick(escape_dialog, Qt.Key.Key_Escape)
+    app.processEvents()
+    check(
+        "Escape asks about unsaved edits",
+        asked.called
+        and escape_dialog.isVisible()
+        and escape_dialog.name_edit.text() == "Unsaved rename",
+        f"asked={asked.called} visible={escape_dialog.isVisible()} text={escape_dialog.name_edit.text()!r}",
+    )
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as asked:
+        QTest.keyClick(escape_dialog, Qt.Key.Key_Escape)
+    app.processEvents()
+    check(
+        "answering Yes to Escape closes the dialog",
+        asked.called and not escape_dialog.isVisible(),
+        f"asked={asked.called} visible={escape_dialog.isVisible()}",
+    )
+
+    modal_dialog = ProjectsDialog(conn2)
+    modal_dialog.name_edit.setText("Unsaved modal rename")
+    question_calls: list[str] = []
+    visible_when_asked: list[bool] = []
+
+    def modal_answer(*_args, **_kwargs):
+        question_calls.append("asked")
+        visible_when_asked.append(modal_dialog.isVisible())
+        return (
+            QMessageBox.StandardButton.No
+            if len(question_calls) == 1
+            else QMessageBox.StandardButton.Yes
+        )
+
+    QTimer.singleShot(50, modal_dialog.close)
+    QTimer.singleShot(200, modal_dialog.close)
+    with patch.object(QMessageBox, "question", side_effect=modal_answer):
+        result = modal_dialog.exec()
+    app.processEvents()
+    check(
+        "a modal close asks before closing each time",
+        len(question_calls) == 2 and visible_when_asked == [True, True],
+        f"asks={len(question_calls)} visible={visible_when_asked}",
+    )
+    check(
+        "answering No keeps the modal dialog open, and Yes closes it",
+        result == 0
+        and not modal_dialog.isVisible()
+        and modal_dialog.name_edit.text() == "Unsaved modal rename",
+        f"result={result} visible={modal_dialog.isVisible()} "
+        f"text={modal_dialog.name_edit.text()!r}",
+    )
 
     print()
     print(f"{len(PASS)} passed, {len(FAIL)} failed")

@@ -48,6 +48,48 @@ DEFAULT_OXIDE_WEIGHT_MINOR = 0.3
 TINY_WEIGHT_PCT_CUTOFF = 0.05  # weight-% below which a material is dropped from the reported recipe
 UNREACHABLE_RELATIVE_ERROR = 0.25  # 25% relative miss on a supplied oxide is flagged as a poor match
 
+# Combined targets the published limit tables and potters use. KNaO is the
+# shared R2O bucket: its target is the sum of the K2O and Na2O UMF values, so
+# any mix of potassium and sodium sources can meet it.
+KNAO = "KNaO"
+COMPOSITE_OXIDES: dict[str, tuple[str, ...]] = {KNAO: ("K2O", "Na2O")}
+
+
+def _target_molecular_weight(oxide: str) -> Optional[float]:
+    """Molar mass for a target oxide; combined targets use the mean of their parts."""
+    components = COMPOSITE_OXIDES.get(oxide)
+    if components is None:
+        return ref.MOLECULAR_WEIGHTS.get(oxide)
+    weights = [
+        ref.MOLECULAR_WEIGHTS[part]
+        for part in components
+        if part in ref.MOLECULAR_WEIGHTS
+    ]
+    return sum(weights) / len(weights) if weights else None
+
+
+def _target_is_supplied(oxide: str, supplied_oxides: set[str]) -> bool:
+    components = COMPOSITE_OXIDES.get(oxide)
+    if components is not None:
+        return any(part in supplied_oxides for part in components)
+    return oxide in supplied_oxides
+
+
+def _default_oxide_weight(oxide: str) -> float:
+    flux_like = oxide in COMPOSITE_OXIDES or ref.oxide_role(oxide) in (
+        "flux",
+        "r2o3",
+        "ro2",
+    )
+    return DEFAULT_OXIDE_WEIGHT_PRIMARY if flux_like else DEFAULT_OXIDE_WEIGHT_MINOR
+
+
+def _is_flux_target(oxide: str) -> bool:
+    components = COMPOSITE_OXIDES.get(oxide)
+    if components is not None:
+        return any(ref.oxide_role(part) == "flux" for part in components)
+    return ref.oxide_role(oxide) == "flux"
+
 
 @dataclass
 class OxideFit:
@@ -78,7 +120,7 @@ def _target_wt_pct_from_umf(target_umf: dict[str, float]) -> dict[str, float]:
     normalization), this recovers the correct relative composition."""
     weighted = {}
     for oxide, umf_val in target_umf.items():
-        mw = ref.MOLECULAR_WEIGHTS.get(oxide)
+        mw = _target_molecular_weight(oxide)
         if mw is None or not math.isfinite(umf_val) or umf_val <= 0:
             continue
         weighted[oxide] = umf_val * mw
@@ -159,6 +201,16 @@ def solve_formulation(
             "Ignored target value(s) that are zero, negative, NaN or infinite: "
             f"{', '.join(sorted(dropped_targets))}"
         )
+    for composite, components in COMPOSITE_OXIDES.items():
+        if composite in target_umf:
+            separate = [oxide for oxide in components if oxide in target_umf]
+            if separate:
+                result.warnings.append(
+                    f"{composite} already combines {' + '.join(components)}; "
+                    f"ignored the separate {', '.join(separate)} target(s)."
+                )
+                for oxide in separate:
+                    target_umf.pop(oxide, None)
 
     target_wt_pct = _target_wt_pct_from_umf(target_umf)
     if not target_wt_pct:
@@ -176,12 +228,7 @@ def solve_formulation(
 
     weights = dict(oxide_weights) if oxide_weights else {}
     for ox in oxide_universe:
-        weights.setdefault(
-            ox,
-            DEFAULT_OXIDE_WEIGHT_PRIMARY
-            if ref.oxide_role(ox) in ("flux", "r2o3", "ro2")
-            else DEFAULT_OXIDE_WEIGHT_MINOR,
-        )
+        weights.setdefault(ox, _default_oxide_weight(ox))
 
     # Flag oxides the target wants that literally no available material
     # supplies -- the solver can't invent them, so surface this up front
@@ -190,16 +237,81 @@ def solve_formulation(
         ox for oxides in effective_oxides for ox, pct in oxides.items() if pct > 0
     }
     for ox, target_pct in target_wt_pct.items():
-        if target_pct > 0.5 and ox not in supplied_oxides:
+        if target_pct > 0.5 and not _target_is_supplied(ox, supplied_oxides):
             result.unreachable_oxides.append(ox)
 
-    def objective(w_pct: np.ndarray) -> float:
-        achieved = _achieved_wt_pct(w_pct, available_materials, effective_oxides)
-        err = 0.0
-        for ox in oxide_universe:
-            diff = achieved.get(ox, 0.0) - target_wt_pct.get(ox, 0.0)
-            err += weights[ox] * diff * diff
-        return err
+    if any(ox in COMPOSITE_OXIDES for ox in target_umf):
+        # The weight-% approximation cannot express a combined KNaO target:
+        # K2O and Na2O carry different masses per mole, so their sum has no
+        # single weight target until a recipe picks the K/Na split. Compare
+        # flux-normalized UMF values instead; then K2O + Na2O is exact.
+        target_flux_total = sum(
+            value
+            for oxide, value in target_umf.items()
+            if _is_flux_target(oxide)
+        )
+        normalizer = target_flux_total if target_flux_total > 0 else 1.0
+        target_umf_scaled = {
+            oxide: value / normalizer for oxide, value in target_umf.items()
+        }
+        component_oxides = {
+            part
+            for oxide in target_umf
+            if oxide in COMPOSITE_OXIDES
+            for part in COMPOSITE_OXIDES[oxide]
+        }
+        oxide_mw = {ox: ref.MOLECULAR_WEIGHTS.get(ox) for ox in oxide_universe}
+        flux_universe = {
+            ox for ox in oxide_universe if ref.oxide_role(ox) == "flux"
+        }
+
+        def achieved_umf_values(w_pct: np.ndarray) -> Optional[dict[str, float]]:
+            raw: dict[str, float] = defaultdict(float)
+            for j, oxides in enumerate(effective_oxides):
+                wf = w_pct[j] / 100.0
+                if wf <= 0:
+                    continue
+                for oxide, pct in oxides.items():
+                    raw[oxide] += wf * pct
+            moles = {
+                oxide: mass / oxide_mw[oxide]
+                for oxide, mass in raw.items()
+                if oxide_mw.get(oxide)
+            }
+            flux_total = sum(moles.get(oxide, 0.0) for oxide in flux_universe)
+            if flux_total <= 0:
+                return None
+            values = {
+                oxide: moles.get(oxide, 0.0) / flux_total
+                for oxide in oxide_universe
+            }
+            for composite, components in COMPOSITE_OXIDES.items():
+                if composite in values:
+                    values[composite] = sum(
+                        values.get(part, 0.0) for part in components
+                    )
+            return values
+
+        def objective(w_pct: np.ndarray) -> float:
+            achieved = achieved_umf_values(w_pct)
+            if achieved is None:
+                return 1e12
+            err = 0.0
+            for ox in oxide_universe:
+                if ox in component_oxides:
+                    continue
+                diff = achieved.get(ox, 0.0) - target_umf_scaled.get(ox, 0.0)
+                err += weights[ox] * diff * diff
+            return err
+    else:
+
+        def objective(w_pct: np.ndarray) -> float:
+            achieved = _achieved_wt_pct(w_pct, available_materials, effective_oxides)
+            err = 0.0
+            for ox in oxide_universe:
+                diff = achieved.get(ox, 0.0) - target_wt_pct.get(ox, 0.0)
+                err += weights[ox] * diff * diff
+            return err
 
     constraints = [{"type": "eq", "fun": lambda w: np.sum(w) - 100.0}]
     bounds = [(0.0, 100.0)] * n
@@ -217,6 +329,10 @@ def solve_formulation(
     affinity = np.zeros(n)
     for j, oxides in enumerate(effective_oxides):
         score = sum(oxides.get(ox, 0.0) * weights.get(ox, 0.0) * target_wt_pct.get(ox, 0.0) for ox in oxide_universe)
+        for composite, components in COMPOSITE_OXIDES.items():
+            if composite in target_wt_pct:
+                supplied = sum(oxides.get(part, 0.0) for part in components)
+                score += supplied * weights.get(composite, 0.0) * target_wt_pct[composite]
         affinity[j] = max(score, 0.0)
     if affinity.sum() > 0:
         init_guesses.append(affinity / affinity.sum() * 100.0)
@@ -277,7 +393,12 @@ def solve_formulation(
 
     all_achieved = achieved_umf.all_oxides()
     for oxide, target_val in sorted(target_umf.items()):
-        achieved_val = all_achieved.get(oxide, 0.0)
+        if oxide in COMPOSITE_OXIDES:
+            achieved_val = sum(
+                all_achieved.get(part, 0.0) for part in COMPOSITE_OXIDES[oxide]
+            )
+        else:
+            achieved_val = all_achieved.get(oxide, 0.0)
         diff = achieved_val - target_val
         pct_error = (diff / target_val * 100.0) if target_val else None
         result.per_oxide_fit.append(
@@ -291,7 +412,7 @@ def solve_formulation(
     sq_errs = []
     for fit in result.per_oxide_fit:
         if fit.target and fit.target > 0.01:
-            w = weights.get(fit.oxide, DEFAULT_OXIDE_WEIGHT_MINOR)
+            w = weights.get(fit.oxide, _default_oxide_weight(fit.oxide))
             rel_err = fit.diff / fit.target
             sq_errs.append(w * rel_err * rel_err)
     if sq_errs:

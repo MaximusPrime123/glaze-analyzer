@@ -32,7 +32,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -79,12 +79,7 @@ from ui.chemistry_formatting import (
     format_compatibility_summary,
     collect_all_warnings,
 )
-from ui.stull_chart_widget import (
-    StullChartWidget,
-    REGION_COLORS,
-    REGION_LABELS,
-    REGION_ORDER,
-)
+from ui.stull_chart_widget import StullChartWidget, stull_legend_html
 from ui.durability_triangle_widget import DurabilityTriangleWidget
 from ui.boron_chart_widget import BoronChartWidget
 from ui.limits_dialog import LimitsDialog
@@ -101,6 +96,8 @@ LIMIT_SETTING_KEY = "limits/selected_set_id"
 
 
 class ChemistryPanel(QWidget):
+    chemistryChanged = Signal()
+
     def __init__(self, conn=None, parent: Optional[QWidget] = None, settings=None, cache=None):
         super().__init__(parent)
         self._conn = conn
@@ -111,6 +108,8 @@ class ChemistryPanel(QWidget):
         self._current_coe = None  # COEResult, set in update_from_items -- needed to recompute compatibility on demand
         self._current_compat = None  # CompatibilityResult, kept in sync by _update_compatibility()
         self._current_umf = None  # UMFResult, kept so the limits row can re-check on a set change
+        self._current_stull = None  # StullPosition for the chart views
+        self._current_triangle = None  # TrianglePosition for the chart views
         self._limit_sets = []
         self._settings = settings
 
@@ -177,12 +176,7 @@ class ChemistryPanel(QWidget):
         self.stull_legend = QLabel(self)
         self.stull_legend.setTextFormat(Qt.TextFormat.RichText)
         self.stull_legend.setWordWrap(True)
-        self.stull_legend.setText(
-            "&nbsp;&nbsp;".join(
-                f'<span style="color:{REGION_COLORS[key]};">&#9632;</span> {REGION_LABELS[key]}'
-                for key in REGION_ORDER
-            )
-        )
+        self.stull_legend.setText(stull_legend_html())
         self.stull_legend.setStyleSheet("font-size: 11px; color: #444;")
         self.stull_caption = QLabel(self)
         self.stull_caption.setWordWrap(True)
@@ -276,6 +270,16 @@ class ChemistryPanel(QWidget):
     def current_compatibility(self):
         """CompatibilityResult for the loaded recipe and picked body, or None."""
         return self._current_compat
+
+    @property
+    def current_stull(self):
+        """StullPosition for the loaded recipe, or None when no UMF is available."""
+        return self._current_stull
+
+    @property
+    def current_triangle(self):
+        """TrianglePosition for the loaded recipe, or None when no UMF is available."""
+        return self._current_triangle
 
     # -- clay body compatibility -----------------------------------------------
 
@@ -437,6 +441,8 @@ class ChemistryPanel(QWidget):
         self.boron_caption.setText("—")
         self._current_coe = None
         self._current_umf = None
+        self._current_stull = None
+        self._current_triangle = None
         self._update_compatibility()
         self._update_limits()
         self.stull_chart.set_position(None)
@@ -445,6 +451,7 @@ class ChemistryPanel(QWidget):
         self.warnings_text.setPlainText("")
         self._show_missing_analysis([])
         self._show_total_warning([])
+        self.chemistryChanged.emit()
 
     def _show_missing_analysis(self, materials: list[Material]) -> None:
         names = [m.name for m in materials]
@@ -548,6 +555,8 @@ class ChemistryPanel(QWidget):
         self._current_coe = coe
         self._update_compatibility()
 
+        self._current_stull = stull
+        self._current_triangle = tri
         self.stull_chart.set_position(stull)
         self.stull_caption.setText(format_stull_summary(stull))
 
@@ -576,3 +585,4 @@ class ChemistryPanel(QWidget):
         self.warnings_text.setPlainText(
             "\n\n".join(f"• {w}" for w in all_warnings) or NO_WARNINGS_MESSAGE
         )
+        self.chemistryChanged.emit()

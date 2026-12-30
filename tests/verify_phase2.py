@@ -235,6 +235,52 @@ def run():
         f"solved={solved.weight_pct} vs original={original_pct}",
     )
 
+    knao_target = {
+        oxide: value
+        for oxide, value in target_umf.items()
+        if oxide not in ("K2O", "Na2O")
+    }
+    knao_target["KNaO"] = target_umf.get("K2O", 0.0) + target_umf.get("Na2O", 0.0)
+    solved_knao = solve_formulation(knao_target, same_pool)
+    check("Solver reaches a combined KNaO target", solved_knao.success)
+    check(
+        "Solver keeps a near-exact fit when KNaO replaces K2O and Na2O",
+        solved_knao.overall_fit_score >= 95.0,
+        f"got {solved_knao.overall_fit_score}",
+    )
+    knao_fit = next(
+        (fit for fit in solved_knao.per_oxide_fit if fit.oxide == "KNaO"), None
+    )
+    check(
+        "KNaO fit reports the combined K2O + Na2O UMF",
+        knao_fit is not None
+        and abs(knao_fit.achieved - knao_fit.target) <= 0.02,
+        f"fit={knao_fit}",
+    )
+    check(
+        "KNaO is not flagged unreachable when a feldspar supplies K2O/Na2O",
+        "KNaO" not in solved_knao.unreachable_oxides,
+        f"unreachable={solved_knao.unreachable_oxides}",
+    )
+    no_alkali_pool = [
+        get_material_by_name(conn, name) for name in ["Silica", "Whiting"]
+    ]
+    unreachable_knao = solve_formulation(
+        {"KNaO": knao_target["KNaO"], "SiO2": 3.0, "CaO": 0.3},
+        no_alkali_pool,
+    )
+    check(
+        "Solver flags KNaO as unreachable when no material supplies K2O or Na2O",
+        "KNaO" in unreachable_knao.unreachable_oxides,
+        f"unreachable={unreachable_knao.unreachable_oxides}",
+    )
+    mixed_knao = solve_formulation({**knao_target, "K2O": 0.1}, same_pool)
+    check(
+        "A separate K2O target is ignored when KNaO is present",
+        any("KNaO" in warning and "ignored" in warning for warning in mixed_knao.warnings),
+        str(mixed_knao.warnings),
+    )
+
     # Different pool that CAN'T supply B2O3/ZnO -> must be flagged, not silently ignored.
     no_boron_pool = [
         get_material_by_name(conn, n)

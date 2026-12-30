@@ -135,6 +135,8 @@ from ui.pdf_preview import show_preview
 from ui.substitute_material_dialog import SubstituteMaterialDialog
 from ui.tag_manager_dialog import TagManagerDialog
 from ui.variants_screen import VariantsScreen
+from ui.stull_chart_view import StullChartView
+from ui.durability_triangle_view import DurabilityTriangleView
 from ui.inventory_logic import shopping_list_items
 from ui.archive_dialog import ArchiveDialog
 from ui.phone_import_dialog import PhoneImportDialog
@@ -421,6 +423,10 @@ class MainWindow(QMainWindow):
         self.variants_screen.recipeOpenRequested.connect(self.open_recipe_by_id)
         self.materials_audit_screen = MaterialsAuditScreen(self.conn, self.cache, self)
         self.materials_audit_screen.changed.connect(self._on_materials_changed)
+        self.stull_chart_screen = StullChartView(self)
+        self.durability_triangle_screen = DurabilityTriangleView(self)
+        self.chem_panel.chemistryChanged.connect(self._update_chart_views)
+        self._update_chart_views()
 
         side_tabs = QTabWidget(self)
         side_tabs.addTab(chem_scroll, "Chemistry")
@@ -435,6 +441,8 @@ class MainWindow(QMainWindow):
         side_tabs.addTab(self.recipe_comparison_screen, "Compare Recipes")
         side_tabs.addTab(self.variants_screen, "Variants")
         side_tabs.addTab(self.glaze_lookbook_screen, "Glaze Lookbook")
+        side_tabs.addTab(self.stull_chart_screen, "Stull Chart")
+        side_tabs.addTab(self.durability_triangle_screen, "Durability Triangle")
         self.side_tabs = side_tabs
         self.side_tabs.currentChanged.connect(self._on_side_tab_changed)
         saved_tab = self.settings.last_tab()
@@ -1270,6 +1278,14 @@ class MainWindow(QMainWindow):
         if skipped:
             self.statusBar().showMessage(skipped[-1], 4000)
         self.inventory_panel.refresh(rows, self.editor.amount_unit)
+
+    def _update_chart_views(self) -> None:
+        """Show the open recipe's chart positions in the dedicated chart tabs."""
+        name = self.editor.name_edit.text().strip() or "Untitled recipe"
+        self.stull_chart_screen.set_recipe(self.chem_panel.current_stull, name)
+        self.durability_triangle_screen.set_recipe(
+            self.chem_panel.current_triangle, name
+        )
 
     # -- inventory -----------------------------------------------------------------
 

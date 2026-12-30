@@ -73,6 +73,14 @@ REGION_GRID_COLS = 70
 REGION_GRID_ROWS = 56
 
 
+def stull_legend_html() -> str:
+    """Compact colored legend naming every Stull region."""
+    return "&nbsp;&nbsp;".join(
+        f'<span style="color:{REGION_COLORS[key]};">&#9632;</span> {REGION_LABELS[key]}'
+        for key in REGION_ORDER
+    )
+
+
 class StullChartWidget(QWidget):
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)

@@ -1280,7 +1280,11 @@ try:
     try:
         labels = [window.side_tabs.tabText(i) for i in range(window.side_tabs.count())]
         check("the main window has a Glaze Lookbook tab", "Glaze Lookbook" in labels, str(labels))
-        check("the tab is the last one, so old saved tab positions do not shift", labels[-1] == "Glaze Lookbook", str(labels))
+        check(
+            "the Glaze Lookbook keeps its saved tab position",
+            "Glaze Lookbook" in labels and labels.index("Glaze Lookbook") == 11,
+            str(labels),
+        )
 
         lookbook_item = list_item_by_recipe(window.glaze_lookbook_screen.glaze_list, plain_id)
         check("the main window's Lookbook lists the plain glaze", lookbook_item is not None)

@@ -2540,9 +2540,13 @@ clear stale status text correctly. New checks cover the `Cobalt-Free Stain`
 name, the warn-after age and a negative SG sample weight. The Projects window
 now asks before it discards unsaved edits, a recipe card export reports the
 file it wrote, the editor shows saved tags in their stored form, and a recipe
-deleted outside the window empties the editor.
+deleted outside the window empties the editor. The target solver now offers the
+combined KNaO flux target and checks the combined K2O + Na2O value. The Stull
+chart and durability triangle now also open as full-size **Stull Chart** and
+**Durability Triangle** tabs that follow the open recipe. Checks now cover
+the Projects window's close, Close button, Escape and modal close guard.
 
-All 5648 automated checks pass across 95 suites.
+All 5687 automated checks pass across 96 suites.
 
 ## Not built yet / known limitations
 

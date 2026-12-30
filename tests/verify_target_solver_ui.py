@@ -86,8 +86,12 @@ def stock(conn, names: list[str]) -> None:
 
 def set_targets(dialog, umf) -> None:
     """Replace the default rows with every positive oxide in `umf`."""
+    set_target_values(dialog, umf.all_oxides())
+
+
+def set_target_values(dialog, values: dict[str, float]) -> None:
     dialog.target_table.setRowCount(0)
-    for oxide, value in sorted(umf.all_oxides().items()):
+    for oxide, value in sorted(values.items()):
         if value > 0:
             dialog.add_target_row(oxide, value)
 
@@ -162,6 +166,37 @@ def run() -> int:
         dialog.close()
 
         print("== Input validation ==")
+        dialog = solver_ui.TargetSolverDialog(conn)
+        default_oxides = [
+            dialog.target_table.item(row, 0).text()
+            for row in range(dialog.target_table.rowCount())
+        ]
+        check(
+            "the target table offers KNaO",
+            "KNaO" in default_oxides,
+            str(default_oxides),
+        )
+        dialog.close()
+
+        dialog = solver_ui.TargetSolverDialog(conn)
+        dialog.target_table.setRowCount(0)
+        dialog.add_target_row("KNaO", 0.3)
+        dialog.add_target_row("SiO2", 3.0)
+        targets, errors = dialog.read_targets()
+        check(
+            "the dialog accepts a KNaO target",
+            targets == {"KNaO": 0.3, "SiO2": 3.0} and errors == [],
+            f"targets={targets} errors={errors}",
+        )
+        dialog.add_target_row("K2O", 0.1)
+        _targets, errors = dialog.read_targets()
+        check(
+            "the dialog refuses KNaO together with K2O",
+            any("KNaO" in error and "separately" in error for error in errors),
+            str(errors),
+        )
+        dialog.close()
+
         dialog = solver_ui.TargetSolverDialog(conn)
         FakeMessageBox.reset()
         dialog.name_edit.setText("")
@@ -265,6 +300,37 @@ def run() -> int:
             saved_recipe is not None
             and all(not item.is_addition for item in saved_recipe.items),
         )
+
+        print("== KNaO target ==")
+        knao_target = {
+            oxide: value
+            for oxide, value in base_umf.all_oxides().items()
+            if oxide not in ("K2O", "Na2O")
+        }
+        knao_target["KNaO"] = base_umf.umf("K2O") + base_umf.umf("Na2O")
+        knao_dialog = solver_ui.TargetSolverDialog(conn)
+        knao_dialog.inventory_only.setChecked(True)
+        knao_dialog.name_edit.setText("Solved from KNaO target")
+        set_target_values(knao_dialog, knao_target)
+        knao_dialog.solve()
+        knao_result = knao_dialog.solved_result
+        check(
+            "the solver reaches a KNaO target entered in the dialog",
+            bool(knao_result and knao_result.success),
+            str(knao_result.warnings if knao_result else None),
+        )
+        check(
+            "the KNaO-target fit score is high",
+            bool(knao_result and knao_result.overall_fit_score >= 90.0),
+            f"score={getattr(knao_result, 'overall_fit_score', None)}",
+        )
+        check(
+            "the KNaO target is not marked unreachable",
+            knao_result is not None
+            and "KNaO" not in knao_result.unreachable_oxides,
+            str(getattr(knao_result, "unreachable_oxides", None)),
+        )
+        knao_dialog.close()
 
         print("== Unreachable oxide ==")
         stock(conn, ["Custer Feldspar", "Silica", "EPK Kaolin"])

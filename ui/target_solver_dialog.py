@@ -36,7 +36,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from core.chemistry.solver import SolverResult, solve_formulation
+from core.chemistry.solver import KNAO, SolverResult, solve_formulation
 from core.models import (
     Recipe,
     RecipeItem,
@@ -56,6 +56,7 @@ COMMON_OXIDES = (
     "B2O3",
     "CaO",
     "MgO",
+    KNAO,
     "K2O",
     "Na2O",
     "Li2O",
@@ -260,6 +261,11 @@ class TargetSolverDialog(ScreenFittingDialog):
                 continue
             seen_oxides.add(oxide_key)
             targets[oxide] = value
+        keys = {oxide.casefold() for oxide in targets}
+        if KNAO.casefold() in keys and keys & {"k2o", "na2o"}:
+            errors.append(
+                f"Use {KNAO} alone or K2O and Na2O separately, not both."
+            )
         return targets, errors
 
     # -- material pool ----------------------------------------------------

@@ -350,6 +350,10 @@ sits and which way to move it.
 safe zone for food-contact use shaded. Outside the zone the program says which
 way the recipe is weak.
 
+**Stull Chart** and **Durability Triangle** tabs. The same two charts for the
+open recipe, at full size, with the recipe name, legend, caption and notes.
+They follow the recipe as you edit it.
+
 **Boron Chart tab.** Boron against the target for the recipe's cone, after the
 Katz / Ceramic Materials Workshop approach. Useful for mid-range glazes where
 boron does most of the fluxing.
@@ -771,6 +775,9 @@ It is not a guarantee. Keep the source with the set name.
 2. Pick which materials the solver may use.
 3. **Solve**. The dialog shows the recipe it found and how close it gets.
 4. **Save as recipe** keeps it.
+
+The target list includes **KNaO**, the combined K2O + Na2O flux target. Use
+KNaO alone, or enter K2O and Na2O separately.
 
 The result is a starting point for testing, not a finished glaze. The solver
 matches the formula; it cannot know how the glaze looks or behaves.
