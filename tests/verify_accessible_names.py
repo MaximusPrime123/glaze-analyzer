@@ -45,6 +45,7 @@ from core.database import init_db
 from core.models import Recipe, save_recipe
 from core.seed import seed_materials
 from ui.backup_verify_dialog import BackupVerifyDialog
+from ui.batch_volume_dialog import BatchVolumeDialog
 from ui.bench_mode_dialog import BenchModeDialog
 from ui.chemistry_filter_dialog import ChemistryFilterDialog
 from ui.chemistry_panel import ChemistryPanel
@@ -176,6 +177,7 @@ def main() -> int:
         ("the prediction-versus-outcome panel", lambda: FitRecordPanel(), 1),
         ("the global search", lambda: GlobalSearchDialog(conn), 2),
         ("the bench view", lambda: BenchModeDialog("Cone 6 Clear", "cone 6", [], "percent", 1000.0), 1),
+        ("the batch-from-volume dialog", lambda: BatchVolumeDialog(), 3),
     ]
 
     built = []

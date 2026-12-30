@@ -30,6 +30,8 @@ directions:
   cup size) rather than "I already have this much dry material" --
   predicts the dry weight needed, meant to be paired with
   `water_to_add_for_target_sg` to get the water half of the same batch.
+  `dry_weight_for_finished_volume` is the same calculation for a studio
+  batch measured in US pints, quarts or gallons (or mL).
 """
 
 from __future__ import annotations
@@ -42,6 +44,17 @@ DEFAULT_DRY_MATERIAL_SG = 2.5  # rough average across common glaze raw materials
 # (varies by application method, glaze, and personal preference) --
 # shown as reference context in the UI, not a pass/fail judgment.
 TYPICAL_DIPPING_SG_RANGE = (1.40, 1.50)
+
+# US liquid measure, in millilitres, for a finished glaze volume.
+US_PINT_ML = 473.176473
+US_QUART_ML = 946.352946
+US_GALLON_ML = 3785.411784
+VOLUME_UNITS_ML = {
+    "mL": 1.0,
+    "pint": US_PINT_ML,
+    "quart": US_QUART_ML,
+    "gallon": US_GALLON_ML,
+}
 
 
 def sg_from_weight_volume(weight_g: float, volume_ml: float) -> Optional[float]:
@@ -71,6 +84,35 @@ def water_to_add_for_target_sg(
     if target_sg <= 1.0 or target_sg >= dry_material_sg:
         return None
     return dry_weight_g * (1.0 - target_sg / dry_material_sg) / (target_sg - 1.0)
+
+
+def volume_to_ml(amount: float, unit: str) -> Optional[float]:
+    """Millilitres for `amount` of mL, US pint, US quart or US gallon.
+
+    None when the unit is unknown or the amount is not positive.
+    """
+    factor = VOLUME_UNITS_ML.get(unit)
+    if factor is None or amount <= 0:
+        return None
+    return amount * factor
+
+
+def dry_weight_for_finished_volume(
+    amount: float,
+    unit: str,
+    target_sg: float,
+    dry_material_sg: float = DEFAULT_DRY_MATERIAL_SG,
+) -> Optional[float]:
+    """Dry glaze weight (g) that makes `amount` of finished slurry at `target_sg`.
+
+    `unit` is mL, pint, quart or gallon (US liquid measure). Uses the same
+    model as dry_weight_for_target_volume, so water_to_add_for_target_sg on
+    the result gives the water half of the same batch.
+    """
+    ml = volume_to_ml(amount, unit)
+    if ml is None:
+        return None
+    return dry_weight_for_target_volume(ml, target_sg, dry_material_sg)
 
 
 def dry_weight_for_target_volume(

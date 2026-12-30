@@ -64,6 +64,7 @@ from ui.material_search_field import MaterialSearchField
 from ui.add_material_dialog import AddMaterialDialog
 from ui.missing_analysis_bar import MissingAnalysisBar
 from ui.unit_conversion import convert
+from ui.batch_volume_dialog import BatchVolumeDialog
 from ui.specific_gravity_dialog import SpecificGravityDialog
 from ui.recipe_editor_logic import (
     RowState,
@@ -176,10 +177,18 @@ class RecipeEditor(QWidget):
         sg_calculator_btn = QPushButton("SG Calculator…", self)
         sg_calculator_btn.setAccessibleName("Open SG Calculator")
         sg_calculator_btn.clicked.connect(self._on_open_sg_calculator)
+        self.batch_volume_btn = QPushButton("From volume…", self)
+        self.batch_volume_btn.setAccessibleName("Set batch weight from volume")
+        self.batch_volume_btn.setToolTip(
+            "Set the batch weight from a finished glaze volume (pints, quarts, "
+            "gallons or mL) and a target SG."
+        )
+        self.batch_volume_btn.clicked.connect(self._on_batch_from_volume)
         batch_weight_row = QHBoxLayout()
         batch_weight_row.addWidget(self.batch_weight_spin)
         batch_weight_row.addWidget(self.batch_weight_unit_combo)
         batch_weight_row.addWidget(sg_calculator_btn)
+        batch_weight_row.addWidget(self.batch_volume_btn)
 
         self.tags_edit = QLineEdit(self)
         self.tags_edit.setAccessibleName("Tags")
@@ -340,6 +349,7 @@ class RecipeEditor(QWidget):
         is_percent = self.amount_unit == PERCENT
         self.batch_weight_spin.setEnabled(is_percent)
         self.batch_weight_unit_combo.setEnabled(is_percent)
+        self.batch_volume_btn.setEnabled(is_percent)
         self._update_total_labels()
         self._update_weight_columns()
         self._note_edit()
@@ -365,6 +375,18 @@ class RecipeEditor(QWidget):
         initial = self.target_batch_weight_grams() if self.amount_unit == PERCENT else 0.0
         dialog = SpecificGravityDialog(initial_dry_weight_g=initial, parent=self)
         dialog.exec()
+
+    def _on_batch_from_volume(self) -> None:
+        dialog = BatchVolumeDialog(parent=self)
+        if dialog.exec() and dialog.batch_weight_g is not None:
+            self.set_batch_weight_grams(dialog.batch_weight_g)
+
+    def set_batch_weight_grams(self, grams: float) -> None:
+        """Set the batch weight in grams, as the From volume... dialog asks."""
+        index = self.batch_weight_unit_combo.findData("g")
+        if index >= 0:
+            self.batch_weight_unit_combo.setCurrentIndex(index)
+        self.batch_weight_spin.setValue(grams)
 
     def _update_weight_columns(self) -> None:
         target_g = self.target_batch_weight_grams()

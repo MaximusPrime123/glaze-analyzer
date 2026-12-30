@@ -178,8 +178,8 @@ The window has three columns.
 - **Save recipe** button at the bottom of this column.
 
 **Middle column — the recipe editor.**
-Name, cone, unit (Percent or Grams), batch weight, specific gravity button,
-tags, notes, and the material tables. Details in Part 2.
+Name, cone, unit (Percent or Grams), batch weight, specific gravity and
+from-volume buttons, tags, notes, and the material tables. Details in Part 2.
 
 **Right column — tabs.**
 Twelve tabs, in this order:
@@ -289,6 +289,9 @@ column on both tables then shows what to weigh. Colorants scale off the base
 
 **Specific gravity button** (next to the batch weight). See section 8.
 
+**From volume…** (next to the batch weight) sets the batch weight from a
+finished glaze volume. See section 7.
+
 **Tags.** Free text, comma separated: `matte, food safe, customer name`. Tags
 are used by the search box and the Tag manager. They are lower-cased on save.
 
@@ -392,6 +395,14 @@ history entry. It asks before it writes. Use it so the stock figures stay true.
 **Scale batch to stock…** works the other way: it sets the batch weight so the
 material you are shortest of is used up. Good for "I have 400 g of frit left,
 how big a batch can I make?"
+
+**From volume…** (next to the batch weight) starts from the finished glaze.
+Enter a volume in US pints, quarts, gallons or mL and the target SG. It shows
+the dry batch weight and the water to add. Then **Set batch weight** sets the
+batch weight in grams, so the Weight (g) column shows how much of each material
+to weigh out. It assumes an average dry-material SG of 2.5, which you can
+change on the form. Confirm with a weighed sample. The button is off in Grams
+mode, where each row is already a weight.
 
 ## 8. Specific gravity and buckets
 

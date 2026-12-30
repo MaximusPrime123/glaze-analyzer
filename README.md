@@ -2569,11 +2569,15 @@ material is never used as a source for another fill. The clay body COE field
 now accepts ppm/°C (×10⁻⁶/°C) and ×10⁻⁶ in/in/°F as well as ×10⁻⁷/°C: the row
 keeps the entered value and unit, every fit check uses the converted value
 (×10 for ppm/°C, ×18 for ×10⁻⁶ in/in/°F), and the table, fit advice, trial
-preview, recipe comparison and firing fit panel show a conversion note. A
-measured glaze COE also accepts ×10⁻⁶ in/in/°F. A clay body row saved before
-this change has no unit and reads as ×10⁻⁷/°C (schema 21).
+preview, recipe comparison and firing fit panel show a conversion note. A measured glaze COE also accepts ×10⁻⁶ in/in/°F. A clay body row saved before
+this change has no unit and reads as ×10⁻⁷/°C (schema 21). **From volume…**
+now sits next to the batch weight in the recipe editor: enter a finished glaze
+volume in US pints, quarts, gallons or mL and a target SG, and it sets the
+batch weight in grams so the Weight (g) column shows how much of each material
+to weigh out. It uses the same model as the Specific Gravity window, shows the
+dry weight and water to add before you accept, and is off in Grams mode.
 
-All 5821 automated checks pass across 97 suites.
+All 5849 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 

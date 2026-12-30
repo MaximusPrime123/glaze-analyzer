@@ -30,7 +30,13 @@ from PySide6.QtWidgets import QApplication, QPushButton, QTabWidget
 import ui.recipe_editor as recipe_editor_module
 from core.database import init_db
 from core.seed import seed_materials
-from core.specific_gravity import DEFAULT_DRY_MATERIAL_SG, water_to_add_for_target_sg
+from core.specific_gravity import (
+    DEFAULT_DRY_MATERIAL_SG,
+    dry_weight_for_finished_volume,
+    dry_weight_for_target_volume,
+    water_to_add_for_target_sg,
+)
+from ui.batch_volume_dialog import BatchVolumeDialog
 from ui.main_window import MainWindow
 from ui.settings import AppSettings
 from ui.specific_gravity_dialog import SpecificGravityDialog
@@ -219,6 +225,82 @@ def drive_calculator(window: MainWindow, button: QPushButton) -> None:
     if pound_dialog is not None:
         pound_dialog.close()
 
+    print("== From volume... sets the editor's batch weight ==")
+    original_volume_dialog = recipe_editor_module.BatchVolumeDialog
+
+    class RecordedVolumeDialog(BatchVolumeDialog):
+        instances: list["RecordedVolumeDialog"] = []
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.was_shown = False
+            RecordedVolumeDialog.instances.append(self)
+
+        def exec(self) -> int:
+            def finish() -> None:
+                self.was_shown = self.isVisible()
+                self.volume_spin.setValue(1.0)
+                self.unit_combo.setCurrentIndex(self.unit_combo.findData("pint"))
+                self.target_sg_spin.setValue(1.45)
+                self._on_accept()
+
+            QTimer.singleShot(0, finish)
+            return super().exec()
+
+    recipe_editor_module.BatchVolumeDialog = RecordedVolumeDialog
+    try:
+        volume_buttons = [
+            button
+            for button in window.editor.findChildren(QPushButton)
+            if button.text().startswith("From volume")
+        ]
+        check(
+            "the recipe editor offers one From volume button",
+            len(volume_buttons) == 1,
+            str([button.text() for button in window.editor.findChildren(QPushButton)]),
+        )
+        window.editor.unit_combo.setCurrentIndex(window.editor.unit_combo.findData("percent"))
+        window.editor.batch_weight_unit_combo.setCurrentIndex(
+            window.editor.batch_weight_unit_combo.findData("lb")
+        )
+        window.editor.batch_weight_spin.setValue(2.0)
+        if volume_buttons:
+            volume_buttons[0].click()
+        opened_volume = RecordedVolumeDialog.instances
+        check(
+            "pressing it opens one visible dialog parented to the editor",
+            len(opened_volume) == 1
+            and opened_volume[0].was_shown
+            and opened_volume[0].parent() is window.editor,
+            f"{len(opened_volume)} dialog(s)",
+        )
+        expected_pint = dry_weight_for_finished_volume(1.0, "pint", 1.45)
+        check(
+            "accepting sets the batch weight to the pint's dry weight in grams",
+            expected_pint is not None
+            and window.editor.batch_weight_unit_combo.currentData() == "g"
+            and abs(window.editor.batch_weight_spin.value() - expected_pint) < 0.06,
+            f"unit={window.editor.batch_weight_unit_combo.currentData()} "
+            f"weight={window.editor.batch_weight_spin.value()} expected={expected_pint}",
+        )
+        check(
+            "the weight columns follow the new batch weight",
+            abs(window.editor.target_batch_weight_grams() - expected_pint) < 0.06,
+            str(window.editor.target_batch_weight_grams()),
+        )
+        window.editor.unit_combo.setCurrentIndex(window.editor.unit_combo.findData("grams"))
+        check(
+            "Grams mode disables the From volume button",
+            not window.editor.batch_volume_btn.isEnabled(),
+        )
+        window.editor.unit_combo.setCurrentIndex(window.editor.unit_combo.findData("percent"))
+        check(
+            "Percent mode enables it again",
+            window.editor.batch_volume_btn.isEnabled(),
+        )
+    finally:
+        recipe_editor_module.BatchVolumeDialog = original_volume_dialog
+
 
 def main() -> int:
     workdir = Path(tempfile.mkdtemp(prefix="glaze_sg_ui_"))
@@ -227,6 +309,76 @@ def main() -> int:
     conn = init_db(db_path)
     seed_materials(conn)
     conn.close()
+
+    print("== the Batch from Volume dialog ==")
+    volume_dialog = BatchVolumeDialog()
+    pint_dry = dry_weight_for_finished_volume(1.0, "pint", 1.45)
+    pint_water = water_to_add_for_target_sg(pint_dry, 1.45, DEFAULT_DRY_MATERIAL_SG)
+    check(
+        "it starts on one pint at SG 1.45",
+        volume_dialog.unit_combo.currentData() == "pint"
+        and volume_dialog.volume_spin.value() == 1.0
+        and volume_dialog.target_sg_spin.value() == 1.45,
+        f"{volume_dialog.unit_combo.currentData()} {volume_dialog.volume_spin.value()} {volume_dialog.target_sg_spin.value()}",
+    )
+    check(
+        "it shows the dry weight and water for a pint",
+        volume_dialog.dry_weight_label.text() == f"{pint_dry:.1f} g"
+        and volume_dialog.water_label.text() == water_label(pint_water)
+        and "473 mL of finished glaze" in volume_dialog.finished_label.text(),
+        f"{volume_dialog.dry_weight_label.text()} / {volume_dialog.water_label.text()} / {volume_dialog.finished_label.text()}",
+    )
+    volume_dialog.unit_combo.setCurrentIndex(volume_dialog.unit_combo.findData("gallon"))
+    check(
+        "switching to gallons scales the dry weight by eight",
+        volume_dialog.dry_weight_label.text()
+        == f"{dry_weight_for_finished_volume(1.0, 'gallon', 1.45):.1f} g",
+        volume_dialog.dry_weight_label.text(),
+    )
+    volume_dialog.unit_combo.setCurrentIndex(volume_dialog.unit_combo.findData("mL"))
+    volume_dialog.volume_spin.setValue(1000.0)
+    check(
+        "mL uses the same model as the triaxial test cups",
+        volume_dialog.dry_weight_label.text()
+        == f"{dry_weight_for_target_volume(1000.0, 1.45):.1f} g",
+        volume_dialog.dry_weight_label.text(),
+    )
+    volume_dialog.volume_spin.setValue(0.0)
+    check(
+        "a zero volume shows dashes, not a number",
+        volume_dialog.dry_weight_label.text() == "\u2014"
+        and volume_dialog.water_label.text() == "\u2014",
+        volume_dialog.dry_weight_label.text(),
+    )
+    volume_dialog._on_accept()
+    zero_error_shown = (
+        volume_dialog.batch_weight_g is None
+        and not volume_dialog.error_label.isHidden()
+        and "greater than zero" in volume_dialog.error_label.text()
+    )
+    volume_dialog.volume_spin.setValue(1.0)
+    check(
+        "accepting a zero volume keeps the dialog open with a message, cleared on edit",
+        zero_error_shown and volume_dialog.error_label.isHidden(),
+        volume_dialog.error_label.text(),
+    )
+    volume_dialog.target_sg_spin.setValue(DEFAULT_DRY_MATERIAL_SG)
+    volume_dialog._on_accept()
+    check(
+        "an unachievable target SG is refused with a message",
+        volume_dialog.batch_weight_g is None
+        and "between 1.0 and the dry material SG" in volume_dialog.error_label.text(),
+        volume_dialog.error_label.text(),
+    )
+    volume_dialog.target_sg_spin.setValue(1.45)
+    volume_dialog._on_accept()
+    check(
+        "a valid accept returns the dry weight in grams",
+        volume_dialog.batch_weight_g is not None
+        and abs(volume_dialog.batch_weight_g - dry_weight_for_finished_volume(1.0, "mL", 1.45)) < 1e-9,
+        str(volume_dialog.batch_weight_g),
+    )
+    volume_dialog.close()
 
     window = MainWindow(
         db_path,

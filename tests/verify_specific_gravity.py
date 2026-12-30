@@ -16,6 +16,11 @@ from core.specific_gravity import (
     sg_from_weight_volume,
     water_to_add_for_target_sg,
     dry_weight_for_target_volume,
+    dry_weight_for_finished_volume,
+    volume_to_ml,
+    US_PINT_ML,
+    US_QUART_ML,
+    US_GALLON_ML,
     DEFAULT_DRY_MATERIAL_SG,
 )
 
@@ -135,6 +140,59 @@ def run():
             dry_weight_for_target_volume(2000.0, 1.45, DEFAULT_DRY_MATERIAL_SG),
             2 * dry_weight_for_target_volume(1000.0, 1.45, DEFAULT_DRY_MATERIAL_SG),
         ),
+    )
+
+    print("== finished volume in pints, quarts, gallons or mL ==")
+    check("a quart is two US pints", close(US_QUART_ML, 2 * US_PINT_ML))
+    check("a gallon is four US quarts", close(US_GALLON_ML, 4 * US_QUART_ML))
+    check("mL passes through unchanged", volume_to_ml(250.0, "mL") == 250.0)
+    check("one pint is 473.176 mL", close(US_PINT_ML, 473.176473, tol=1e-6))
+    check("an unknown volume unit returns None", volume_to_ml(1.0, "cup") is None)
+    check(
+        "zero or negative volume returns None",
+        volume_to_ml(0.0, "pint") is None and volume_to_ml(-1.0, "gallon") is None,
+    )
+
+    pint_dry = dry_weight_for_finished_volume(1.0, "pint", 1.45, DEFAULT_DRY_MATERIAL_SG)
+    check(
+        "a pint at SG 1.45 matches the same volume in mL",
+        pint_dry is not None
+        and close(pint_dry, dry_weight_for_target_volume(US_PINT_ML, 1.45, DEFAULT_DRY_MATERIAL_SG)),
+        str(pint_dry),
+    )
+    check(
+        "a pint at SG 1.45 needs about 355 g dry",
+        pint_dry is not None and abs(pint_dry - 354.88) < 0.05,
+        str(pint_dry),
+    )
+    check(
+        "a quart needs twice a pint and a gallon eight times",
+        close(
+            dry_weight_for_finished_volume(1.0, "quart", 1.45),
+            2 * pint_dry,
+        )
+        and close(
+            dry_weight_for_finished_volume(1.0, "gallon", 1.45),
+            8 * pint_dry,
+        ),
+    )
+    pint_water = water_to_add_for_target_sg(pint_dry, 1.45, DEFAULT_DRY_MATERIAL_SG)
+    check(
+        "the pint's dry weight plus its water reproduces the pint volume",
+        pint_water is not None
+        and close(pint_dry / DEFAULT_DRY_MATERIAL_SG + pint_water, US_PINT_ML),
+        str(pint_dry / DEFAULT_DRY_MATERIAL_SG + pint_water),
+    )
+    check(
+        "an unachievable target SG or unknown unit returns None",
+        dry_weight_for_finished_volume(1.0, "pint", 1.0) is None
+        and dry_weight_for_finished_volume(1.0, "pint", DEFAULT_DRY_MATERIAL_SG) is None
+        and dry_weight_for_finished_volume(1.0, "cup", 1.45) is None,
+    )
+    check(
+        "a gallon at SG 1.45 needs about 2839 g dry",
+        abs(dry_weight_for_finished_volume(1.0, "gallon", 1.45) - 2839.06) < 0.05,
+        str(dry_weight_for_finished_volume(1.0, "gallon", 1.45)),
     )
 
     print()
