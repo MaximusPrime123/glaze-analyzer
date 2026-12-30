@@ -426,6 +426,14 @@ recipe, date mixed, batch size, specific gravity, amount left. **+ New bucket…
 adds one. **Edit** changes it. The amount left is a plain editable field,
 because you adjust it after a glaze session.
 
+When a bucket has a measured SG and an amount left, the bucket window shows a
+top-up line as you type. If the SG is below the target SG 1.45, it says how
+many grams of dry material to add. If the SG is above, it says how many grams
+(and mL) of water to add. It takes the amount left as the weight of mixed
+slurry in the bucket. It uses the same average dry-material SG of 2.5 as the
+other SG estimates. Treat it as a starting point and confirm with a weighed
+sample.
+
 Buckets matter in two places:
 - **File → Print bucket label…** puts name, cone, batch, date mixed, SG and
   amount left on a 4x3 inch label.

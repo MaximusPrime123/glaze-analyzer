@@ -28,6 +28,11 @@ from PySide6.QtWidgets import (
 
 from core.buckets import Bucket, add_bucket, update_bucket
 from core.models import list_recipes
+from core.specific_gravity import (
+    DEFAULT_DRY_MATERIAL_SG,
+    DEFAULT_TARGET_SG,
+    top_up_for_target_sg,
+)
 from ui.error_reporting import report_write_failure
 
 
@@ -46,6 +51,11 @@ def _text_from(value: Optional[float]) -> str:
     return "" if value is None else f"{value:g}"
 
 
+def _amount(value: float) -> str:
+    """A weight or volume for the top-up line: one decimal below 10."""
+    return f"{value:,.1f}" if value < 10 else f"{value:,.0f}"
+
+
 class BucketDialog(QDialog):
     def __init__(self, conn, existing_bucket: Optional[Bucket] = None, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -54,7 +64,7 @@ class BucketDialog(QDialog):
         self.saved_bucket: Optional[Bucket] = None
 
         self.setWindowTitle("Edit Bucket" if existing_bucket else "New Bucket")
-        self.resize(400, 330)
+        self.resize(420, 380)
 
         self.recipe_combo = QComboBox(self)
         for recipe in list_recipes(conn):
@@ -90,6 +100,13 @@ class BucketDialog(QDialog):
         if existing_bucket is not None:
             self.notes_edit.setPlainText(existing_bucket.notes)
 
+        self.topup_label = QLabel(self)
+        self.topup_label.setWordWrap(True)
+        self.topup_label.setStyleSheet("color: #555; font-size: 11px;")
+        self.topup_label.setVisible(False)
+        self.sg_edit.textChanged.connect(self._update_topup)
+        self.left_edit.textChanged.connect(self._update_topup)
+
         self.error_label = QLabel(self)
         self.error_label.setStyleSheet("color: #c62828;")
         self.error_label.setWordWrap(True)
@@ -112,10 +129,51 @@ class BucketDialog(QDialog):
 
         layout = QVBoxLayout(self)
         layout.addLayout(form)
+        layout.addWidget(self.topup_label)
         layout.addWidget(QLabel("Notes", self))
         layout.addWidget(self.notes_edit)
         layout.addWidget(self.error_label)
         layout.addWidget(buttons)
+        self._update_topup()
+
+    def _update_topup(self, *_args) -> None:
+        """Say how much dry material or water brings the bucket to the target SG."""
+        try:
+            sg = _number(self.sg_edit.text())
+            left = _number(self.left_edit.text())
+        except ValueError:
+            self.topup_label.setVisible(False)
+            return
+        top_up = (
+            top_up_for_target_sg(sg, left)
+            if sg is not None and left is not None
+            else None
+        )
+        if top_up is None:
+            self.topup_label.setVisible(False)
+            return
+        kind, grams = top_up
+        if kind in ("dry", "water") and grams >= 0.5:
+            amount = _amount(grams)
+            details = (
+                f"to reach SG {DEFAULT_TARGET_SG:g} (average dry-material SG "
+                f"{DEFAULT_DRY_MATERIAL_SG:g}). Confirm with a weighed sample."
+            )
+            if kind == "dry":
+                text = (
+                    f"SG is too low: add about {amount} g of dry material "
+                    f"to the {_amount(left)} g of slurry {details}"
+                )
+            else:
+                text = (
+                    f"SG is too high: add about {amount} g ({amount} mL) of water "
+                    f"to the {_amount(left)} g of slurry {details}"
+                )
+        else:
+            # At the target, or so close that the rounded top-up would be 0 g.
+            text = f"Measured SG is at the target SG {DEFAULT_TARGET_SG:g}; no top-up needed."
+        self.topup_label.setText(text)
+        self.topup_label.setVisible(True)
 
     def _show_error(self, message: str) -> None:
         self.error_label.setText(message)

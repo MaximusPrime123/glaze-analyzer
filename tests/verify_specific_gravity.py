@@ -17,11 +17,13 @@ from core.specific_gravity import (
     water_to_add_for_target_sg,
     dry_weight_for_target_volume,
     dry_weight_for_finished_volume,
+    top_up_for_target_sg,
     volume_to_ml,
     US_PINT_ML,
     US_QUART_ML,
     US_GALLON_ML,
     DEFAULT_DRY_MATERIAL_SG,
+    DEFAULT_TARGET_SG,
 )
 
 PASS: list[str] = []
@@ -90,6 +92,67 @@ def run():
             water_to_add_for_target_sg(2000.0, 1.45, DEFAULT_DRY_MATERIAL_SG),
             2 * water_to_add_for_target_sg(1000.0, 1.45, DEFAULT_DRY_MATERIAL_SG),
         ),
+    )
+
+    print("== top_up_for_target_sg ==")
+    dry, material_sg, target = 1000.0, DEFAULT_DRY_MATERIAL_SG, DEFAULT_TARGET_SG
+    measured_water = water_to_add_for_target_sg(dry, 1.40, material_sg)
+    thin_weight = dry + measured_water
+    thin = top_up_for_target_sg(1.40, thin_weight, target, material_sg)
+    check(
+        "a measured SG below the target says to add dry material",
+        thin is not None and thin[0] == "dry" and abs(thin[1] - 178.57) < 0.05,
+        str(thin),
+    )
+    dry_added = thin[1] if thin is not None else 0.0
+    check(
+        "adding that dry material reaches the exact target SG",
+        close(
+            sg_from_weight_volume(
+                thin_weight + dry_added,
+                (dry + dry_added) / material_sg + measured_water,
+            ),
+            target,
+            tol=1e-9,
+        ),
+    )
+    measured_water = water_to_add_for_target_sg(dry, 1.50, material_sg)
+    thick_weight = dry + measured_water
+    thick = top_up_for_target_sg(1.50, thick_weight, target, material_sg)
+    check(
+        "a measured SG above the target says to add water",
+        thick is not None and thick[0] == "water" and abs(thick[1] - 133.33) < 0.05,
+        str(thick),
+    )
+    water_added = thick[1] if thick is not None else 0.0
+    check(
+        "adding that water reaches the exact target SG",
+        close(
+            sg_from_weight_volume(
+                thick_weight + water_added,
+                dry / material_sg + measured_water + water_added,
+            ),
+            target,
+            tol=1e-9,
+        ),
+    )
+    check(
+        "a bucket already at the target needs no top-up",
+        top_up_for_target_sg(target, 1000.0, target, material_sg) == ("at_target", 0.0),
+    )
+    check(
+        "top-up returns None for numbers the model cannot solve",
+        top_up_for_target_sg(1.40, 0.0) is None
+        and top_up_for_target_sg(1.40, -5.0) is None
+        and top_up_for_target_sg(1.0, 1000.0) is None
+        and top_up_for_target_sg(2.8, 1000.0) is None
+        and top_up_for_target_sg(1.40, 1000.0, 1.0) is None
+        and top_up_for_target_sg(1.40, 1000.0, material_sg) is None,
+    )
+    check(
+        "top-up scales linearly with the slurry weight left",
+        thick is not None
+        and close(top_up_for_target_sg(1.50, 2 * thick_weight, target, material_sg)[1], 2 * thick[1]),
     )
 
     print("== dry_weight_for_target_volume ==")

@@ -2578,9 +2578,13 @@ to weigh out. It uses the same model as the Specific Gravity window, shows the
 dry weight and water to add before you accept, and is off in Grams mode. The
 printed bench sheet and bench mode now show **Water to add** after the dry
 materials, estimated with the same model (the bucket's SG when recorded,
-otherwise 1.45, and an average dry-material SG of 2.5).
+otherwise 1.45, and an average dry-material SG of 2.5). The New/Edit Bucket
+window now gives top-up help as you type: when a measured SG and an amount
+left are entered, it says how much dry material to add if the SG is below the
+target SG 1.45, or how much water if the SG is above, using the same average
+dry-material SG of 2.5 and the same "confirm with a weighed sample" note.
 
-All 5858 automated checks pass across 97 suites.
+All 5871 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 

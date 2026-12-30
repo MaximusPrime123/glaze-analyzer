@@ -7,7 +7,7 @@ method (fill a known volume, e.g. 100 mL or a "pint cup," and weigh it)
 or want to know how much water to add to a dry batch to land on a
 target SG for dipping/pouring/spraying.
 
-Three calculations, the last two solving the same underlying model
+Four calculations, the last three solving the same underlying model
 (SG = (dry + water) / (dry/dry_material_sg + water)) in different
 directions:
 
@@ -32,6 +32,11 @@ directions:
   `water_to_add_for_target_sg` to get the water half of the same batch.
   `dry_weight_for_finished_volume` is the same calculation for a studio
   batch measured in US pints, quarts or gallons (or mL).
+- `top_up_for_target_sg`: the other direction, starting from a mixed
+  bucket. Given its measured SG and the weight of slurry in it, says how
+  much dry material (when SG is too low) or water (when SG is too high)
+  brings it to a target SG, under the same average dry-material SG
+  assumption -- again a starting point to confirm with a weighed sample.
 """
 
 from __future__ import annotations
@@ -88,6 +93,41 @@ def water_to_add_for_target_sg(
     if target_sg <= 1.0 or target_sg >= dry_material_sg:
         return None
     return dry_weight_g * (1.0 - target_sg / dry_material_sg) / (target_sg - 1.0)
+
+
+def top_up_for_target_sg(
+    current_sg: float,
+    slurry_weight_g: float,
+    target_sg: float = DEFAULT_TARGET_SG,
+    dry_material_sg: float = DEFAULT_DRY_MATERIAL_SG,
+) -> Optional[tuple[str, float]]:
+    """How to top up a mixed bucket to `target_sg`, using the same model.
+
+    `slurry_weight_g` is the weight of mixed glaze in the bucket now.
+    Returns ("dry", grams) when the measured SG is too low (add dry
+    material), ("water", grams) when it is too high (add water), or
+    ("at_target", 0.0) when it is already at `target_sg`. Returns None
+    when the numbers cannot be solved: a slurry weight that is not
+    positive, a current SG the model cannot produce (at or below 1.0, or
+    at/above `dry_material_sg`), or an unachievable target SG.
+    """
+    if slurry_weight_g <= 0:
+        return None
+    if target_sg <= 1.0 or target_sg >= dry_material_sg:
+        return None
+    if current_sg <= 1.0 or current_sg >= dry_material_sg:
+        return None
+    if abs(current_sg - target_sg) < 1e-9:
+        return ("at_target", 0.0)
+    if current_sg < target_sg:
+        dry_g = (
+            slurry_weight_g
+            * (target_sg / current_sg - 1.0)
+            / (1.0 - target_sg / dry_material_sg)
+        )
+        return ("dry", dry_g)
+    water_g = slurry_weight_g * (1.0 - target_sg / current_sg) / (target_sg - 1.0)
+    return ("water", water_g)
 
 
 def volume_to_ml(amount: float, unit: str) -> Optional[float]:

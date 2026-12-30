@@ -319,6 +319,63 @@ def run_ui_checks() -> None:
     screen.refresh()
     check("the tab follows a new bucket", screen.table.rowCount() == 2, str(screen.table.rowCount()))
 
+    print("== top-up hint in the bucket dialog ==")
+    measured = Bucket(
+        recipe_id=recipe_id,
+        mixed_on="2026-12-01",
+        batch_grams=4000,
+        specific_gravity=1.42,
+        grams_left=1000,
+    )
+    hint_dialog = BucketDialog(conn, existing_bucket=measured)
+    check(
+        "a low measured SG says to add dry material to reach SG 1.45",
+        hint_dialog.topup_label.isVisibleTo(hint_dialog)
+        and "SG is too low: add about 50 g of dry material" in hint_dialog.topup_label.text()
+        and "to the 1,000 g of slurry to reach SG 1.45" in hint_dialog.topup_label.text()
+        and "average dry-material SG 2.5" in hint_dialog.topup_label.text()
+        and "Confirm with a weighed sample" in hint_dialog.topup_label.text(),
+        hint_dialog.topup_label.text(),
+    )
+    hint_dialog.sg_edit.setText("1.5")
+    check(
+        "a high measured SG says to add water, in grams and mL",
+        hint_dialog.topup_label.isVisibleTo(hint_dialog)
+        and "SG is too high: add about 74 g (74 mL) of water" in hint_dialog.topup_label.text()
+        and "to the 1,000 g of slurry to reach SG 1.45" in hint_dialog.topup_label.text()
+        and "Confirm with a weighed sample" in hint_dialog.topup_label.text(),
+        hint_dialog.topup_label.text(),
+    )
+    hint_dialog.sg_edit.setText("1.45")
+    check(
+        "a bucket at the target SG needs no top-up",
+        hint_dialog.topup_label.isVisibleTo(hint_dialog)
+        and "no top-up needed" in hint_dialog.topup_label.text(),
+        hint_dialog.topup_label.text(),
+    )
+    hint_dialog.sg_edit.setText("1.449")
+    hint_dialog.left_edit.setText("100")
+    check(
+        "an SG so close that the top-up rounds to zero says no top-up needed",
+        "no top-up needed" in hint_dialog.topup_label.text()
+        and "0 g" not in hint_dialog.topup_label.text(),
+        hint_dialog.topup_label.text(),
+    )
+    hint_dialog.sg_edit.setText("words")
+    check(
+        "a non-numeric SG hides the top-up hint",
+        not hint_dialog.topup_label.isVisibleTo(hint_dialog),
+        hint_dialog.topup_label.text(),
+    )
+    hint_dialog.sg_edit.setText("1.42")
+    hint_dialog.left_edit.setText("")
+    check(
+        "without an amount left the top-up hint is hidden",
+        not hint_dialog.topup_label.isVisibleTo(hint_dialog),
+        hint_dialog.topup_label.text(),
+    )
+    hint_dialog.close()
+
 
 def main() -> int:
     run_core_checks()
