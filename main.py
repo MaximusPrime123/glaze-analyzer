@@ -18,7 +18,8 @@ opens the Inventory, Chemistry and Materials Database tabs, the Add
 Material, Preferences and stock history dialogs, imports the bundled
 Ceramic_materials.xlsx through its Tools menu action, imports a small .xls
 file through Tools -> Import materials from a file..., and saves a measured COE
-entered in ppm/°C, checking the conversion note and the converted value. It
+and a clay body COE entered in ppm/°C, checking each conversion note and
+converted value. It
 never reads or writes data/ beside this file, needs no display, and exits 0 only
 if all of that worked. `--smoke-report` additionally writes the same result as
 JSON -- the packaged exe is built without a console (`console=False` in
@@ -422,6 +423,17 @@ def smoke_test(report_path: Path | None = None) -> int:
                 )
                 from ui.test_records_dialog import TestRecordFormDialog
 
+                def require_conversion_note(label, what: str) -> None:
+                    text = label.text()
+                    if (
+                        label.isHidden()
+                        or f"500 {COE_UNIT}" not in text
+                        or "converted value" not in text
+                    ):
+                        raise RuntimeError(
+                            f"the {what} ppm/°C conversion note is wrong: {text!r}"
+                        )
+
                 if window.current_recipe_id is None:
                     raise RuntimeError(
                         "the saved smoke recipe has no id for the COE record"
@@ -435,15 +447,7 @@ def smoke_test(report_path: Path | None = None) -> int:
                     coe_form.value_edit.setText("50")
                     coe_form.unit_edit.setText("ppm/°C")
                     app.processEvents()
-                    conversion_text = coe_form.conversion_label.text()
-                    if (
-                        coe_form.conversion_label.isHidden()
-                        or f"500 {COE_UNIT}" not in conversion_text
-                        or "converted value" not in conversion_text
-                    ):
-                        raise RuntimeError(
-                            f"the ppm/°C conversion note is wrong: {conversion_text!r}"
-                        )
+                    require_conversion_note(coe_form.conversion_label, "measured COE")
                     coe_form._on_accept()
                     saved_coe = coe_form.saved_record
                 finally:
@@ -473,6 +477,51 @@ def smoke_test(report_path: Path | None = None) -> int:
                         "the measured COE ppm/°C conversion is wrong: "
                         f"{saved_coe!r} -> {converted_coe!r} ({coe_note!r})"
                     )
+
+                from core.models import (
+                    clay_body_coe_conversion_note,
+                    clay_body_coe_in_app_unit,
+                    get_clay_body,
+                )
+                from ui.clay_body_dialog import ClayBodyDialog
+
+                body_dialog = ClayBodyDialog(window_conn)
+                try:
+                    body_dialog.name_edit.setText("Smoke PPM Body")
+                    body_dialog.coe_enabled.setChecked(True)
+                    body_dialog.coe_edit.setText("50")
+                    body_dialog.coe_unit_edit.setText("ppm/°C")
+                    app.processEvents()
+                    require_conversion_note(body_dialog.coe_conversion_label, "clay body")
+                    body_dialog._on_accept()
+                    saved_body = body_dialog.saved_clay_body
+                finally:
+                    body_dialog.close()
+                    body_dialog.deleteLater()
+                if saved_body is None or saved_body.id is None:
+                    raise RuntimeError("saving the clay body COE failed")
+                saved_body = get_clay_body(window_conn, saved_body.id)
+                body_converted_coe = (
+                    clay_body_coe_in_app_unit(saved_body)
+                    if saved_body is not None
+                    else None
+                )
+                body_coe_note = (
+                    clay_body_coe_conversion_note(saved_body)
+                    if saved_body is not None
+                    else ""
+                )
+                if (
+                    saved_body is None
+                    or saved_body.coe != 50.0
+                    or saved_body.coe_unit != "ppm/°C"
+                    or body_converted_coe != 500.0
+                    or f"converted from 50 ppm/°C to 500 {COE_UNIT}" not in body_coe_note
+                ):
+                    raise RuntimeError(
+                        "the clay body COE ppm/°C conversion is wrong: "
+                        f"{saved_body!r} -> {body_converted_coe!r} ({body_coe_note!r})"
+                    )
             finally:
                 window.close()
                 if window_conn is not None:
@@ -483,7 +532,7 @@ def smoke_test(report_path: Path | None = None) -> int:
 
         marker = (
             f"SMOKE OK schema={version} tabs={tab_count} dialogs=3 "
-            "recipe=ok views=3 bundled=ok xls=ok coe=ok"
+            "recipe=ok views=3 bundled=ok xls=ok coe=ok body=ok"
         )
         payload.update(
             {
@@ -521,6 +570,15 @@ def smoke_test(report_path: Path | None = None) -> int:
                     "converted_value": converted_coe,
                     "converted_unit": COE_UNIT,
                     "conversion_note": coe_note,
+                },
+                "clay_body_coe": {
+                    "name": "Smoke PPM Body",
+                    "entered": "50 ppm/°C",
+                    "stored_value": saved_body.coe,
+                    "stored_unit": saved_body.coe_unit,
+                    "converted_value": body_converted_coe,
+                    "converted_unit": COE_UNIT,
+                    "conversion_note": body_coe_note,
                 },
             }
         )

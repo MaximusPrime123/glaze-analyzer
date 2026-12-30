@@ -168,6 +168,24 @@ check(
     in str(coe.get("conversion_note", "")),
     str(coe),
 )
+body = payload.get("clay_body_coe") or {}
+check(
+    "the report says the ppm/°C clay body COE was converted",
+    body.get("name") == "Smoke PPM Body"
+    and body.get("entered") == "50 ppm/°C"
+    and body.get("stored_value") == 50.0
+    and body.get("stored_unit") == "ppm/°C"
+    and body.get("converted_value") == 500.0
+    and body.get("converted_unit") == "×10⁻⁷/°C"
+    and "converted from 50 ppm/°C to 500 ×10⁻⁷/°C"
+    in str(body.get("conversion_note", "")),
+    str(body),
+)
+check(
+    "the marker names the clay body COE conversion",
+    "body=ok" in result.stdout,
+    result.stdout[-400:],
+)
 
 print("== it never touches the live library ==")
 smoke_db = payload.get("database")
@@ -197,7 +215,8 @@ check(
     "SMOKE OK" in plain.stdout
     and "bundled=ok" in plain.stdout
     and "xls=ok" in plain.stdout
-    and "coe=ok" in plain.stdout,
+    and "coe=ok" in plain.stdout
+    and "body=ok" in plain.stdout,
     plain.stdout[-400:],
 )
 

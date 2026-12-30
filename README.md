@@ -1528,9 +1528,10 @@ dialogs, imports the bundled `Ceramic_materials.xlsx` through its Tools menu
 action (checking the preview, the added material and the undo point), imports
 a small `.xls` file through *Tools → Import materials from a file…* (checking
 the preview, mapping, added material and undo point), saves a measured COE
-entered as 50 ppm/°C through Add Test Record (checking the conversion note and
-that the converted value is 500 ×10⁻⁷/°C), and prints
-`SMOKE OK schema=21 tabs=17 dialogs=3 recipe=ok views=3 bundled=ok xls=ok coe=ok`.
+entered as 50 ppm/°C through Add Test Record and a clay body COE entered as
+50 ppm/°C through Add Clay Body (checking each conversion note and that the
+converted value is 500 ×10⁻⁷/°C), and prints
+`SMOKE OK schema=21 tabs=17 dialogs=3 recipe=ok views=3 bundled=ok xls=ok coe=ok body=ok`.
 `build.ps1 -Smoke` builds and runs the frozen exe against that check, and
 `tools/release_check.ps1` runs the whole suite first, refuses to build if any
 suite is red, then builds and smoke-tests. The packaged build was run this
@@ -2572,7 +2573,7 @@ preview, recipe comparison and firing fit panel show a conversion note. A
 measured glaze COE also accepts ×10⁻⁶ in/in/°F. A clay body row saved before
 this change has no unit and reads as ×10⁻⁷/°C (schema 21).
 
-All 5819 automated checks pass across 97 suites.
+All 5821 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 
