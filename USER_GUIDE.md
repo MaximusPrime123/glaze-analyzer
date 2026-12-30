@@ -427,15 +427,16 @@ adds one. **Edit** changes it. The amount left is a plain editable field,
 because you adjust it after a glaze session.
 
 When a bucket has a measured SG and an amount left, the bucket window shows a
-top-up line as you type. If the SG is below the target SG 1.45, it says how
-many grams of dry material to add. If the SG is above, it says how many grams
-(and mL) of water to add. It takes the amount left as the weight of mixed
-slurry in the bucket. It uses the same average dry-material SG of 2.5 as the
-other SG estimates. Treat it as a starting point and confirm with a weighed
-sample.
+top-up line as you type. If the SG is below the target SG, it says how many
+grams of dry material to add. If the SG is above, it says how many grams (and
+mL) of water to add. It takes the amount left as the weight of mixed slurry in
+the bucket. The window starts with a target SG of 1.45 and an average
+dry-material SG of 2.5, and you can change both on the form. If the target SG
+is at or above the dry-material SG, the window says so and shows no top-up.
+Treat it as a starting point and confirm with a weighed sample.
 
 After you add the dry material or water, click **Record top-up**. The window
-sets the SG to the target SG 1.45, adds the added weight to the amount left,
+sets the SG to the target SG, adds the added weight to the amount left,
 and puts a dated line with the amount added at the end of the notes. Then
 click **Save changes**. The amounts are a starting point, so check the SG
 again with a weighed sample and correct the fields if the measured SG is

@@ -170,6 +170,19 @@ def run_core_checks() -> None:
         and water_topped.notes == "2026-12-30: topped up with about 74 g (74 mL) of water, SG 1.5 to 1.45",
         f"{water_topped.specific_gravity}, {water_topped.grams_left}, {water_topped.notes}",
     )
+    custom_topped = apply_top_up(
+        Bucket(specific_gravity=1.42, grams_left=1000),
+        target_sg=1.5,
+        dry_material_sg=2.0,
+        on="2026-12-30",
+    )
+    check(
+        "apply_top_up uses the given target SG and dry-material SG",
+        custom_topped.specific_gravity == 1.5
+        and custom_topped.grams_left == 1225.4
+        and custom_topped.notes == "2026-12-30: topped up with about 225 g of dry material, SG 1.42 to 1.5",
+        f"{custom_topped.specific_gravity}, {custom_topped.grams_left}, {custom_topped.notes}",
+    )
     expect_error(
         "a bucket already at the target has no top-up to record",
         lambda: apply_top_up(Bucket(specific_gravity=1.45, grams_left=1000)),
@@ -370,7 +383,7 @@ def run_ui_checks() -> None:
         hint_dialog.topup_label.isVisibleTo(hint_dialog)
         and "SG is too low: add about 50 g of dry material" in hint_dialog.topup_label.text()
         and "to the 1,000 g of slurry to reach SG 1.45" in hint_dialog.topup_label.text()
-        and "average dry-material SG 2.5" in hint_dialog.topup_label.text()
+        and "dry-material SG 2.5" in hint_dialog.topup_label.text()
         and "Confirm with a weighed sample" in hint_dialog.topup_label.text(),
         hint_dialog.topup_label.text(),
     )
@@ -453,6 +466,45 @@ def run_ui_checks() -> None:
         and "topped up with about 74 g (74 mL) of water, SG 1.5 to 1.45" in saved_topped.notes,
         f"{saved_topped.specific_gravity}, {saved_topped.grams_left}, {saved_topped.notes}",
     )
+
+    print("== target SG and dry-material SG in the bucket dialog ==")
+    custom_id = add_bucket(
+        conn,
+        Bucket(recipe_id=recipe_id, mixed_on="2026-12-04", batch_grams=4000, specific_gravity=1.42, grams_left=1000),
+    )
+    custom_stored = next(b for b in list_buckets(conn) if b.id == custom_id)
+    custom_dialog = BucketDialog(conn, existing_bucket=custom_stored)
+    custom_dialog.target_sg_spin.setValue(1.5)
+    check(
+        "a different target SG updates the top-up hint",
+        "SG is too low: add about 141 g of dry material" in custom_dialog.topup_label.text()
+        and "to reach SG 1.5 (dry-material SG 2.5)" in custom_dialog.topup_label.text(),
+        custom_dialog.topup_label.text(),
+    )
+    custom_dialog.dry_material_sg_spin.setValue(2.0)
+    check(
+        "a different dry-material SG updates the top-up hint",
+        "add about 225 g of dry material" in custom_dialog.topup_label.text()
+        and "to reach SG 1.5 (dry-material SG 2)" in custom_dialog.topup_label.text(),
+        custom_dialog.topup_label.text(),
+    )
+    custom_dialog.record_button.click()
+    check(
+        "recording a top-up uses the target SG and dry-material SG from the form",
+        custom_dialog.sg_edit.text() == "1.5"
+        and custom_dialog.left_edit.text() == "1225.4"
+        and "topped up with about 225 g of dry material, SG 1.42 to 1.5" in custom_dialog.notes_edit.toPlainText(),
+        f"{custom_dialog.sg_edit.text()}, {custom_dialog.left_edit.text()}, {custom_dialog.notes_edit.toPlainText()}",
+    )
+    custom_dialog.target_sg_spin.setValue(2.5)
+    check(
+        "a target SG at or above the dry-material SG says so instead of a top-up",
+        custom_dialog.topup_label.isVisibleTo(custom_dialog)
+        and "Target SG must be below the dry-material SG 2" in custom_dialog.topup_label.text()
+        and not custom_dialog.record_button.isVisibleTo(custom_dialog),
+        custom_dialog.topup_label.text(),
+    )
+    custom_dialog.close()
 
 
 def main() -> int:

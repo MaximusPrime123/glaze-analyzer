@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QDoubleSpinBox,
     QFormLayout,
     QLabel,
     QLineEdit,
@@ -66,7 +67,7 @@ class BucketDialog(QDialog):
         self.saved_bucket: Optional[Bucket] = None
 
         self.setWindowTitle("Edit Bucket" if existing_bucket else "New Bucket")
-        self.resize(420, 420)
+        self.resize(420, 480)
 
         self.recipe_combo = QComboBox(self)
         for recipe in list_recipes(conn):
@@ -95,6 +96,20 @@ class BucketDialog(QDialog):
             _text_from(existing_bucket.grams_left) if existing_bucket else "", self
         )
         self.left_edit.setPlaceholderText("e.g. 1200 (blank = not measured)")
+
+        self.target_sg_spin = QDoubleSpinBox(self)
+        self.target_sg_spin.setRange(1.01, 3.0)
+        self.target_sg_spin.setDecimals(3)
+        self.target_sg_spin.setSingleStep(0.01)
+        self.target_sg_spin.setValue(DEFAULT_TARGET_SG)
+        self.target_sg_spin.valueChanged.connect(self._update_topup)
+
+        self.dry_material_sg_spin = QDoubleSpinBox(self)
+        self.dry_material_sg_spin.setRange(1.5, 4.0)
+        self.dry_material_sg_spin.setDecimals(2)
+        self.dry_material_sg_spin.setSingleStep(0.05)
+        self.dry_material_sg_spin.setValue(DEFAULT_DRY_MATERIAL_SG)
+        self.dry_material_sg_spin.valueChanged.connect(self._update_topup)
 
         self.notes_edit = QTextEdit(self)
         self.notes_edit.setFixedHeight(60)
@@ -128,6 +143,8 @@ class BucketDialog(QDialog):
         form.addRow("Batch (g)", self.batch_edit)
         form.addRow("Specific gravity", self.sg_edit)
         form.addRow("Amount left (g)", self.left_edit)
+        form.addRow("Target specific gravity", self.target_sg_spin)
+        form.addRow("Dry material SG (advanced)", self.dry_material_sg_spin)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, self
@@ -159,8 +176,17 @@ class BucketDialog(QDialog):
         except ValueError:
             self._hide_topup()
             return
+        target_sg = self.target_sg_spin.value()
+        dry_sg = self.dry_material_sg_spin.value()
+        if target_sg >= dry_sg:
+            self.topup_label.setText(
+                f"Target SG must be below the dry-material SG {dry_sg:g}."
+            )
+            self.topup_label.setVisible(True)
+            self.record_button.setVisible(False)
+            return
         top_up = (
-            top_up_for_target_sg(sg, left)
+            top_up_for_target_sg(sg, left, target_sg=target_sg, dry_material_sg=dry_sg)
             if sg is not None and left is not None
             else None
         )
@@ -172,8 +198,8 @@ class BucketDialog(QDialog):
         if can_record:
             amount = _amount(grams)
             details = (
-                f"to reach SG {DEFAULT_TARGET_SG:g} (average dry-material SG "
-                f"{DEFAULT_DRY_MATERIAL_SG:g}). Confirm with a weighed sample."
+                f"to reach SG {target_sg:g} (dry-material SG {dry_sg:g}). "
+                "Confirm with a weighed sample."
             )
             if kind == "dry":
                 text = (
@@ -187,7 +213,7 @@ class BucketDialog(QDialog):
                 )
         else:
             # At the target, or so close that the rounded top-up would be 0 g.
-            text = f"SG is at the target SG {DEFAULT_TARGET_SG:g}; no top-up needed."
+            text = f"SG is at the target SG {target_sg:g}; no top-up needed."
         self.topup_label.setText(text)
         self.topup_label.setVisible(True)
         self.record_button.setVisible(can_record)
@@ -213,7 +239,11 @@ class BucketDialog(QDialog):
             self._show_error("Amounts and specific gravity must be numbers, without units.")
             return
         try:
-            updated = apply_top_up(bucket)
+            updated = apply_top_up(
+                bucket,
+                target_sg=self.target_sg_spin.value(),
+                dry_material_sg=self.dry_material_sg_spin.value(),
+            )
         except ValueError as exc:
             self._show_error(str(exc))
             return
