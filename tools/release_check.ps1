@@ -12,9 +12,16 @@ Set-Location $root
 
 Write-Host ""
 Write-Host "== 1/2 automated suites ==" -ForegroundColor Cyan
-$suiteOutput = & python run_all_tests.py 2>&1
+# Four suites at a time, and -u so each result prints as soon as it finishes
+# instead of sitting in Python's stdout buffer until the run ends. With
+# stderr redirected, "Continue" keeps a Python traceback as output instead of
+# a terminating error; the exit code still decides the result.
+$ErrorActionPreference = "Continue"
+& python -u run_all_tests.py --jobs 4 2>&1 |
+    Tee-Object -Variable suiteOutput |
+    ForEach-Object { Write-Host $_ }
 $suiteExit = $LASTEXITCODE
-$suiteOutput | ForEach-Object { Write-Host $_ }
+$ErrorActionPreference = "Stop"
 if ($suiteExit -ne 0) {
     Write-Host ""
     Write-Host "RELEASE CHECK FAILED: the automated suites failed." -ForegroundColor Red

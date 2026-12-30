@@ -1,9 +1,9 @@
 # Developer tools
 
 `release_check.ps1` is the "is this shippable?" command. It runs every suite in
-`tests/`, then rebuilds the standalone app and starts the *packaged* exe against
-a throwaway database, checking its schema version, the newest tables and the
-expected window tabs.
+`tests/` four at a time and prints each result as it finishes, then rebuilds
+the standalone app and starts the *packaged* exe against a throwaway database,
+checking its schema version, the newest tables and the expected window tabs.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/release_check.ps1
@@ -14,8 +14,8 @@ current directory doesn't matter.
 
 ## What each half covers
 
-- **Suites** (`python run_all_tests.py`): the source tree, offscreen. This is
-  the deep coverage -- chemistry, migrations, every dialog's behavior.
+- **Suites** (`python run_all_tests.py --jobs 4`): the source tree, offscreen.
+  This is the deep coverage -- chemistry, migrations, every dialog's behavior.
 - **Packaged smoke test** (`build.ps1 -Smoke`): the artifact a user actually
   opens. It catches what source tests cannot -- a module PyInstaller didn't
   bundle (QtPrintSupport, for PDF export), a frozen build whose migration is

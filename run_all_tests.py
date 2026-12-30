@@ -24,7 +24,7 @@ import re
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -178,14 +178,16 @@ def main(argv: list[str] | None = None) -> int:
         total_checks += checks
         timings.append((seconds, script.name))
         if result.returncode == 0:
-            print(f"[PASS] {script.name}: {checks} checks ({seconds:.1f}s)")
+            print(f"[PASS] {script.name}: {checks} checks ({seconds:.1f}s)", flush=True)
             return
         failures.append(script.name)
-        print(f"[FAIL] {script.name}: {checks} checks (exit {result.returncode}, {seconds:.1f}s)")
+        print(
+            f"[FAIL] {script.name}: {checks} checks (exit {result.returncode}, {seconds:.1f}s)",
+            flush=True,
+        )
         # Show the end of the failing output: that is where the suite's
         # own FAILURES list and traceback are.
-        print(output.rstrip()[-4000:])
-        print()
+        print(output.rstrip()[-4000:] + "\n", flush=True)
 
     workers = max(1, args.jobs)
     if workers == 1:
@@ -194,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = [pool.submit(run_suite, script, env) for script in scripts]
-            for future in futures:
+            for future in as_completed(futures):
                 report(*future.result())
 
     elapsed = time.time() - started
