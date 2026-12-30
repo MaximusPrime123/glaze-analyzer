@@ -162,6 +162,11 @@ def run() -> None:
     check("an empty filter result explains itself", "No recipe matches" in dialog.status_label.text())
     dialog.filter_edit.setText("")
     check("clearing the filter restores every recipe", dialog.recipe_list.count() == 3)
+    check(
+        "clearing the filter clears the empty-result message",
+        "No recipe matches" not in dialog.status_label.text(),
+        dialog.status_label.text(),
+    )
 
     print("== dialog: bulk actions and signals ==")
     emissions: list[int] = []

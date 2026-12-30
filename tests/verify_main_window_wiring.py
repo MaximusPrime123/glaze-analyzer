@@ -1748,6 +1748,59 @@ def main() -> int:
             f"settings={window.settings.draft_autosave_ms()}",
         )
 
+        print("== Check my library and the chemistry panel use the window's settings ==")
+        check(
+            "the chemistry panel uses the window's settings",
+            window.chem_panel._settings is window.settings,
+            repr(window.chem_panel._settings),
+        )
+
+        class _LibraryCheckRecorder:
+            created: list = []
+
+            def __init__(
+                self, conn, db_path, parent=None, backup_stale_days=None, now=None
+            ):
+                self.conn = conn
+                self.db_path = db_path
+                self.backup_stale_days = backup_stale_days
+                self.requested = None
+                _LibraryCheckRecorder.created.append(self)
+
+            def exec(self) -> int:
+                return 1
+
+        original_check_dialog = main_window_module.LibraryCheckDialog
+        original_check_function = main_window_module.check_library
+        seen_age_days: list = []
+
+        def _check_spy(conn, db_path, now=None, max_age_days=None):
+            seen_age_days.append(max_age_days)
+            return original_check_function(
+                conn, db_path, now=now, max_age_days=max_age_days
+            )
+
+        window.settings.set_backup_stale_days(21)
+        main_window_module.LibraryCheckDialog = _LibraryCheckRecorder
+        main_window_module.check_library = _check_spy
+        try:
+            window._on_check_library()
+        finally:
+            main_window_module.LibraryCheckDialog = original_check_dialog
+            main_window_module.check_library = original_check_function
+        check(
+            "Check my library opens with the Warn after days",
+            bool(_LibraryCheckRecorder.created)
+            and _LibraryCheckRecorder.created[-1].backup_stale_days == 21,
+            str([entry.backup_stale_days for entry in _LibraryCheckRecorder.created]),
+        )
+        check(
+            "the library count uses the Warn after days",
+            seen_age_days == [21],
+            str(seen_age_days),
+        )
+        window.settings.set_backup_stale_days(7)
+
         print("== the tools' bodies run, not just their menu entries ==")
         # The recorder table proves each action calls a method of the right
         # name. Nothing ran the method: these eight had never been constructed
@@ -1885,6 +1938,33 @@ def main() -> int:
             any(name.startswith("Tag renamed") for name in sidebar_names),
             str(sidebar_names),
         )
+
+        tags_before = window.editor.tags_edit.text()
+        window.editor.tags_edit.setText("unsaved tag")
+
+        class _TagNoop:
+            def __init__(self, conn, parent=None):
+                pass
+
+            def exec(self) -> int:
+                return 1
+
+        original_tag = main_window_module.TagManagerDialog
+        main_window_module.TagManagerDialog = _TagNoop
+        try:
+            if tool_actions["Tag manager…"] is not None:
+                tool_actions["Tag manager…"].trigger()
+        finally:
+            main_window_module.TagManagerDialog = original_tag
+        check(
+            "the tag manager keeps unsaved tag edits",
+            window.editor.tags_edit.text() == "unsaved tag"
+            and window.editor.is_modified(),
+            f"tags={window.editor.tags_edit.text()!r} "
+            f"modified={window.editor.is_modified()}",
+        )
+        window.editor.tags_edit.setText(tags_before)
+        window.editor.mark_clean()
 
         # -- Print bucket label: a PDF, and the date remembered ----------------
         class _DateDialog:

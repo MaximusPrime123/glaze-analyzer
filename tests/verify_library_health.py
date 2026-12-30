@@ -17,6 +17,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -27,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
-from core.backup import create_backup
+from core.backup import create_backup, list_backups
 from core.database import get_connection, init_db
 from core.library_health import (
     CHECK_TITLES,
@@ -383,7 +384,9 @@ try:
         window_conn.close()
 
     print("== a clear library shows the empty state ==")
-    clear_db = clean_dir / "clear.db"
+    clear_dir = workdir / "clear"
+    clear_dir.mkdir()
+    clear_db = clear_dir / "clear.db"
     clear_conn = init_db(clear_db)
     create_backup(clear_conn, clear_db)
     clear_dialog = LibraryCheckDialog(clear_conn, clear_db)
@@ -404,6 +407,42 @@ try:
             clear_dialog.requested is None,
             str(clear_dialog.requested),
         )
+
+        print("== the window uses the user's Warn after days ==")
+        latest_backup = list_backups(clear_db)[0]
+        two_days_ago = time.time() - 2 * 86400
+        os.utime(latest_backup, (two_days_ago, two_days_ago))
+        short_dialog = LibraryCheckDialog(clear_conn, clear_db, backup_stale_days=1)
+        wide_dialog = LibraryCheckDialog(clear_conn, clear_db, backup_stale_days=14)
+        try:
+            short_backup = next(
+                entry for entry in short_dialog.checks if entry.key == STALE_BACKUP
+            )
+            wide_backup = next(
+                entry for entry in wide_dialog.checks if entry.key == STALE_BACKUP
+            )
+            check(
+                "a backup older than Warn after days shows as stale",
+                not short_backup.clear,
+                str(short_backup.rows),
+            )
+            short_checks = [
+                short_dialog.table.item(row, 0).text()
+                for row in range(short_dialog.table.rowCount())
+            ]
+            check(
+                "the stale backup row appears in the window",
+                "Database backup" in short_checks,
+                str(short_checks),
+            )
+            check(
+                "the same backup is clear when Warn after is longer",
+                wide_backup.clear,
+                str(wide_backup.rows),
+            )
+        finally:
+            short_dialog.close()
+            wide_dialog.close()
     finally:
         clear_dialog.close()
         clear_conn.close()

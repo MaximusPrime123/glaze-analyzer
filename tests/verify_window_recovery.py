@@ -19,6 +19,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 # Must be set before PySide6 is imported, or Qt tries to reach a display.
@@ -324,6 +325,32 @@ def main() -> int:
             notes_win.notes_label.isHidden() and notes_win.notes_label.text() == "",
             f"hidden={notes_win.notes_label.isHidden()} text={notes_win.notes_label.text()!r}",
         )
+
+        print("== Warn after days and the backup note ==")
+        oldest = list_backups(notes_db)[0]
+        old_time = time.time() - 3 * 86400
+        os.utime(oldest, (old_time, old_time))
+        notes_win.settings.set_backup_stale_days(14)
+        notes_win._apply_preferences()
+        check(
+            "a backup younger than Warn after days raises no note",
+            "Last database backup" not in notes_win.notes_label.text(),
+            notes_win.notes_label.text(),
+        )
+        notes_win.settings.set_backup_stale_days(1)
+        notes_win._apply_preferences()
+        check(
+            "Warn after days controls the stale backup note",
+            "Last database backup was 3 days ago" in notes_win.notes_label.text(),
+            notes_win.notes_label.text(),
+        )
+        notes_win._on_backup_now()
+        check(
+            "Back up now clears the stale note at once",
+            "Last database backup" not in notes_win.notes_label.text(),
+            notes_win.notes_label.text(),
+        )
+        notes_win.settings.set_backup_stale_days(7)
 
         print("== the connection still writes after a restore ==")
         restore_db = workdir / "restore" / "glaze_analyzer.db"

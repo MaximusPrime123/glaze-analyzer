@@ -32,6 +32,7 @@ from ui.inventory_panel import InventoryPanel
 from ui.inventory_screen import InventoryScreen
 from ui.materials_cache import MaterialsCache
 from ui.purchase_dialog import PurchaseStockDialog
+from ui.unit_conversion import convert
 from ui.recipe_editor_logic import PERCENT, RowState
 from ui_dialog_support import table_state
 
@@ -246,6 +247,61 @@ try:
     )
     check("a recorded deduction stays reconciled", reconcile(conn) == [], str(reconcile(conn)))
 
+    print("== one material on two rows shows one summed need ==")
+    untracked = next(
+        material
+        for material in cache.as_dict().values()
+        if get_inventory_item(conn, material.id) is None
+    )
+    doubled = [
+        RowState(material_id=untracked.id, material_name=untracked.name, amount=50.0),
+        RowState(material_id=untracked.id, material_name=untracked.name, amount=50.0),
+    ]
+    panel.refresh(doubled, PERCENT)
+    check(
+        "two rows of one material make one needs row",
+        panel.needs_table.rowCount() == 1,
+        str(panel.needs_table.rowCount()),
+    )
+    check(
+        "the needs row carries the summed amount",
+        panel.needs_table.item(0, 1).text() == "1,000.0 g",
+        panel.needs_table.item(0, 1).text(),
+    )
+    check(
+        "the need reports the full summed shortfall",
+        "short 1,000.0 g" in panel.needs_table.item(0, 3).text(),
+        panel.needs_table.item(0, 3).text(),
+    )
+    check(
+        "the shopping list shows one summed line",
+        panel.shopping_table.rowCount() == 1
+        and panel.shopping_table.item(0, 1).text() == "1,000.0 g",
+        f"rows={panel.shopping_table.rowCount()} "
+        + (
+            panel.shopping_table.item(0, 1).text()
+            if panel.shopping_table.rowCount()
+            else ""
+        ),
+    )
+
+    doubled_custer = [
+        RowState(material_id=custer.id, material_name=custer.name, amount=50.0),
+        RowState(material_id=custer.id, material_name=custer.name, amount=50.0),
+    ]
+    panel.refresh(doubled_custer, PERCENT)
+    before_doubled = get_inventory_item(conn, custer.id).quantity
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+        panel._on_deduct_clicked()
+    after_doubled = get_inventory_item(conn, custer.id).quantity
+    expected_drop = convert(1000.0, "g", "lb")
+    check(
+        "the deduction takes the summed amount once",
+        expected_drop is not None
+        and abs((before_doubled - after_doubled) - expected_drop) < 1e-3,
+        f"{before_doubled} -> {after_doubled}, expected drop {expected_drop}",
+    )
+
     # Simulate the Inventory screen's number-only edit.
     upsert_inventory(conn, silica.id, 900.0, "g", None)
     panel.refresh(panel_rows, PERCENT)
@@ -290,6 +346,33 @@ try:
         and screen_layout["tooltips"],
         str(screen_layout),
     )
+
+    print("== adding stock clears the chosen material ==")
+    add_screen = InventoryScreen(conn, cache)
+    add_screen.new_material_field.select_material(untracked)
+    add_screen.new_quantity_spin.setValue(2.0)
+    add_screen._on_add_clicked()
+    check(
+        "the added material becomes a stock row",
+        get_inventory_item(conn, untracked.id) is not None,
+        str(untracked.name),
+    )
+    check(
+        "the add form clears the chosen material",
+        add_screen.new_material_field.current_material_id() is None
+        and add_screen.new_material_field.current_text() == "",
+        f"id={add_screen.new_material_field.current_material_id()} "
+        f"text={add_screen.new_material_field.current_text()!r}",
+    )
+    with patch.object(QMessageBox, "information") as info:
+        add_screen._on_add_clicked()
+    check(
+        "a second Add with the cleared form asks for a material",
+        info.called and info.call_args.args[1] == "Pick a material",
+        str(info.call_args),
+    )
+    add_screen.close()
+    app.processEvents()
 finally:
     conn.close()
 

@@ -185,6 +185,18 @@ def run() -> bool:
         "a check made while filtered survives clearing the filter",
         dialog.selected_recipe_ids() == {beta2},
     )
+    dialog.filter_edit.setText("no-such-recipe")
+    check(
+        "an empty filter explains itself",
+        "No recipe matches" in dialog.status_label.text(),
+        dialog.status_label.text(),
+    )
+    dialog.filter_edit.setText("")
+    check(
+        "clearing the filter clears the empty-result message",
+        "No recipe matches" not in dialog.status_label.text(),
+        dialog.status_label.text(),
+    )
 
     dialog.new_project()
     dialog.name_edit.setText("Cone 10 tests")
