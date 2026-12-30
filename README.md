@@ -1525,8 +1525,12 @@ offscreen against a temp database, asserts schema version and the new tables,
 builds the real window, saves a recipe, opens the Inventory, Chemistry and
 Materials Database tabs, the Add Material, Preferences and stock history
 dialogs, imports the bundled `Ceramic_materials.xlsx` through its Tools menu
-action (checking the preview, the added material and the undo point), and
-prints `SMOKE OK schema=20 tabs=15 dialogs=3 recipe=ok views=3 bundled=ok`.
+action (checking the preview, the added material and the undo point), imports
+a small `.xls` file through *Tools → Import materials from a file…* (checking
+the preview, mapping, added material and undo point), saves a measured COE
+entered as 50 ppm/°C through Add Test Record (checking the conversion note and
+that the converted value is 500 ×10⁻⁷/°C), and prints
+`SMOKE OK schema=20 tabs=17 dialogs=3 recipe=ok views=3 bundled=ok xls=ok coe=ok`.
 `build.ps1 -Smoke` builds and runs the frozen exe against that check, and
 `tools/release_check.ps1` runs the whole suite first, refuses to build if any
 suite is red, then builds and smoke-tests. The packaged build was run this
@@ -2561,7 +2565,7 @@ filled analysis with its source's verified flag, and adds one undo point.
 The preview now shows the current analysis beside the new one, and a flagged
 material is never used as a source for another fill.
 
-All 5764 automated checks pass across 96 suites.
+All 5767 automated checks pass across 96 suites.
 
 ## Not built yet / known limitations
 

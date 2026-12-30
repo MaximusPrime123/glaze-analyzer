@@ -15,10 +15,12 @@ Smoke test (used by build.ps1 -Smoke and tools/release_check.ps1):
 Opens a throwaway database in the system temp folder, builds the real
 MainWindow against it, checks the schema and the expected tabs, saves a recipe,
 opens the Inventory, Chemistry and Materials Database tabs, the Add
-Material, Preferences and stock history dialogs, and imports the bundled
-Ceramic_materials.xlsx through its Tools menu action. It never reads or writes
-data/ beside this file, needs no display, and exits 0 only if all of that
-worked. `--smoke-report` additionally writes the same result as
+Material, Preferences and stock history dialogs, imports the bundled
+Ceramic_materials.xlsx through its Tools menu action, imports a small .xls
+file through Tools -> Import materials from a file..., and saves a measured COE
+entered in ppm/°C, checking the conversion note and the converted value. It
+never reads or writes data/ beside this file, needs no display, and exits 0 only
+if all of that worked. `--smoke-report` additionally writes the same result as
 JSON -- the packaged exe is built without a console (`console=False` in
 GlazeAnalyzer.spec), so a file is the only way a build script can read it.
 """
@@ -334,6 +336,143 @@ def smoke_test(report_path: Path | None = None) -> int:
                 undo_labels = [point.label for point in list_undo_points(window_conn)]
                 if "Import bundled materials — Ceramic_materials.xlsx" not in undo_labels:
                     raise RuntimeError("the bundled import left no undo point")
+
+                xls_path = _smoke_xls_path()
+                if not xls_path.is_file():
+                    raise RuntimeError(f"the smoke .xls fixture is missing: {xls_path}")
+                xls_action = next(
+                    (
+                        action
+                        for menu in window.findChildren(QMenu)
+                        for action in menu.actions()
+                        if action.text().replace("&", "")
+                        == "Import materials from a file…"
+                    ),
+                    None,
+                )
+                if xls_action is None:
+                    raise RuntimeError("the Tools menu has no file material import action")
+                xls_state: dict = {}
+
+                def drive_xls_import() -> None:
+                    dialog = next(
+                        (
+                            widget
+                            for widget in QApplication.topLevelWidgets()
+                            if isinstance(widget, MaterialImportDialog)
+                            and widget.isVisible()
+                        ),
+                        None,
+                    )
+                    if dialog is None:
+                        active = QApplication.activeModalWidget()
+                        if active is not None:
+                            active.reject()
+                        xls_state["error"] = "the import dialog did not open"
+                        return
+                    try:
+                        dialog.load_file(xls_path)
+                        table = dialog._table
+                        xls_state["path"] = dialog.path_edit.text()
+                        xls_state["rows"] = len(table.rows) if table is not None else 0
+                        xls_state["name_mapped"] = (
+                            dialog.current_mapping().get(0) == "name"
+                        )
+                        dialog.import_btn.click()
+                        xls_state["summary"] = dialog.result_summary
+                    except BaseException as exc:  # noqa: BLE001 - report the failure
+                        xls_state["error"] = f"{type(exc).__name__}: {exc}"
+                    finally:
+                        if dialog.isVisible():
+                            dialog.reject()
+
+                QTimer.singleShot(0, drive_xls_import)
+                xls_action.trigger()
+                app.processEvents()
+                if xls_state.get("error"):
+                    raise RuntimeError(xls_state["error"])
+                if (
+                    xls_state.get("rows") != 3
+                    or Path(xls_state.get("path", "")).name != "materials_excel.xls"
+                    or not xls_state.get("name_mapped")
+                    or not str(xls_state.get("summary", "")).startswith(
+                        "Created 1 material(s)"
+                    )
+                ):
+                    raise RuntimeError(f"the .xls import result is wrong: {xls_state}")
+                xls_material = get_material_by_name(window_conn, "Test Frit")
+                if (
+                    xls_material is None
+                    or xls_material.oxide_analysis.get("SiO2") != 52.3
+                    or xls_material.oxide_analysis.get("Al2O3") != 8.1
+                    or xls_material.loi != 1.2
+                ):
+                    raise RuntimeError(
+                        f"the .xls import did not add Test Frit correctly: {xls_material}"
+                    )
+                undo_labels = [point.label for point in list_undo_points(window_conn)]
+                if "Import materials — materials_excel.xls" not in undo_labels:
+                    raise RuntimeError("the .xls import left no undo point")
+
+                from core.test_records import (
+                    COE_UNIT,
+                    get_record,
+                    measured_coe_conversion_note,
+                    measured_coe_in_app_unit,
+                )
+                from ui.test_records_dialog import TestRecordFormDialog
+
+                if window.current_recipe_id is None:
+                    raise RuntimeError(
+                        "the saved smoke recipe has no id for the COE record"
+                    )
+                coe_form = TestRecordFormDialog(window_conn, window.current_recipe_id)
+                try:
+                    coe_type = coe_form.type_combo.findData("measured_coe")
+                    if coe_type < 0:
+                        raise RuntimeError("the test form has no Measured COE type")
+                    coe_form.type_combo.setCurrentIndex(coe_type)
+                    coe_form.value_edit.setText("50")
+                    coe_form.unit_edit.setText("ppm/°C")
+                    app.processEvents()
+                    conversion_text = coe_form.conversion_label.text()
+                    if (
+                        coe_form.conversion_label.isHidden()
+                        or f"500 {COE_UNIT}" not in conversion_text
+                        or "converted value" not in conversion_text
+                    ):
+                        raise RuntimeError(
+                            f"the ppm/°C conversion note is wrong: {conversion_text!r}"
+                        )
+                    coe_form._on_accept()
+                    saved_coe = coe_form.saved_record
+                finally:
+                    coe_form.close()
+                    coe_form.deleteLater()
+                if saved_coe is None:
+                    raise RuntimeError("saving the measured COE record failed")
+                saved_coe = get_record(window_conn, saved_coe.id)
+                converted_coe = (
+                    measured_coe_in_app_unit(saved_coe)
+                    if saved_coe is not None
+                    else None
+                )
+                coe_note = (
+                    measured_coe_conversion_note(saved_coe)
+                    if saved_coe is not None
+                    else ""
+                )
+                if (
+                    saved_coe is None
+                    or saved_coe.value != 50.0
+                    or saved_coe.unit != "ppm/°C"
+                    or converted_coe != 500.0
+                    or f"converted from 50 ppm/°C to 500 {COE_UNIT}" not in coe_note
+                ):
+                    raise RuntimeError(
+                        "the measured COE ppm/°C conversion is wrong: "
+                        f"{saved_coe!r} -> {converted_coe!r} ({coe_note!r})"
+                    )
             finally:
                 window.close()
                 if window_conn is not None:
@@ -344,7 +483,7 @@ def smoke_test(report_path: Path | None = None) -> int:
 
         marker = (
             f"SMOKE OK schema={version} tabs={tab_count} dialogs=3 "
-            "recipe=ok views=3 bundled=ok"
+            "recipe=ok views=3 bundled=ok xls=ok coe=ok"
         )
         payload.update(
             {
@@ -365,6 +504,23 @@ def smoke_test(report_path: Path | None = None) -> int:
                     "stock_filled": bool(bundled_state.get("stock_filled")),
                     "stock_amount": bundled_state.get("stock_amount", ""),
                     "undo_point": True,
+                },
+                "xls_import": {
+                    "file": Path(xls_state["path"]).name,
+                    "rows": xls_state["rows"],
+                    "name_mapped": xls_state["name_mapped"],
+                    "material_added": "Test Frit",
+                    "sio2": xls_material.oxide_analysis.get("SiO2"),
+                    "summary": xls_state.get("summary", ""),
+                    "undo_point": True,
+                },
+                "measured_coe": {
+                    "entered": "50 ppm/°C",
+                    "stored_value": saved_coe.value,
+                    "stored_unit": saved_coe.unit,
+                    "converted_value": converted_coe,
+                    "converted_unit": COE_UNIT,
+                    "conversion_note": coe_note,
                 },
             }
         )
@@ -419,12 +575,24 @@ def main() -> int:
     return app.exec()
 
 
-def _icon_path() -> Path:
-    """The app icon: beside the source, or inside the packaged copy."""
+def _resource_dir() -> Path:
+    """The app folder: beside the source, or the packaged copy's data folder."""
     if getattr(sys, "frozen", False):
         bundled = getattr(sys, "_MEIPASS", None)
-        return Path(bundled or Path(sys.executable).parent) / "assets" / "icon.ico"
-    return Path(__file__).resolve().parent / "assets" / "icon.ico"
+        return Path(bundled or Path(sys.executable).parent)
+    return Path(__file__).resolve().parent
+
+
+def _icon_path() -> Path:
+    """The app icon: beside the source, or inside the packaged copy."""
+    return _resource_dir() / "assets" / "icon.ico"
+
+
+def _smoke_xls_path() -> Path:
+    """The smoke test's small .xls file, in the source tree or packaged copy."""
+    if getattr(sys, "frozen", False):
+        return _resource_dir() / "smoke" / "materials_excel.xls"
+    return _resource_dir() / "tests" / "fixtures" / "materials_excel.xls"
 
 
 if __name__ == "__main__":

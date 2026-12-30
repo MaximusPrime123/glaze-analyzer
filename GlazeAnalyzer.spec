@@ -29,8 +29,13 @@ analysis = Analysis(
     # The window icon is read from assets/ at run time, so it travels inside
     # the build; the same file is passed to EXE below, which stamps it on the
     # exe itself (that is the icon Explorer and the desktop shortcut show).
-    # Ceramic_materials.xlsx is the optional one-click material list in Tools.
-    datas=[("assets/icon.ico", "assets"), ("Ceramic_materials.xlsx", ".")],
+    # Ceramic_materials.xlsx is the optional one-click material list in Tools;
+    # the small .xls fixture lets the packaged smoke test exercise .xls import.
+    datas=[
+        ("assets/icon.ico", "assets"),
+        ("Ceramic_materials.xlsx", "."),
+        ("tests/fixtures/materials_excel.xls", "smoke"),
+    ],
     # QtPrintSupport is imported by ui/pdf_export.py; naming it explicitly
     # keeps PDF export working if that import ever moves behind a lazy path
     # that PyInstaller's static analysis cannot see. Everything else is found

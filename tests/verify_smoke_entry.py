@@ -139,6 +139,35 @@ check(
     str(bundled),
 )
 check("the marker names the bundled import", "bundled=ok" in result.stdout, result.stdout[-400:])
+xls = payload.get("xls_import") or {}
+check(
+    "the report says the .xls file was previewed and imported",
+    xls.get("file") == "materials_excel.xls"
+    and xls.get("rows") == 3
+    and xls.get("name_mapped") is True
+    and xls.get("material_added") == "Test Frit"
+    and xls.get("sio2") == 52.3
+    and str(xls.get("summary", "")).startswith("Created 1 material(s)")
+    and xls.get("undo_point") is True,
+    str(xls),
+)
+check(
+    "the marker names the .xls import and COE conversion",
+    "xls=ok" in result.stdout and "coe=ok" in result.stdout,
+    result.stdout[-400:],
+)
+coe = payload.get("measured_coe") or {}
+check(
+    "the report says the ppm/°C measured COE was converted",
+    coe.get("entered") == "50 ppm/°C"
+    and coe.get("stored_value") == 50.0
+    and coe.get("stored_unit") == "ppm/°C"
+    and coe.get("converted_value") == 500.0
+    and coe.get("converted_unit") == "×10⁻⁷/°C"
+    and "converted from 50 ppm/°C to 500 ×10⁻⁷/°C"
+    in str(coe.get("conversion_note", "")),
+    str(coe),
+)
 
 print("== it never touches the live library ==")
 smoke_db = payload.get("database")
@@ -164,8 +193,11 @@ print("== the report is optional ==")
 plain = _run("--smoke-test")
 check("a run without --smoke-report still succeeds", plain.returncode == 0, plain.stderr[-800:])
 check(
-    "it still prints the marker with the bundled import result",
-    "SMOKE OK" in plain.stdout and "bundled=ok" in plain.stdout,
+    "it still prints the marker with the new results",
+    "SMOKE OK" in plain.stdout
+    and "bundled=ok" in plain.stdout
+    and "xls=ok" in plain.stdout
+    and "coe=ok" in plain.stdout,
     plain.stdout[-400:],
 )
 
