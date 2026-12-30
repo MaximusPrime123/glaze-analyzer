@@ -27,13 +27,20 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import QApplication, QMessageBox as RealQMessageBox
 
 import ui.main_window as main_window_module
 from core.backup import create_backup, inspect_backup, integrity_problems, list_backups
 from core.database import get_connection, init_db
-from core.models import Recipe, add_recipe, list_recipes, set_recipe_hero_photo, upsert_inventory
+from core.models import (
+    Recipe,
+    add_recipe,
+    delete_recipe,
+    list_recipes,
+    set_recipe_hero_photo,
+    upsert_inventory,
+)
 from core.seed import seed_materials
 from ui.main_window import NOTES_MAX_WIDTH, MainWindow
 from ui.settings import AppSettings
@@ -202,6 +209,32 @@ def main() -> int:
             "a sound database is not reported",
             [title for title, _text in QuietRecorder.boxes] == [],
             str(QuietRecorder.boxes),
+        )
+        sound_win.editor.mark_clean()
+
+        print("== a recipe deleted outside the window clears the editor ==")
+        gone_id = add_recipe(
+            sound_win.conn, Recipe(id=None, name="Vanished recipe", target_cone="cone 6")
+        )
+        sound_win._reload_recipe_list()
+        sound_win.open_recipe_by_id(gone_id)
+        sound_win.editor.mark_clean()
+        gone_item = next(
+            item
+            for item in (
+                sound_win.recipe_list.item(row)
+                for row in range(sound_win.recipe_list.count())
+            )
+            if item.data(Qt.ItemDataRole.UserRole) == gone_id
+        )
+        delete_recipe(sound_win.conn, gone_id)
+        sound_win._on_recipe_selected(gone_item, None)
+        check(
+            "a recipe deleted outside the window clears the editor",
+            sound_win.current_recipe_id is None
+            and sound_win.editor.name_edit.text() == "",
+            f"id={sound_win.current_recipe_id} "
+            f"name={sound_win.editor.name_edit.text()!r}",
         )
         sound_win.editor.mark_clean()
 

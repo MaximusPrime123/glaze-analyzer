@@ -689,7 +689,9 @@ archives keep them, with their notes, and **Photo cleanup** never removes them.
 
 **Tools → Projects…** groups recipes into a series: a class, a product line, a
 customer order. Create a project, add recipes to it, then use the project
-filter in the left column to work on just that set.
+filter in the left column to work on just that set. The window asks before it
+discards unsaved changes when you switch to another project, start a new
+project, or close the window.
 
 ## 18. Recipe history and undo
 

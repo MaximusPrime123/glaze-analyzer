@@ -191,34 +191,45 @@ def predicted_risk(conn: sqlite3.Connection, firing_test: FiringTest) -> Predict
 
     coe: Optional[float] = None
     source = SOURCE_NONE
+    revision = None
+    revision_note: Optional[str] = None
     if firing_test.recipe_revision_id is not None:
         revision = get_recipe_revision(conn, firing_test.recipe_revision_id)
-        if revision is not None and has_frozen_chemistry(revision.snapshot):
-            coe, source = _coe_from_snapshot(
-                revision.snapshot, revision.snapshot.get("target_cone") or None
-            )
-        elif revision is not None:
-            # A revision from before chemistry was frozen: it can only be
-            # recomputed, and the warning below says exactly that.
-            risk.warnings.append(
-                "This firing's revision predates frozen chemistry -- the "
-                "prediction below is computed from today's material analyses, "
-                "not from what the recipe read when it was fired."
-            )
-            coe, source = _coe_from_snapshot(
-                revision.snapshot, revision.snapshot.get("target_cone") or None
-            )
-            if coe is not None:
-                source = SOURCE_CURRENT
+        if revision is not None:
+            if has_frozen_chemistry(revision.snapshot):
+                coe, source = _coe_from_snapshot(
+                    revision.snapshot, revision.snapshot.get("target_cone") or None
+                )
+                if coe is None:
+                    revision_note = (
+                        "This firing's revision has frozen chemistry, but it has no "
+                        "usable COE estimate."
+                    )
+            else:
+                revision_note = "This firing's revision predates frozen chemistry."
+                coe, source = _coe_from_snapshot(
+                    revision.snapshot, revision.snapshot.get("target_cone") or None
+                )
+                if coe is not None:
+                    source = SOURCE_CURRENT
     if coe is None:
         coe = estimated_coe_for_recipe(conn, firing_test.recipe_id)
         if coe is not None:
             source = SOURCE_CURRENT
-            if not any("today's material analyses" in warning for warning in risk.warnings):
-                risk.warnings.append(
-                    "No recorded revision for this firing -- the prediction "
-                    "below is computed from today's material analyses."
-                )
+    if coe is not None:
+        if source == SOURCE_CURRENT and revision_note is not None:
+            risk.warnings.append(
+                revision_note
+                + " The prediction below is computed from today's material analyses, "
+                "not from what the recipe read when it was fired."
+            )
+        elif source == SOURCE_CURRENT and revision is None:
+            risk.warnings.append(
+                "No recorded revision for this firing -- the prediction below is "
+                "computed from today's material analyses."
+            )
+    elif revision_note is not None:
+        risk.warnings.append(revision_note)
     risk.estimated_coe = coe
     measured = latest_measured_coe(conn, firing_test.recipe_id, firing_test.id)
     used_coe = coe

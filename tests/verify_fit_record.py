@@ -211,6 +211,31 @@ try:
     )
     check("a body that has not failed reports nothing", body_warnings(conn, recipe_id, 999999) == [], "")
 
+    print("== a frozen revision with no usable COE says so ==")
+    frozen_snapshot = json.loads(json.dumps(revision.snapshot))
+    frozen_snapshot["chemistry"] = {"coe_x10_7": None}
+    for material_data in frozen_snapshot.get("materials", {}).values():
+        material_data["oxide_analysis"] = {}
+    conn.execute(
+        "UPDATE recipe_revisions SET snapshot = ? WHERE id = ?",
+        (json.dumps(frozen_snapshot), revision.id),
+    )
+    conn.commit()
+    unusable_id = fire("2026-01-06", low_body_id, [])
+    unusable_firing = next(
+        ft for ft in list_firing_tests(conn, recipe_id) if ft.id == unusable_id
+    )
+    unusable_risk = predicted_risk(conn, unusable_firing)
+    check(
+        "a frozen revision with no usable COE is reported as such",
+        unusable_risk.source == SOURCE_CURRENT
+        and any("no usable COE estimate" in warning for warning in unusable_risk.warnings)
+        and not any("No recorded revision" in warning for warning in unusable_risk.warnings),
+        str(unusable_risk.warnings),
+    )
+    conn.execute("DELETE FROM firing_tests WHERE id = ?", (unusable_id,))
+    conn.commit()
+
     print("== a legacy revision is labelled as recomputed ==")
     snapshot = json.loads(
         conn.execute(

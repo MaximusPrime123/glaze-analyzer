@@ -1966,6 +1966,22 @@ def main() -> int:
         window.editor.tags_edit.setText(tags_before)
         window.editor.mark_clean()
 
+        # -- Export recipe card: the status names the file actually written --
+        card_path = workdir / "card without suffix"
+        _SaveDialog.chosen = str(card_path)
+        main_window_module.QFileDialog = _SaveDialog
+        try:
+            window._on_export_recipe_card()
+        finally:
+            main_window_module.QFileDialog = original_file_dialog
+        check(
+            "the exported card is saved as PNG and named in the status",
+            (workdir / "card without suffix.png").exists()
+            and "Exported card to card without suffix.png"
+            in window.statusBar().currentMessage(),
+            window.statusBar().currentMessage(),
+        )
+
         # -- Print bucket label: a PDF, and the date remembered ----------------
         class _DateDialog:
             date_text = "2026-12-07"

@@ -87,6 +87,7 @@ from core.models import (
     list_firing_tests,
     list_low_stock,
     list_recipes,
+    normalize_tags,
     save_recipe,
     set_recipe_mixed_on,
     split_tags,
@@ -1066,8 +1067,16 @@ class MainWindow(QMainWindow):
         self._select_recipe_silently(recipe_id)
         recipe = get_recipe(self.conn, recipe_id)
         if recipe is None:
+            self.current_recipe_id = None
+            self.editor.clear(self.settings.default_amount_unit())
+            self.inventory_panel.adopt_batch_weight(1000.0, "g")
+            self.inventory_panel.set_recipe_context("")
+            self.firing_history_panel.set_recipe(None)
+            self.variants_screen.set_recipe(None)
+            self._refresh_library_views()
+            self._refresh_notes()
             self.statusBar().showMessage(f"Recipe {recipe_id} no longer exists.", 4000)
-            self._reload_recipe_list()
+            self._on_recipe_changed()
             return
         self.current_recipe_id = recipe.id
         self.editor.load_recipe(recipe)
@@ -1196,6 +1205,8 @@ class MainWindow(QMainWindow):
             # switch to the real add-firing-test UI.
             self.firing_history_panel.set_recipe(self.current_recipe_id)
 
+        if hasattr(self.editor, "sync_saved_tags"):
+            self.editor.sync_saved_tags(normalize_tags(recipe.tags))
         self.editor.mark_clean()
         if is_new and hasattr(self.editor, "set_draft_recipe"):
             self.editor.set_draft_recipe(self.current_recipe_id)
@@ -1339,11 +1350,11 @@ class MainWindow(QMainWindow):
                 photo_path=str(photo) if photo is not None and photo.is_file() else None,
                 layer=layer,
             )
-            save_recipe_card(pixmap, chosen)
+            written = save_recipe_card(pixmap, chosen)
         except (OSError, RuntimeError) as exc:
             report_write_failure(self, "Couldn't export the recipe card", exc)
             return
-        self.statusBar().showMessage(f"Exported card to {Path(chosen).name}", 6000)
+        self.statusBar().showMessage(f"Exported card to {written.name}", 6000)
 
     def _on_export_recipe_text(self) -> None:
         """Write plain text that other glaze software can accept."""

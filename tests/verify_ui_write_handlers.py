@@ -1261,6 +1261,13 @@ def run() -> bool:
             get_recipe(conn, rid).tags == "matte,cone 6",
             get_recipe(conn, rid).tags,
         )
+        check(
+            "the editor shows the tags as they were stored",
+            library_win.editor.tags_edit.text() == "matte,cone 6"
+            and not library_win.editor.is_modified(),
+            f"tags={library_win.editor.tags_edit.text()!r} "
+            f"modified={library_win.editor.is_modified()}",
+        )
         tag_dialog = tag_manager_dialog.TagManagerDialog(conn)
         tag_dialog.refresh()
         listed_tags = [

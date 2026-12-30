@@ -2537,9 +2537,12 @@ logs a reset movement in the new unit. A recipe that lists one material on
 two rows shows one summed need in Inventory and the shopping list. The import
 dialog preview, the inventory add field, the tag manager and the projects list
 clear stale status text correctly. New checks cover the `Cobalt-Free Stain`
-name, the warn-after age and a negative SG sample weight.
+name, the warn-after age and a negative SG sample weight. The Projects window
+now asks before it discards unsaved edits, a recipe card export reports the
+file it wrote, the editor shows saved tags in their stored form, and a recipe
+deleted outside the window empties the editor.
 
-All 5640 automated checks pass across 95 suites.
+All 5648 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 

@@ -183,9 +183,42 @@ class ProjectsDialog(ScreenFittingDialog):
 
     # -- loading ----------------------------------------------------------
 
+    def _confirm_leave(self) -> bool:
+        """True when it is safe to throw away the unsaved project edits."""
+        if not self._is_dirty():
+            return True
+        answer = QMessageBox.question(
+            self,
+            "Unsaved changes",
+            "Discard the unsaved changes to this project?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    def _select_project_row(self, project_id: Optional[int]) -> None:
+        """Put the table's selection back on one project without loading it."""
+        self.project_table.blockSignals(True)
+        try:
+            if project_id is None:
+                self.project_table.clearSelection()
+                self.project_table.setCurrentItem(None)
+            else:
+                for row in range(self.project_table.rowCount()):
+                    item = self.project_table.item(row, COL_NAME)
+                    if item is not None and item.data(Qt.ItemDataRole.UserRole) == project_id:
+                        self.project_table.selectRow(row)
+                        break
+        finally:
+            self.project_table.blockSignals(False)
+
     def refresh(self, select_id: Optional[int] = None) -> None:
         """Rebuild both sides from the database, selecting one project."""
         target = self._project_id if select_id is None else select_id
+        switching = target != self._project_id or (target is not None and self._new_mode)
+        if switching and not self._confirm_leave():
+            self._select_project_row(self._project_id)
+            return
         projects_list = projects.list_projects(self._conn)
 
         self._loading = True
@@ -276,9 +309,12 @@ class ProjectsDialog(ScreenFittingDialog):
         self.status_label.setText(status)
         self.name_edit.setFocus()
 
-    def new_project(self) -> None:
+    def new_project(self) -> bool:
         """Start a blank project editor. Public so tests and menus can call it."""
+        if not self._confirm_leave():
+            return False
         self._start_new()
+        return True
 
     def _on_project_selected(self) -> None:
         if self._loading:
@@ -289,7 +325,20 @@ class ProjectsDialog(ScreenFittingDialog):
         project_id = item.data(Qt.ItemDataRole.UserRole)
         if project_id is None or project_id == self._project_id:
             return
+        if not self._confirm_leave():
+            self._select_project_row(self._project_id)
+            return
         self._load_project(int(project_id))
+
+    def accept(self) -> None:
+        if not self._confirm_leave():
+            return
+        super().accept()
+
+    def reject(self) -> None:
+        if not self._confirm_leave():
+            return
+        super().reject()
 
     def _refresh_recipe_list(self, _text: str = "", checked_ids=None) -> None:
         """Rebuild the checklist, keeping checks that the filter hides.

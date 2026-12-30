@@ -17,16 +17,18 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QMessageBox
 
 from core import models, projects
 from support import seeded_conn
-from ui.projects_dialog import ProjectsDialog
+from ui.projects_dialog import COL_NAME, ProjectsDialog
 
 PASS: list[str] = []
 FAIL: list[str] = []
@@ -198,6 +200,50 @@ def run() -> bool:
         dialog.status_label.text(),
     )
 
+    print("== projects: unsaved edits are protected ==")
+    check("the dialog is dirty before leaving", dialog._is_dirty())
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as asked:
+        kept = dialog.new_project()
+    check(
+        "New project asks before discarding unsaved edits",
+        asked.called
+        and not kept
+        and dialog.selected_project_id() == first_id
+        and dialog.name_edit.text() == "Cone 6 tests"
+        and dialog._is_dirty(),
+        f"asked={asked.called} kept={kept} text={dialog.name_edit.text()!r}",
+    )
+    other_row = next(
+        row
+        for row in range(dialog.project_table.rowCount())
+        if dialog.project_table.item(row, COL_NAME).data(Qt.ItemDataRole.UserRole) == second_id
+    )
+    dialog.project_table.blockSignals(True)
+    dialog.project_table.selectRow(other_row)
+    dialog.project_table.blockSignals(False)
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.No) as asked:
+        dialog._on_project_selected()
+    check(
+        "switching projects asks before discarding unsaved edits",
+        asked.called
+        and dialog.selected_project_id() == first_id
+        and dialog.name_edit.text() == "Cone 6 tests"
+        and dialog.project_table.currentRow() != other_row,
+        f"asked={asked.called} id={dialog.selected_project_id()} row={dialog.project_table.currentRow()}",
+    )
+    dialog.project_table.blockSignals(True)
+    dialog.project_table.selectRow(other_row)
+    dialog.project_table.blockSignals(False)
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes) as asked:
+        dialog._on_project_selected()
+    check(
+        "answering Yes switches to the other project",
+        asked.called
+        and dialog.selected_project_id() == second_id
+        and not dialog._is_dirty()
+        and dialog.name_edit.text() == "Cone 10 tests",
+        f"asked={asked.called} id={dialog.selected_project_id()} text={dialog.name_edit.text()!r}",
+    )
     dialog.new_project()
     dialog.name_edit.setText("Cone 10 tests")
     check("a duplicate project name is refused", not dialog.save_project())
@@ -208,12 +254,14 @@ def run() -> bool:
     )
     check("the refused save kept the dialog open", dialog.selected_project_id() is None)
 
-    dialog.new_project()
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+        dialog.new_project()
     dialog.name_edit.setText("   ")
     check("a blank name is refused", not dialog.save_project())
     check("the blank-name refusal is explained", "Enter a project name" in dialog.status_label.text())
 
-    dialog.refresh(select_id=second_id)
+    with patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes):
+        dialog.refresh(select_id=second_id)
     check("delete asks for the right project", dialog.delete_project(confirmed=True))
     check("the deleted project is gone from the dialog", projects.get_project(conn2, second_id) is None)
     check("its recipe survives", models.get_recipe(conn2, gamma2) is not None)
