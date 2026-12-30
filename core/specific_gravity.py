@@ -45,9 +45,10 @@ TYPICAL_DIPPING_SG_RANGE = (1.40, 1.50)
 
 
 def sg_from_weight_volume(weight_g: float, volume_ml: float) -> Optional[float]:
-    """Specific gravity of a weighed slurry sample. None if volume isn't
-    positive (can't divide by it)."""
-    if volume_ml <= 0:
+    """Specific gravity of a weighed slurry sample. None if the weight or the
+    volume isn't positive (can't divide by zero, and a sample cannot weigh
+    less than nothing)."""
+    if weight_g <= 0 or volume_ml <= 0:
         return None
     return weight_g / volume_ml
 

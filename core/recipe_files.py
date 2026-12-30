@@ -26,7 +26,17 @@ RECIPE_FILES_SUBDIR = "recipe_files"
 def data_dir(conn: sqlite3.Connection) -> Path:
     """The folder the open database lives in (photos are relative to it)."""
     row = conn.execute("PRAGMA database_list").fetchone()
-    return Path(row["file"]).resolve().parent
+    path = ""
+    if row is not None:
+        try:
+            path = str(row["file"] or "")
+        except (IndexError, KeyError, TypeError):
+            path = str(row[2] or "") if len(row) > 2 else ""
+    if not path:
+        # An in-memory database has no folder; resolving the empty path would
+        # otherwise point at the parent of the working directory.
+        raise ValueError("This database has no file, so it has no photo folder.")
+    return Path(path).resolve().parent
 
 
 # Kept for existing callers; new code should use the public name.

@@ -306,6 +306,8 @@ few letters and pick from the list. If a material is not there, the box offers
 **Save recipe.** Nothing is written until you press it. If you try to switch
 recipes with unsaved changes, the program asks first. If the program closes
 unexpectedly, it offers to recover the last unsaved draft at the next start.
+If you choose **Don't save** when you close the window, the program drops the
+draft and does not offer it again.
 
 **Duplicate** copies the recipe and nothing else: no firing history, no photos.
 The copy gets a name ending in `(copy)`.
@@ -471,8 +473,9 @@ named instead of hidden.
   compare: no stock record, or an unconvertible unit).
 - A material with no stock record counts as zero on hand, so it shows as fully
   short. That is deliberate: silence would look like "fine".
-- **Shopping list** names what to buy and how much, and shows the supplier when
-  one is set.
+- **Shopping list** names what to buy and how much, and shows the supplier when one is set.
+- If a recipe lists the same material on two rows, the list shows one line with
+the total need for that material.
 - **Cost estimate** prices what it can. If a material has a cost per unit in its
   record, the needed amount is priced and added to a total. Materials it cannot
   price are named, not silently dropped.
@@ -706,8 +709,9 @@ point at it and the save before it.
 
 **Edit → Undo bulk change…** covers the bulk operations: material merges,
 material imports, bulk tag changes and phone imports. It lists recent ones and
-rolls back the one you pick. If the open recipe has unsaved edits, the program
-asks what to do first.
+rolls back the one you pick. Each material import entry includes the imported
+file name, for example **Import materials — glazes.csv**. If the open recipe
+has unsaved edits, the program asks what to do first.
 
 ---
 
@@ -1422,7 +1426,8 @@ photos live beside it in `data\recipe_files`.
 - Backups rotate. **Edit → Preferences…** sets how many to keep.
 
 The status bar tells you when the newest backup is missing or older than the
-number of days set in Preferences. Do not ignore that line.
+number of days set in Preferences. **Tools → Check my library…** uses the same
+**Warn after** days for its backup check. Do not ignore that line.
 
 ## 35. Verify and restore
 
@@ -1465,8 +1470,8 @@ old machine, import on the new one.
 
 - **New recipes use**: Percent or Grams as the starting unit.
 - **Keep this many backups**: how many rotating backups stay.
-- **Warn after**: days before the status bar warns that the newest backup is
-  stale.
+- **Warn after**: days before the status bar and **Check my library** warn that
+  the newest backup is stale.
 - **Autosave drafts every**: seconds between recovery-draft saves for an edited
   recipe that is not saved yet.
 - **Reopen the recipe that was open last time**: on or off.

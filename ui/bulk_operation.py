@@ -25,9 +25,10 @@ T = TypeVar("T")
 class BulkOperationError(RuntimeError):
     """The operation failed and the library could not be put back.
 
-    Carries both halves: the caller's exception is chained as `__cause__`, and
-    the message says the rollback failed too, because "your merge failed" and
-    "your merge failed and I could not undo it" are very different news.
+    Carries both halves: the rollback error is chained as `__cause__`, and the
+    message names the original failure and the rollback failure too, because
+    "your merge failed" and "your merge failed and I could not undo it" are
+    very different news.
     """
 
 
@@ -63,7 +64,8 @@ def run_bulk_operation(
             restore_point(conn, point_id)
         except Exception as restore_error:  # noqa: BLE001 - reported, not hidden
             raise BulkOperationError(
-                f"{label} failed, and the library could not be rolled back: {restore_error}"
+                f"{label} failed ({type(exc).__name__}: {exc}), and the library "
+                f"could not be rolled back: {restore_error}"
             ) from restore_error
         raise exc
     return point_id, result

@@ -139,6 +139,27 @@ def solve_formulation(
         result.warnings.append("No available materials supplied -- nothing to solve with.")
         return result
 
+    # Keep only finite positive targets: a NaN, infinity or negative value
+    # cannot be matched and would poison the fit score.
+    cleaned_targets: dict[str, float] = {}
+    dropped_targets: list[str] = []
+    for oxide, value in target_umf.items():
+        if (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(value)
+            and value > 0
+        ):
+            cleaned_targets[oxide] = float(value)
+        elif value != 0:
+            dropped_targets.append(str(oxide))
+    target_umf = cleaned_targets
+    if dropped_targets:
+        result.warnings.append(
+            "Ignored target value(s) that are zero, negative, NaN or infinite: "
+            f"{', '.join(sorted(dropped_targets))}"
+        )
+
     target_wt_pct = _target_wt_pct_from_umf(target_umf)
     if not target_wt_pct:
         result.warnings.append(

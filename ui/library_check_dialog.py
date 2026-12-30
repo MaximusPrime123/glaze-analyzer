@@ -82,6 +82,7 @@ class LibraryCheckDialog(QDialog):
         db_path: Path | str,
         parent: QWidget | None = None,
         now: datetime | None = None,
+        backup_stale_days: int | None = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Check my library")
@@ -93,6 +94,7 @@ class LibraryCheckDialog(QDialog):
         self._conn = conn
         self._db_path = Path(db_path)
         self._now = now
+        self._backup_stale_days = backup_stale_days
         self.checks: list[LibraryCheck] = []
         self._row_checks: list[str] = []
         # Set to (check key, item) when a row is opened, for the caller to act on.
@@ -245,7 +247,12 @@ class LibraryCheckDialog(QDialog):
 
     def refresh(self) -> None:
         """Run all six checks and rebuild the table."""
-        self.checks = check_library(self._conn, self._db_path, now=self._now)
+        self.checks = check_library(
+            self._conn,
+            self._db_path,
+            now=self._now,
+            max_age_days=self._backup_stale_days,
+        )
         self.summary_label.setText(summarise(self.checks))
 
         rows = [(check, row) for check in self.checks for row in check.rows]

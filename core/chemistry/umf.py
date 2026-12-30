@@ -13,6 +13,7 @@ core.chemistry.reference_data.
 
 from __future__ import annotations
 
+import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Optional
@@ -67,7 +68,15 @@ def compute_umf(items: list[tuple[Material, float]]) -> UMFResult:
     """
     result = UMFResult()
 
-    total_amount = sum(amount for _, amount in items)
+    # Drop rows whose amount cannot describe a weight: zero, negative,
+    # NaN or infinite. One bad row would otherwise turn every oxide value
+    # into NaN and hide the rest of the recipe.
+    usable_items = [
+        (material, amount)
+        for material, amount in items
+        if isinstance(amount, (int, float)) and math.isfinite(amount) and amount > 0
+    ]
+    total_amount = sum(amount for _, amount in usable_items)
     if total_amount <= 0:
         result.warnings.append(
             "Recipe has zero or negative total weight -- cannot compute UMF."
@@ -80,9 +89,17 @@ def compute_umf(items: list[tuple[Material, float]]) -> UMFResult:
     # so no separate LOI adjustment is needed here.
     raw_oxide_wt: dict[str, float] = defaultdict(float)
     unrecognized_oxides: set[str] = set()
-    for material, amount in items:
+    bad_oxide_values: set[str] = set()
+    for material, amount in usable_items:
         weight_fraction = amount / total_amount
         for oxide, wt_pct in material.oxide_analysis.items():
+            if (
+                not isinstance(wt_pct, (int, float))
+                or not math.isfinite(wt_pct)
+                or wt_pct < 0
+            ):
+                bad_oxide_values.add(oxide)
+                continue
             share = weight_fraction * wt_pct
             components = ref.COMPOUND_OXIDE_COMPONENTS.get(oxide)
             if components is not None:
@@ -97,6 +114,12 @@ def compute_umf(items: list[tuple[Material, float]]) -> UMFResult:
             raw_oxide_wt[oxide] += share
             if oxide not in ref.ALL_CLASSIFIED_OXIDES:
                 unrecognized_oxides.add(oxide)
+
+    if bad_oxide_values:
+        result.warnings.append(
+            "Ignored oxide value(s) that are not non-negative finite numbers: "
+            f"{', '.join(sorted(bad_oxide_values))}. Fix the material analysis."
+        )
 
     if unrecognized_oxides:
         result.warnings.append(

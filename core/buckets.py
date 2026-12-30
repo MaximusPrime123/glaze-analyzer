@@ -15,6 +15,7 @@ No Qt here -- ui/buckets_screen.py is a thin layer over these functions.
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
@@ -53,9 +54,13 @@ class Bucket:
 
 def validate(bucket: Bucket) -> None:
     """Raise ValueError with a readable message when a value cannot be true."""
-    if bucket.batch_grams is not None and bucket.batch_grams < 0:
+    if bucket.batch_grams is not None and (
+        not math.isfinite(bucket.batch_grams) or bucket.batch_grams < 0
+    ):
         raise ValueError("A batch cannot weigh less than 0 g.")
-    if bucket.grams_left is not None and bucket.grams_left < 0:
+    if bucket.grams_left is not None and (
+        not math.isfinite(bucket.grams_left) or bucket.grams_left < 0
+    ):
         raise ValueError("The amount left cannot be below 0 g.")
     if (
         bucket.batch_grams is not None

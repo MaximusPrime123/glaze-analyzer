@@ -680,6 +680,19 @@ class RecipeEditor(QWidget):
     def draft_recipe_id(self) -> Optional[int]:
         return self._draft_recipe_id
 
+    def set_draft_recipe(self, recipe_id: Optional[int]) -> None:
+        """Set which saved recipe later drafts belong to (after a first save)."""
+        self._draft_recipe_id = recipe_id
+
+    def discard_draft(self) -> None:
+        """Drop the recovery draft without changing the editor's contents.
+
+        Used when the user closes and chooses "Don't save", so the next start
+        does not offer the edits back.
+        """
+        self._draft_timer.stop()
+        self._clear_draft_file()
+
     # -- state in/out -----------------------------------------------------------
 
     def _row_states_from_table(self, table: QTableWidget, is_addition: bool) -> list[RowState]:
@@ -875,6 +888,12 @@ class RecipeEditor(QWidget):
         again -- and so merely focusing a row is not mistaken for an edit.
         """
         return self._clean_snapshot is not None and self._state_snapshot() != self._clean_snapshot
+
+    def saved_tags(self) -> Optional[str]:
+        """The tags in the last loaded or saved snapshot, or None before one."""
+        if self._clean_snapshot is None:
+            return None
+        return self._clean_snapshot[2]
 
     def sync_saved_tags(self, tags: str) -> None:
         """Show tags written elsewhere without dropping other unsaved edits."""

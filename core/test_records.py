@@ -15,6 +15,7 @@ deleting the firing test leaves the record, unlinked (ON DELETE SET NULL).
 
 from __future__ import annotations
 
+import math
 import sqlite3
 from dataclasses import dataclass
 from typing import Iterator, Optional
@@ -161,8 +162,8 @@ def validate_record(conn: sqlite3.Connection, record: TestRecord) -> list[str]:
     if record.test_type == "measured_coe":
         if record.value is None:
             problems.append("A measured COE needs a number.")
-        elif record.value <= 0:
-            problems.append("A measured COE must be greater than 0.")
+        elif not math.isfinite(record.value) or record.value <= 0:
+            problems.append("A measured COE must be a real number greater than 0.")
         if not coe_unit_matches(record.unit):
             if str(record.unit or "").strip():
                 problem = (
@@ -175,8 +176,10 @@ def validate_record(conn: sqlite3.Connection, record: TestRecord) -> list[str]:
                     "this reading cannot be used in fit checks."
                 )
             problems.append(problem)
-    elif record.value is not None and record.value < 0:
-        problems.append("A measured value cannot be negative.")
+    elif record.value is not None and (
+        not math.isfinite(record.value) or record.value < 0
+    ):
+        problems.append("A measured value must be a real number and cannot be negative.")
     if record.firing_test_id is not None:
         row = conn.execute(
             "SELECT recipe_id FROM firing_tests WHERE id = ?",

@@ -237,6 +237,11 @@ class TagManagerDialog(ScreenFittingDialog):
             self.status_label.setText(
                 "No recipe matches that filter." if needle else "No saved recipes yet."
             )
+        elif self.status_label.text() in (
+            "No recipe matches that filter.",
+            "No saved recipes yet.",
+        ):
+            self.status_label.setText("")
 
     def _update_counts(self) -> None:
         counts = tag_counts(self._conn)

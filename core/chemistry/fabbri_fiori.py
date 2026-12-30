@@ -142,10 +142,14 @@ def fabbri_fiori_position(umf: UMFResult) -> FabbriFioriPosition:
     pos.other_pct = other / total * 100.0
     pos.oxide_wt_pct = {oxide: value / total * 100.0 for oxide, value in oxides.items()}
     if pos.sio2_pct < 50.0 - 1e-6:
-        return _unplaced(
+        # Keep the computed percentages and oxide breakdown: the clay body
+        # advice and the trial preview still report them for a body outside
+        # the triangle, and returning zeros would show a false 0.0% shift.
+        pos.warnings.append(
             f"This recipe has {pos.sio2_pct:.1f}% SiO2. The Fabbri and Fiori triangle starts at 50% SiO2, "
             "so the clay body is outside the diagram."
         )
+        return pos
 
     pos.in_triangle = True
     pos.regions = regions_at(pos.al2o3_pct, pos.other_pct)

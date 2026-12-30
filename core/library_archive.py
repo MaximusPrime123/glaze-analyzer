@@ -361,15 +361,15 @@ def _take_firing(
     return candidates.pop(max(range(len(candidates)), key=score))
 
 
-def _existing_recipe_id(conn: sqlite3.Connection, name: str) -> Optional[int]:
+def _existing_recipe_ids(conn: sqlite3.Connection, name: str) -> list[int]:
     # Escape LIKE's wildcards: a recipe literally named "50% cobalt" must not
     # match every recipe whose name starts with "50".
     escaped = name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    row = conn.execute(
-        "SELECT id FROM recipes WHERE name = ? OR name LIKE ? ESCAPE '\\' ORDER BY id LIMIT 1",
+    rows = conn.execute(
+        "SELECT id FROM recipes WHERE name = ? OR name LIKE ? ESCAPE '\\' ORDER BY id",
         (name, escaped + IMPORTED_SUFFIX + "%"),
-    ).fetchone()
-    return int(row["id"]) if row else None
+    ).fetchall()
+    return [int(row["id"]) for row in rows]
 
 
 def _unique_imported_name(conn: sqlite3.Connection, name: str) -> str:
@@ -537,10 +537,26 @@ def import_archive(
             # would name a different recipe.
             recipe_target: dict[int, int] = {}
             recipe_map: dict[int, int] = {}
+            # Only recipes that were already here (or an earlier same-name
+            # row of this archive not yet paired) can answer for an archive
+            # recipe. Checking the table after each insert made a second
+            # archive recipe with the same name look "already present" and
+            # drop it. Each existing row answers for one archive recipe.
+            added_recipe_ids: set[int] = set()
+            paired_recipe_ids: set[int] = set()
             for row in tables.get("recipes", []):
                 source_id = int(row["id"])
-                existing_id = _existing_recipe_id(conn, row["name"])
+                existing_id = next(
+                    (
+                        recipe_id
+                        for recipe_id in _existing_recipe_ids(conn, row["name"])
+                        if recipe_id not in added_recipe_ids
+                        and recipe_id not in paired_recipe_ids
+                    ),
+                    None,
+                )
                 if existing_id is not None:
+                    paired_recipe_ids.add(existing_id)
                     recipe_target[source_id] = existing_id
                     result.recipes_skipped += 1
                     result.skipped_recipe_names.append(row["name"])
@@ -558,6 +574,7 @@ def import_archive(
                     else None
                 )
                 new_id = _insert(conn, "recipes", values)
+                added_recipe_ids.add(new_id)
                 recipe_map[source_id] = new_id
                 recipe_target[source_id] = new_id
                 # The hero path is remapped only now: the destination folder is

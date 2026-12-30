@@ -223,7 +223,9 @@ def _to_float(text: str) -> Optional[float]:
         return None
     if "," in clean and "." in clean:
         clean = clean.replace(",", "")
-    elif clean.count(",") == 1 and re.fullmatch(r"-?\d+,\d+", clean):
+    elif re.fullmatch(r"[+-]?\d{1,3}(?:,\d{3})+", clean):
+        clean = clean.replace(",", "")
+    elif re.fullmatch(r"[+-]?\d+,\d+", clean):
         clean = clean.replace(",", ".")
     try:
         number = float(clean)
@@ -239,8 +241,28 @@ def _delimiter(sample: str) -> str:
         return ","
 
 
+def _decode_text_file(raw: bytes) -> str:
+    """Decode a CSV/text file saved by Excel, Notepad or a supplier's tool.
+
+    UTF-8 (with or without a byte-order mark) comes first, then a UTF-16 file
+    with its own mark, then the Windows code page Excel writes on a US/UK
+    machine, then Latin-1 as a last resort so odd bytes do not stop the
+    import.
+    """
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        encodings = ("utf-16",)
+    else:
+        encodings = ("utf-8-sig", "cp1252", "latin-1")
+    for encoding in encodings:
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    raise ValueError("That file is not readable text")
+
+
 def _read_csv(path: Path) -> list[list[str]]:
-    text = path.read_text(encoding="utf-8-sig")
+    text = _decode_text_file(path.read_bytes())
     if not text.strip():
         raise ValueError("That file is empty")
     reader = csv.reader(io.StringIO(text), delimiter=_delimiter(text[:4096]))
@@ -261,10 +283,21 @@ def _column_index(reference: str) -> int:
 def _xlsx_shared_strings(archive: zipfile.ZipFile, names: set[str]) -> list[str]:
     if "xl/sharedStrings.xml" not in names:
         return []  # some writers emit inline strings only
-    root = ElementTree.fromstring(archive.read("xl/sharedStrings.xml"))
+    try:
+        root = ElementTree.fromstring(archive.read("xl/sharedStrings.xml"))
+    except (ElementTree.ParseError, KeyError, zipfile.BadZipFile, EOFError) as exc:
+        raise ValueError("That .xlsx file isn't a readable workbook") from exc
     strings = []
     for item in root.findall(f"{_XLSX_NS}si"):
-        strings.append("".join(node.text or "" for node in item.iter(f"{_XLSX_NS}t")))
+        # Read the text itself and rich-text runs, but not the phonetic guide
+        # (rPh), which repeats the sound of East Asian text and is not a name.
+        parts: list[str] = []
+        for child in item:
+            if child.tag == f"{_XLSX_NS}t":
+                parts.append(child.text or "")
+            elif child.tag == f"{_XLSX_NS}r":
+                parts.extend(node.text or "" for node in child.iter(f"{_XLSX_NS}t"))
+        strings.append("".join(parts))
     return strings
 
 
@@ -625,16 +658,26 @@ def guess_mapping(
     for index, header in enumerate(headers):
         normalized = normalize_header(header)
         assigned = IGNORE
-        for field_name, synonyms in _FIELD_SYNONYMS.items():
-            if field_name in used or (field_name == "stock" and not guess_stock):
-                continue
-            # Exact match, or a header that continues after the synonym
-            # ("material name (required)", "cost per lb usd").
-            if normalized in synonyms or any(
-                normalized.startswith(word + " ") for word in synonyms
-            ):
+        available = [
+            (field_name, synonyms)
+            for field_name, synonyms in _FIELD_SYNONYMS.items()
+            if field_name not in used and (guess_stock or field_name != "stock")
+        ]
+        # An exact header name wins over a longer, less specific field, so
+        # "Cost unit" is the unit and not the Cost column whose name it starts
+        # with. Then a header that continues after a synonym ("material name
+        # (required)", "cost per lb usd") takes the longest matching synonym.
+        for field_name, synonyms in available:
+            if normalized in synonyms:
                 assigned = field_name
                 break
+        if assigned == IGNORE and normalized:
+            best_length = 0
+            for field_name, synonyms in available:
+                for word in synonyms:
+                    if normalized.startswith(word + " ") and len(word) > best_length:
+                        assigned = field_name
+                        best_length = len(word)
         if assigned == IGNORE:
             oxide = _oxide_in_header(header)
             if oxide is not None and oxide not in used:

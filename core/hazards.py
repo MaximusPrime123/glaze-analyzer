@@ -63,9 +63,20 @@ HAZARDS: tuple[Hazard, ...] = (
     ),
 )
 
-# Frit names often say "lead-free". That is the opposite of a warning, so
-# those names must not raise the lead flag -- the word "lead" is still there.
+# Frit and stain names often say "lead-free" or "cobalt-free". That is the
+# opposite of a warning, so those names must not raise the flag -- the word
+# "lead" or "cobalt" is still there.
 LEAD_NEGATIONS: tuple[str, ...] = ("lead-free", "lead free", "no lead", "non-lead")
+COBALT_NEGATIONS: tuple[str, ...] = (
+    "cobalt-free",
+    "cobalt free",
+    "no cobalt",
+    "non-cobalt",
+)
+NEGATIONS: dict[str, tuple[str, ...]] = {
+    LEAD: LEAD_NEGATIONS,
+    COBALT: COBALT_NEGATIONS,
+}
 
 # Whole words only: the silicate in "Lead Bisilicate" or "Zinc Silicate" is
 # not the free silica this flag is about.
@@ -88,7 +99,7 @@ def hazards_for_name(name: str) -> list[Hazard]:
     text = str(name or "").lower()
     found = []
     for hazard in HAZARDS:
-        if hazard.code == LEAD and any(phrase in text for phrase in LEAD_NEGATIONS):
+        if any(phrase in text for phrase in NEGATIONS.get(hazard.code, ())):
             continue
         if _PATTERNS[hazard.code].search(text):
             found.append(hazard)

@@ -294,6 +294,11 @@ def export_backup(conn: sqlite3.Connection, destination: Path | str) -> Path:
     photos = data_dir(conn) / RECIPE_FILES_SUBDIR
     if photos.is_dir():
         _copy_photo_tree(photos, photo_folder_for_backup(destination))
+    else:
+        # The destination may be a path used by an earlier export. With no
+        # live photo folder now, an old .files folder beside it would be
+        # listed in the new manifest and come back on restore.
+        shutil.rmtree(photo_folder_for_backup(destination), ignore_errors=True)
     _write_snapshot(conn, destination)
     write_manifest(destination, conn)
     return destination

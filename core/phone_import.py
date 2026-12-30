@@ -412,7 +412,7 @@ def _clean_firing(raw: object) -> Optional[PhoneFiring]:
 def parse_export(text: str, path: Optional[Path] = None) -> PhoneExport:
     """Read the file's text. Raises ValueError with a sentence the user can act on."""
     try:
-        data = json.loads(text)
+        data = json.loads((text or "").lstrip("\ufeff"))
     except ValueError as exc:
         raise ValueError(
             "This file is not readable. Choose the file the phone app made, "
@@ -529,9 +529,17 @@ def read_export(path: Path | str) -> PhoneExport:
     """Read a phone file from disk. Raises ValueError for a file it cannot use."""
     path = Path(path)
     try:
-        text = path.read_text(encoding="utf-8")
+        raw = path.read_bytes()
     except OSError as exc:
         raise ValueError(f"Could not read {path.name}: {exc}") from exc
+    # utf-8-sig accepts a byte-order mark, which Windows tools sometimes add.
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError(
+            f"Could not read {path.name}: it is not UTF-8 text. "
+            "Choose the file the phone app made, phone-recipes-YYYY-MM-DD.json."
+        ) from exc
     return parse_export(text, path)
 
 

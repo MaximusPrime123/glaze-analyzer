@@ -80,6 +80,16 @@ def run_name_checks() -> None:
         str(codes("Frit 3124 (lead free)")),
     )
     check('"no lead" is not a lead warning', codes("No Lead Frit") == [], str(codes("No Lead Frit")))
+    check(
+        '"Cobalt-Free Stain" is not a cobalt warning',
+        codes("Cobalt-Free Stain") == [],
+        str(codes("Cobalt-Free Stain")),
+    )
+    check(
+        '"Cobalt Free Stain" is not a cobalt warning',
+        codes("Cobalt Free Stain") == [],
+        str(codes("Cobalt Free Stain")),
+    )
 
     print("== grouping and wording ==")
     flags = flag_materials(["Whiting", "Silica", "Cobalt Carbonate", "Quartz", ""])

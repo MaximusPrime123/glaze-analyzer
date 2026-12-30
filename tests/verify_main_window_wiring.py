@@ -2093,14 +2093,17 @@ def main() -> int:
                 str(payload),
             )
         finally:
-            # Not mark_clean(): that is the editor's "this was saved, drop the
-            # draft" signal, and the draft is exactly what the next window
-            # needs to find.
+            # A crash never runs closeEvent: the draft the timer wrote is
+            # simply left on disk. Save its bytes, close the window normally
+            # ("Don't save" now drops the draft), then put the draft back.
+            crash_draft = draft.read_bytes() if draft.exists() else None
             main_window_module.ask_unsaved_changes = (
                 lambda _parent, _name: main_window_module.UNSAVED_DISCARD
             )
             draft_win.close()
             main_window_module.ask_unsaved_changes = original_ask
+            if crash_draft is not None:
+                draft.write_bytes(crash_draft)
 
         class _RecoveryBox:
             """Stands in for the recovery dialog; `answer` chooses the click."""

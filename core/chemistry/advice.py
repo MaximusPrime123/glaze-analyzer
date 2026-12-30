@@ -81,10 +81,15 @@ def firing_advice(
     body_known = compatibility is not None and compatibility.body_coe is not None
     mismatch = compatibility is not None and compatibility.direction is not None
 
+    # Match the two high-content warnings by their opening words. The
+    # low-confidence warning also names B2O3, Li2O and SrO whenever they are
+    # present at all, so a plain substring test would call a trace of boron
+    # "high boron".
     high_boron_or_lithium = False
     if coe is not None:
         high_boron_or_lithium = any(
-            "Li2O" in warning or "B2O3" in warning for warning in coe.warnings
+            warning.startswith("UMF B2O3 is ") or warning.startswith("UMF Li2O is ")
+            for warning in coe.warnings
         )
 
     # -- crazing / shivering: opposite failures, same pair of numbers ------

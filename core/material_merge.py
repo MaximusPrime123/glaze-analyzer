@@ -233,12 +233,33 @@ def merge_materials(conn: sqlite3.Connection, target_id: int, source_id: int) ->
                     # combined with the target's. Its movements must go too, or
                     # they would explain a quantity that is not in the target.
                     move_movements = False
+                    conn.execute(
+                        "DELETE FROM inventory_movements WHERE material_id = ?",
+                        (source.id,),
+                    )
                 conn.execute("DELETE FROM inventory WHERE material_id = ?", (source.id,))
             if move_movements:
-                conn.execute(
-                    "UPDATE inventory_movements SET material_id = ? WHERE material_id = ?",
-                    (target.id, source.id),
-                )
+                if target_inventory is None:
+                    conn.execute(
+                        "UPDATE inventory_movements SET material_id = ? WHERE material_id = ?",
+                        (target.id, source.id),
+                    )
+                else:
+                    # Write the target's own spelling of the unit onto the moved
+                    # movements: the ledger compares units exactly, so "LB" rows
+                    # beside a "lb" balance would not be counted.
+                    conn.execute(
+                        "UPDATE inventory_movements SET material_id = ?, unit = ? WHERE material_id = ?",
+                        (target.id, target_inventory["unit"], source.id),
+                    )
+        else:
+            # A stock row removed by hand can leave movements behind; drop
+            # them explicitly so the delete below does not depend on the
+            # foreign-key cascade being on.
+            conn.execute(
+                "DELETE FROM inventory_movements WHERE material_id = ?",
+                (source.id,),
+            )
 
         # Saved phone-name answers point at the material row. Keep them
         # working after the source row is removed.

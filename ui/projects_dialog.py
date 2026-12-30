@@ -346,6 +346,11 @@ class ProjectsDialog(ScreenFittingDialog):
             self.status_label.setText(
                 "No recipe matches that filter." if needle else "No saved recipes yet."
             )
+        elif self.status_label.text() in (
+            "No recipe matches that filter.",
+            "No saved recipes yet.",
+        ):
+            self.status_label.setText("")
         self._update_checked_label()
         self._update_dirty()
 

@@ -2518,7 +2518,28 @@ The **Clay Bodies** tab now builds on the chemistry in `core/chemistry/`:
   confirmation. The log is included in library archives and undo snapshots.
   `tests/verify_clay_body_advice.py` covers the advice, preview and test log.
 
-All 5601 automated checks pass across 95 suites.
+### Fresh-eyes review pass
+
+Every module was read again and the confirmed bugs were fixed. Bad numbers
+(NaN, infinite or negative amounts, targets and measurements) no longer turn a
+UMF, a solver result, a schedule, a bucket, a test record or a cone into a
+false value. The high-boron advice no longer fires on a trace of B2O3. A tag
+rename that changes nothing no longer touches the recipe. Material, recipe,
+Glazy and phone readers accept a BOM, non-UTF-8 CSV text and thousand
+separators such as `1,250`. A second archive recipe that shares a name is
+imported instead of dropped. A backup no longer keeps a stale `.files` photo
+folder from an earlier copy. Merging materials whose stock units differ only
+by case now reconciles the ledger. `Cobalt-Free Stain` is no longer flagged as
+a cobalt hazard. Choosing **Don't save** on close drops the recovery draft, so
+the next start does not offer back the discarded edits. **Check my library**
+uses the user's **Warn after** days, like the status bar. A stock unit change
+logs a reset movement in the new unit. A recipe that lists one material on
+two rows shows one summed need in Inventory and the shopping list. The import
+dialog preview, the inventory add field, the tag manager and the projects list
+clear stale status text correctly. New checks cover the `Cobalt-Free Stain`
+name, the warn-after age and a negative SG sample weight.
+
+All 5613 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 

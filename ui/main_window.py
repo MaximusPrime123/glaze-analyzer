@@ -328,7 +328,9 @@ class MainWindow(QMainWindow):
         editor_scroll.setWidgetResizable(True)
         editor_scroll.setWidget(editor_container)
 
-        self.chem_panel = ChemistryPanel(self.conn, self, cache=self.cache)
+        self.chem_panel = ChemistryPanel(
+            self.conn, self, settings=self.settings, cache=self.cache
+        )
         self.chem_scroll = chem_scroll = QScrollArea(self)
         chem_scroll.setWidgetResizable(True)
         chem_scroll.setWidget(self.chem_panel)
@@ -746,6 +748,7 @@ class MainWindow(QMainWindow):
         except (OSError, sqlite3.Error) as exc:
             report_write_failure(self, "Couldn't back up the database", exc)
             return
+        self._refresh_notes()
         self.statusBar().showMessage(f"Backed up to {copy.name}", 6000)
 
     def _on_restore_from_backup(self) -> None:
@@ -1151,10 +1154,12 @@ class MainWindow(QMainWindow):
             return
         self.current_recipe_id = None
         self.editor.clear(self.settings.default_amount_unit())
+        self.inventory_panel.adopt_batch_weight(1000.0, "g")
         self.inventory_panel.set_recipe_context("")
         self.firing_history_panel.set_recipe(None)
         self.variants_screen.set_recipe(None)
         self._refresh_library_views()
+        self._refresh_notes()
         self.statusBar().showMessage("Recipe deleted.", 3000)
         self._on_recipe_changed()
 
@@ -1192,6 +1197,8 @@ class MainWindow(QMainWindow):
             self.firing_history_panel.set_recipe(self.current_recipe_id)
 
         self.editor.mark_clean()
+        if is_new and hasattr(self.editor, "set_draft_recipe"):
+            self.editor.set_draft_recipe(self.current_recipe_id)
         self.inventory_panel.set_recipe_context(recipe.name)
         self._refresh_library_views(select_id=self.current_recipe_id)
         if is_new:
@@ -1279,7 +1286,9 @@ class MainWindow(QMainWindow):
         is capped at NOTES_MAX_WIDTH, and the full text is its tooltip.
         """
         notes = []
-        stale = stale_backup_note(self.db_path)
+        stale = stale_backup_note(
+            self.db_path, max_age_days=self.settings.backup_stale_days()
+        )
         if stale:
             notes.append(stale)
         missing = missing_photos(self.conn)
@@ -2031,8 +2040,11 @@ class MainWindow(QMainWindow):
                 self._on_recipe_changed()
             elif recipe is not None:
                 # Keep unsaved edits, but take the tags the Tag Manager just
-                # wrote so a later save cannot put the old tags back.
-                self.editor.sync_saved_tags(recipe.tags)
+                # wrote so a later save cannot put the old tags back. When the
+                # saved tags did not change, keep the editor's unsaved ones.
+                saved_tags = self.editor.saved_tags()
+                if saved_tags is None or recipe.tags.strip() != saved_tags:
+                    self.editor.sync_saved_tags(recipe.tags)
                 self._on_recipe_changed()
         self._refresh_library_views(self.current_recipe_id)
 
@@ -2073,6 +2085,7 @@ class MainWindow(QMainWindow):
 
     def _apply_preferences(self) -> None:
         self.editor.set_draft_interval_ms(self.settings.draft_autosave_ms())
+        self._refresh_notes()
         self.statusBar().showMessage("Preferences saved.", 4000)
 
     def _on_side_tab_changed(self, index: int) -> None:
@@ -2173,7 +2186,12 @@ class MainWindow(QMainWindow):
 
     def _on_check_library(self) -> None:
         """Show the six health checks in one list. Nothing is changed."""
-        dialog = LibraryCheckDialog(self.conn, self.db_path, self)
+        dialog = LibraryCheckDialog(
+            self.conn,
+            self.db_path,
+            self,
+            backup_stale_days=self.settings.backup_stale_days(),
+        )
         dialog.exec()
         if dialog.requested is not None:
             self._open_library_fix(*dialog.requested)
@@ -2182,7 +2200,12 @@ class MainWindow(QMainWindow):
     def _update_library_state(self) -> None:
         """Show the number of problems the six checks find, in the status bar."""
         problems = sum(
-            len(check.rows) for check in check_library(self.conn, self.db_path)
+            len(check.rows)
+            for check in check_library(
+                self.conn,
+                self.db_path,
+                max_age_days=self.settings.backup_stale_days(),
+            )
         )
         noun = "problem" if problems == 1 else "problems"
         self.check_label.setText(
@@ -2404,6 +2427,10 @@ class MainWindow(QMainWindow):
         if not self._confirm_editor_not_lost():
             event.ignore()
             return
+        if self.editor.is_modified():
+            # "Don't save" was chosen: drop the recovery draft so the next
+            # start does not offer back the edits that were just discarded.
+            self.editor.discard_draft()
         self._auto_backup_on_exit()
         if self.settings.remember_last_recipe():
             self.settings.set_last_recipe_id(self.current_recipe_id)

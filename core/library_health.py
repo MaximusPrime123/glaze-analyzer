@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from core.backup import stale_backup_note
+from core.backup import BACKUP_STALE_DAYS, stale_backup_note
 from core.material_merge import duplicate_candidates
 from core.materials_audit import audit_materials
 from core.models import list_low_stock
@@ -98,8 +98,12 @@ def _duplicates(conn: sqlite3.Connection) -> LibraryCheck:
     return LibraryCheck(DUPLICATE_MATERIALS, "Tools → Merge duplicate materials…", rows)
 
 
-def _backup(db_path: Path, now: datetime | None) -> LibraryCheck:
-    note = stale_backup_note(db_path, now=now)
+def _backup(
+    db_path: Path, now: datetime | None, max_age_days: int | None = None
+) -> LibraryCheck:
+    if max_age_days is None:
+        max_age_days = BACKUP_STALE_DAYS
+    note = stale_backup_note(db_path, now=now, max_age_days=max_age_days)
     rows = (CheckRow("Database backup", note),) if note else ()
     return LibraryCheck(STALE_BACKUP, "File → Back up database now", rows)
 
@@ -140,18 +144,20 @@ def check_library(
     conn: sqlite3.Connection,
     db_path: Path | str,
     now: datetime | None = None,
+    max_age_days: int | None = None,
 ) -> list[LibraryCheck]:
     """Run all six checks and return them in one fixed order.
 
     The photo check looks in the database's own folder, which holds
     `recipe_files/`. `now` is for the backup age check, so a test does not
-    depend on the clock.
+    depend on the clock. `max_age_days` is the user's "Warn after" setting;
+    None keeps the default so the status bar and this list agree.
     """
     db_path = Path(db_path)
     return [
         _audit(conn),
         _duplicates(conn),
-        _backup(db_path, now),
+        _backup(db_path, now, max_age_days),
         _photos(conn, db_path.resolve().parent),
         _low_stock(conn),
         _aliases(conn),

@@ -28,7 +28,7 @@ class Supplier:
 
 def _clean(supplier: Supplier) -> None:
     """Trim the fields in place, and refuse a blank name."""
-    name = supplier.name.strip()
+    name = (supplier.name or "").strip()
     if not name:
         raise ValueError("A supplier needs a name.")
     supplier.name = name

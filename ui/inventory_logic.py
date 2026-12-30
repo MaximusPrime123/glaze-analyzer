@@ -70,8 +70,19 @@ def compute_batch_needs(
     if not resolved:
         return [], ["Add at least one recognized material with an amount before computing inventory needs."]
 
+    # A recipe can list the same material on more than one row (an old import
+    # or a hand-built mix). The stock it needs is the sum of those rows, and
+    # it must appear once in the needs and the deduction: one row per material.
+    order: list[int] = []
+    amount_by_id: dict[int, float] = {}
+    for r in resolved:
+        if r.material_id not in amount_by_id:
+            order.append(r.material_id)
+            amount_by_id[r.material_id] = 0.0
+        amount_by_id[r.material_id] += r.amount
+
     if amount_unit == GRAMS:
-        needed_by_id = {r.material_id: r.amount for r in resolved}
+        needed_by_id = dict(amount_by_id)
     elif amount_unit == PERCENT:
         # Scale the BASE materials against the batch size -- never against
         # the combined base+colorant total. Colorants/additions are
@@ -91,16 +102,17 @@ def compute_batch_needs(
         if batch_size_grams is None or batch_size_grams <= 0:
             return [], ["Enter a batch size (in grams) to compute how much of each material you'll need."]
         needed_by_id = {
-            r.material_id: (r.amount / base_percent) * batch_size_grams for r in resolved
+            material_id: (amount / base_percent) * batch_size_grams
+            for material_id, amount in amount_by_id.items()
         }
     else:
         raise ValueError(f"Unknown amount_unit: {amount_unit!r}")
 
     needs: list[MaterialNeed] = []
-    for r in resolved:
-        material = materials_by_id[r.material_id]
-        needed_g = needed_by_id[r.material_id]
-        inv = inventory_by_material_id.get(r.material_id)
+    for material_id in order:
+        material = materials_by_id[material_id]
+        needed_g = needed_by_id[material_id]
+        inv = inventory_by_material_id.get(material_id)
 
         if inv is None:
             needs.append(

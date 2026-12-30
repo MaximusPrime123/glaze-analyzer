@@ -16,6 +16,8 @@ must never import from ui.
 
 from __future__ import annotations
 
+import math
+
 RATE = "rate_c_per_hour"
 TARGET = "target_c"
 HOLD = "hold_min"
@@ -40,7 +42,13 @@ def normalize_step(step: dict | None) -> dict | None:
     rate = _number(step.get(RATE))
     target = _number(step.get(TARGET))
     hold = _number(step.get(HOLD, 0))
-    if rate is None or target is None:
+    if (
+        rate is None
+        or target is None
+        or not math.isfinite(rate)
+        or not math.isfinite(target)
+        or (hold is not None and not math.isfinite(hold))
+    ):
         return None
     return {RATE: rate, TARGET: target, HOLD: 0.0 if hold is None else hold}
 

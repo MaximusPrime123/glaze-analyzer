@@ -18,6 +18,7 @@ at either end.
 
 from __future__ import annotations
 
+import math
 import re
 
 # Ordered from coolest to hottest. The leading-zero cones (022..01) are the
@@ -84,7 +85,7 @@ def fahrenheit_to_celsius(fahrenheit: float) -> float:
 
 def nearest_cone(celsius: float | None) -> str | None:
     """The cone whose published temperature is closest to `celsius`."""
-    if celsius is None:
+    if celsius is None or not math.isfinite(celsius):
         return None
     return min(CONE_TEMPERATURES, key=lambda cone: abs(CONE_TEMPERATURES[cone] - celsius))
 

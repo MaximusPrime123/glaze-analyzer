@@ -236,6 +236,12 @@ try:
         "Nothing" in clean_summary and "6 checks" in clean_summary,
         clean_summary,
     )
+    short_age = check_library(clean, clean_db, max_age_days=0)
+    check(
+        "the user's warn-after age reaches the backup check",
+        not [entry for entry in short_age if entry.key == STALE_BACKUP][0].clear,
+        str([(entry.key, entry.count) for entry in short_age]),
+    )
     clean.close()
 
     print("== the window shows the same list ==")

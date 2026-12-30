@@ -398,9 +398,9 @@ class InventoryScreen(QDialog):
             report_write_failure(self, "Couldn't add to inventory", exc)
             return
 
-        self.new_material_field.line_edit.clear()
-        self.new_material_field.status_label.setVisible(False)
-        self.new_material_field.add_button.setVisible(False)
+        # Clear through the field so its resolved material id goes with the
+        # text; a bare line_edit.clear() leaves the last material selected.
+        self.new_material_field.set_material(None)
         self.new_quantity_spin.setValue(0.0)
         self.new_threshold_enabled.setChecked(False)
         self.new_threshold_spin.setValue(0.0)

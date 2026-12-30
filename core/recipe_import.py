@@ -264,6 +264,9 @@ def _parse_row(line_no: int, line: str, addition_mode: bool) -> ParsedRow | Skip
 def parse_recipe_text(text: str) -> ParsedRecipe:
     """Parse pasted recipe text into rows, a suggested name and cone."""
     parsed = ParsedRecipe()
+    # A file saved with a UTF-8 byte-order mark carries it on the first line;
+    # drop it, or the first name or "Recipe:" line does not match.
+    text = (text or "").lstrip("\ufeff")
     addition_mode = False
 
     for line_no, raw in enumerate(text.splitlines(), start=1):

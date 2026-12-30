@@ -40,6 +40,7 @@ def run():
     check("145g in 100mL is a typical dipping-range SG (1.45)", sg_from_weight_volume(145.0, 100.0) == 1.45)
     check("zero volume returns None (can't divide by it)", sg_from_weight_volume(100.0, 0.0) is None)
     check("negative volume returns None", sg_from_weight_volume(100.0, -5.0) is None)
+    check("negative weight returns None", sg_from_weight_volume(-5.0, 100.0) is None)
     check("scale-invariant -- doubling both weight and volume doesn't change SG", sg_from_weight_volume(200.0, 200.0) == sg_from_weight_volume(100.0, 100.0))
 
     print("== water_to_add_for_target_sg ==")

@@ -67,7 +67,8 @@ def _yaml_items(text: str) -> list[dict]:
 
         if body == "-" or body.startswith("- "):
             rest = body[1:].strip()
-            if list_key is not None and current is not None and indent > list_indent:
+            # A block list may sit at the same indent as its key ("Ingredients:"\n"- Name: ..."), not only deeper.
+            if list_key is not None and current is not None and indent >= list_indent:
                 entry = {}
                 current[list_key].append(entry)
             else:
@@ -138,6 +139,7 @@ def _recipe_from_item(item: dict) -> Optional[ParsedRecipe]:
 
 def parse_glazy_yaml(text: str) -> list[ParsedRecipe]:
     """Every recipe in a Glazy YAML file, in file order."""
+    text = (text or "").lstrip("\ufeff")
     recipes = (_recipe_from_item(item) for item in _yaml_items(text))
     return [recipe for recipe in recipes if recipe is not None]
 
@@ -145,6 +147,7 @@ def parse_glazy_yaml(text: str) -> list[ParsedRecipe]:
 def parse_glazechem(text: str) -> ParsedRecipe:
     """GlazeChem text (`component =` / `amount =` pairs) as one recipe."""
     parsed = ParsedRecipe()
+    text = (text or "").lstrip("\ufeff")
     component: Optional[str] = None
     for raw in text.splitlines():
         key, sep, value = raw.partition("=")
@@ -186,6 +189,7 @@ def parse_glazy(text: str) -> list[ParsedRecipe]:
     GlazeChem and YAML are recognized by their own markers; anything else goes
     to the paste parser, so a recipe copied from a Glazy page still works.
     """
+    text = (text or "").lstrip("\ufeff")
     if _GLAZECHEM_RE.search(text):
         return [parse_glazechem(text)]
     if _YAML_RE.search(text):

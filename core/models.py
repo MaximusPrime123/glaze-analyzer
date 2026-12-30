@@ -731,18 +731,28 @@ def set_inventory_quantities(
             ).fetchone()
             if row is None:
                 continue
-            delta = quantity - row["quantity"]
+            movement_note = note
+            if row["unit"] != unit:
+                # A unit change is a reset in the new unit: the old and new
+                # numbers are not comparable (same rule as record_stock_edit).
+                delta = float(quantity)
+                movement_note = (
+                    (note + " " if note else "")
+                    + f"Unit changed from {row['unit']} to {unit}."
+                )
+            else:
+                delta = float(quantity) - float(row["quantity"])
             conn.execute(
                 "UPDATE inventory SET quantity = ?, unit = ?, updated_at = ? WHERE material_id = ?",
                 (quantity, unit, _utc_now_iso(), material_id),
             )
-            if delta:
+            if delta or row["unit"] != unit:
                 conn.execute(
                     """
                     INSERT INTO inventory_movements (material_id, delta, unit, reason, note)
                     VALUES (?, ?, ?, ?, ?)
                     """,
-                    (material_id, delta, unit, reason, note),
+                    (material_id, delta, unit, reason, movement_note),
                 )
 
 
@@ -1319,6 +1329,8 @@ def rename_tag(conn: sqlite3.Connection, old: str, new: str) -> int:
         raise ValueError("tag names must not be empty")
     if "," in new_tag:
         raise ValueError("a tag name cannot contain a comma")
+    if new_tag == old_tag:
+        raise ValueError("the new tag name is the same as the old one")
     changed = 0
     with _transaction(conn):
         for row in conn.execute("SELECT id, tags FROM recipes").fetchall():
