@@ -135,6 +135,16 @@ def run() -> bool:
 
         app = QApplication.instance() or QApplication([])
         dialog = AddMaterialDialog(cache)
+        check(
+            "the form says it does not search the internet",
+            "does not search the internet" in dialog.lookup_status.text(),
+            dialog.lookup_status.text(),
+        )
+        check(
+            "the Find tooltip says it does not search the internet",
+            "not the internet" in dialog.lookup_button.toolTip(),
+            dialog.lookup_button.toolTip(),
+        )
         dialog.lookup_edit.setText("Whiting")
         dialog._on_lookup()
         check("the form lists the match", dialog.lookup_combo.count() >= 1, str(dialog.lookup_combo.count()))
@@ -168,6 +178,11 @@ def run() -> bool:
         check(
             "an unknown name says so plainly",
             "No saved or reference analysis matches" in unknown_dialog.lookup_status.text(),
+            unknown_dialog.lookup_status.text(),
+        )
+        check(
+            "the unknown-name note says there is no internet search",
+            "does not search the internet" in unknown_dialog.lookup_status.text(),
             unknown_dialog.lookup_status.text(),
         )
         unknown_dialog._on_use_lookup()

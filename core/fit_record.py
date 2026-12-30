@@ -270,7 +270,7 @@ def predicted_risk(conn: sqlite3.Connection, firing_test: FiringTest) -> Predict
     risk.coe = used_coe
 
     unit_problem = latest_measured_coe_unit_problem(
-        conn, firing_test.recipe_id, firing_test.id
+        conn, firing_test.recipe_id, firing_test.id, used_record=measured
     )
     if unit_problem is not None:
         shown = (
@@ -279,8 +279,9 @@ def predicted_risk(conn: sqlite3.Connection, firing_test: FiringTest) -> Predict
             else "a blank unit"
         )
         when = f" on {unit_problem.date_tested}" if unit_problem.date_tested else ""
+        newer = "A newer measured COE" if measured is not None else "A measured COE"
         risk.warnings.append(
-            f"A measured COE recorded{when} uses {shown}, not {COE_UNIT}, so it "
+            f"{newer} recorded{when} uses {shown}, not {COE_UNIT}, so it "
             "was not used in this fit check."
         )
 

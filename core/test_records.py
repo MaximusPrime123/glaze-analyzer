@@ -283,14 +283,30 @@ def latest_measured_coe(
     return None
 
 
+def _record_recency(record: TestRecord) -> tuple[str, int]:
+    """Sort key for the order the candidates are listed in: date, then id."""
+    return (record.date_tested or "", record.id or 0)
+
+
 def latest_measured_coe_unit_problem(
     conn: sqlite3.Connection,
     recipe_id: int,
     firing_test_id: Optional[int] = None,
+    used_record: Optional[TestRecord] = None,
 ) -> Optional[TestRecord]:
-    """The newest measured COE whose unit the fit check cannot use, or None."""
+    """The newest measured COE whose unit the fit check cannot use, or None.
+
+    When `used_record` is given, a wrong-unit record older than that
+    measurement is skipped. The fit check already uses a newer reading, so the
+    old one must not be named in a warning.
+    """
     for record in _measured_coe_candidates(conn, recipe_id, firing_test_id):
         if not coe_unit_matches(record.unit):
+            if (
+                used_record is not None
+                and _record_recency(record) < _record_recency(used_record)
+            ):
+                continue
             return record
     return None
 

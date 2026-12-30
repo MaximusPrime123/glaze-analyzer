@@ -402,6 +402,32 @@ try:
         and not any("even though" in warning for warning in warnings_after),
         str(warnings_after),
     )
+    replacement_value = estimated + 30.0
+    add_record(
+        conn,
+        TestRecord(
+            id=None,
+            recipe_id=measured_recipe_id,
+            test_type="measured_coe",
+            date_tested="2026-03-10",
+            result="measured",
+            value=replacement_value,
+            unit="×10⁻⁷/°C",
+            method="dilatometer",
+            firing_test_id=measured_firing_id,
+        ),
+    )
+    replacement_risk = predicted_risk(conn, measured_firing)
+    check(
+        "a newer valid measurement replaces the old one",
+        abs(replacement_risk.coe - replacement_value) < 1e-9,
+        f"{replacement_risk.coe} vs {replacement_value}",
+    )
+    check(
+        "the old wrong-unit record is not named when a newer valid reading is used",
+        not any("ppm/°C" in warning for warning in replacement_risk.warnings),
+        str(replacement_risk.warnings),
+    )
 
     print("== the panel renders without a live database ==")
     empty_panel = FitRecordPanel()

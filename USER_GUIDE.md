@@ -827,7 +827,8 @@ shown and changed in the Edit form, not in the table.
   breakdown. **Find analysis** searches your library and the starter list for a
   name you type; **Use this analysis** fills the oxide rows, the LOI and the
   category, and the name and notes only when they are empty. A name nothing
-  matches says so and changes nothing.
+  matches says so and changes nothing. The form does not search the internet;
+  it looks only in your library and the starter list.
 - **Edit** on a row opens the same form, filled in. Edit mode also shows a
   **Verified** checkbox. Editing a seeded material keeps its verified flag and
   its usage count, so a typo fix does not demote it.

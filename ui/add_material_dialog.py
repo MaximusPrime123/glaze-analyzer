@@ -14,17 +14,10 @@ existing (possibly already-verified, e.g. seeded) material shouldn't
 silently downgrade it, so edit mode shows a checkbox instead of forcing
 it False.
 
-Web-search prefill (the spec's stretch goal) is intentionally NOT built
-here. That feature would need the DESKTOP APP ITSELF to make a live web
-request and parse the result at the moment the user clicks the button --
-this Claude session's web-search tool only exists inside this cloud
-agent conversation, it isn't something a standalone PySide6 app can call
-at runtime. Building it for real would mean adding a search API
-integration (API key, ceramics-reference scraping/parsing, or an LLM API
-call) to the app itself, which is a materially different and riskier
-feature than the rest of this phase. Manual entry below is the complete,
-solid path for now, per the brief's "if this isn't feasible yet, skip
-it" instruction.
+Web-search prefill (the spec's stretch goal) is NOT built. It needs an
+external search service, which the app does not use: the app stays
+offline. "Find analysis" fills the form from the library and the bundled
+reference list only. The form says so, so the limit is clear to the user.
 """
 
 from __future__ import annotations
@@ -140,7 +133,9 @@ class AddMaterialDialog(ScreenFittingDialog):
         self.lookup_edit.returnPressed.connect(self._on_lookup)
         self.lookup_button = QPushButton("Find", self)
         self.lookup_button.setToolTip(
-            "Look for a saved or reference analysis with this name"
+            "Look for a saved or reference analysis with this name. "
+            "The app searches only your library and its reference list, "
+            "not the internet."
         )
         self.lookup_button.clicked.connect(self._on_lookup)
         self.lookup_combo = QComboBox(self)
@@ -148,11 +143,13 @@ class AddMaterialDialog(ScreenFittingDialog):
         self.lookup_use_button = QPushButton("Use this analysis", self)
         self.lookup_use_button.setEnabled(False)
         self.lookup_use_button.setToolTip(
-            "Fill the oxide analysis, LOI and category from the chosen match"
+            "Fill the oxide analysis, LOI and category from the chosen match. "
+            "Matches come from your library and the reference list only."
         )
         self.lookup_use_button.clicked.connect(self._on_use_lookup)
         self.lookup_status = _WrappedNote(
-            "Type a name to fill the analysis from your library or the reference list.", self
+            "Type a name to fill the analysis from your library or the reference "
+            "list. The app does not search the internet.", self
         )
         self.lookup_status.setStyleSheet("color: #666;")
         self.lookup_status.setWordWrap(True)
@@ -377,8 +374,9 @@ class AddMaterialDialog(ScreenFittingDialog):
             # Say it plainly, and leave every field as it was: a name the
             # app does not know must not empty the form the user is filling.
             self.lookup_status.setText(
-                f'No saved or reference analysis matches "{query}". Nothing was '
-                "changed -- type the numbers below, or add the oxides one row at a time."
+                f'No saved or reference analysis matches "{query}". The app does '
+                "not search the internet. Nothing was changed -- type the numbers "
+                "below, or add the oxides one row at a time."
             )
             return
 

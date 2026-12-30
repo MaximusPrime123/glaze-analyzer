@@ -407,13 +407,11 @@ live chemistry readout that recomputes on every change.
   saved with `verified=False` per the Phase 1 schema. On save, the new
   material is immediately applied to the row that triggered it (and any
   other open row that happened to have the same not-yet-added text).
-  The web-search-prefill **stretch goal was intentionally skipped** —
-  it would require the standalone desktop app itself to make a live web
-  request and parse the result at runtime (a search API key and/or an
-  LLM call baked into the app), which is a materially different and
-  riskier feature than the rest of this phase, not just "more UI." Manual
-  entry is the complete path for now, per the brief's own fallback
-  instruction.
+  The web-search-prefill **stretch goal is not built** — it needs an
+  external search service, and the app stays offline. The add and edit
+  material forms say this beside **Find analysis**: the search covers only
+  the library and the bundled reference list, not the internet. Manual
+  entry is the complete path, per the brief's fallback instruction.
 - **Chemistry panel** (`chemistry_panel.py`): recomputes from Phase 2 on
   every recipe change and shows the full UMF table, Si:Al ratio, COE
   estimate, and cone recommendation, plus every warning Phase 2
@@ -2408,7 +2406,8 @@ phone app reads under **Recipes from the desktop** (`build_export` /
 an export as a conflict instead of overwriting it.
 **Find analysis** on the add and edit material forms matches a
 typed name against this library and the starter list (`core/material_lookup.py`)
-and fills the oxide rows, the LOI and the category. **File -> Recipe history...**
+and fills the oxide rows, the LOI and the category. The form says it does not
+search the internet. **File -> Recipe history...**
 now compares two saves side by side: `compare_snapshots` returns one row per
 field with the older and the newer value, and the old one-line diff is built
 from the same rows so the two cannot disagree. A firing photo takes a caption
@@ -2546,15 +2545,16 @@ chart and durability triangle now also open as full-size **Stull Chart** and
 **Durability Triangle** tabs that follow the open recipe. Checks now cover
 the Projects window's close, Close button, Escape and modal close guard.
 
-All 5687 automated checks pass across 96 suites.
+All 5694 automated checks pass across 96 suites.
 
 ## Not built yet / known limitations
 
-The web-search material-analysis prefill is the one stretch goal still
-skipped (flagged as such when its phase was built, per the brief's own
-"if this isn't feasible yet, skip it" instruction) -- Stull chart /
-durability triangle rendering, the other stretch goal flagged at the
-same time, was since added post-Phase-5 (see above). Editing or
+The web-search material-analysis prefill is not built: it needs an
+external search service, and the app stays offline. The add and edit
+material forms say this beside **Find analysis** (their search covers the
+library and the starter list only). The other stretch goal from the same
+phase, Stull chart and durability triangle rendering, was added
+post-Phase-5 (see above). Editing or
 deleting an existing material's chemistry data has an edit flow
 (Materials Database tab); editing/deleting a *firing test* or a *clay body test* does too.
 

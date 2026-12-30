@@ -367,6 +367,29 @@ def main() -> int:
         str(unit_problem),
     )
     check(
+        "a newer wrong-unit reading is still reported beside the used measurement",
+        latest_measured_coe_unit_problem(conn, lookup_recipe, used_record=fallback) is not None,
+    )
+    newer_valid_id = add_record(
+        conn,
+        record(
+            lookup_recipe,
+            test_type="measured_coe",
+            result="measured",
+            date_tested="2026-06-01",
+            value=65.0,
+            unit="×10⁻⁷/°C",
+        ),
+    )
+    newer_valid = get_record(conn, newer_valid_id)
+    check(
+        "the older wrong-unit record is not reported beside a newer valid one",
+        newer_valid is not None
+        and latest_measured_coe(conn, lookup_recipe).id == newer_valid_id
+        and latest_measured_coe_unit_problem(conn, lookup_recipe, used_record=newer_valid)
+        is None,
+    )
+    check(
         "a recipe with no measured COE returns none",
         latest_measured_coe(conn, other_recipe_id) is None,
         str(latest_measured_coe(conn, other_recipe_id)),
