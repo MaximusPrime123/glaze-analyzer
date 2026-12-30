@@ -2539,7 +2539,7 @@ dialog preview, the inventory add field, the tag manager and the projects list
 clear stale status text correctly. New checks cover the `Cobalt-Free Stain`
 name, the warn-after age and a negative SG sample weight.
 
-All 5634 automated checks pass across 95 suites.
+All 5640 automated checks pass across 95 suites.
 
 ## Not built yet / known limitations
 

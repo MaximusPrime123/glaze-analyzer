@@ -2327,6 +2327,113 @@ def main() -> int:
                 orphan_win.editor.mark_clean()
                 orphan_win.close()
 
+        print("== a first save points the next draft at the saved recipe ==")
+        if draft.exists():
+            draft.unlink()
+        first_win = MainWindow(
+            db_path,
+            settings=AppSettings(
+                QSettings(str(workdir / "first-save-settings.ini"), QSettings.Format.IniFormat)
+            ),
+        )
+        first_recipe_id = None
+        try:
+            first_win._on_new_recipe()
+            first_win.editor.set_draft_interval_ms(250)
+            first_win.editor.name_edit.setText("First save probe")
+            first_win.editor.target_cone_edit.setText("cone 6")
+            kaolin_first = get_material_by_name(first_win.conn, "EPK Kaolin")
+            material_field = first_win.editor.base_table.cellWidget(
+                0, first_win.editor.COL_MATERIAL
+            )
+            material_field.select_material(kaolin_first)
+            amount_spin = first_win.editor.base_table.cellWidget(
+                0, first_win.editor.COL_AMOUNT
+            )
+            amount_spin.setValue(100.0)
+            first_win.editor.flush_history()
+
+            class _SilentFirstSave:
+                """Records a validation warning instead of opening one."""
+
+                boxes: list[tuple[str, str]] = []
+
+                @classmethod
+                def warning(cls, _parent, title, text, *_a, **_k):
+                    cls.boxes.append((title, text))
+
+            box_before = recipe_editor.QMessageBox
+            recipe_editor.QMessageBox = _SilentFirstSave
+            try:
+                first_win._on_save_recipe()
+            finally:
+                recipe_editor.QMessageBox = box_before
+            first_recipe_id = first_win.current_recipe_id
+            check(
+                "the new recipe was saved as a new row",
+                first_recipe_id is not None
+                and not _SilentFirstSave.boxes
+                and get_recipe(first_win.conn, first_recipe_id) is not None,
+                f"id={first_recipe_id} boxes={_SilentFirstSave.boxes}",
+            )
+            check(
+                "the saved recipe becomes the editor's draft target",
+                first_win.editor.draft_recipe_id == first_recipe_id,
+                f"draft id={first_win.editor.draft_recipe_id} saved id={first_recipe_id}",
+            )
+            first_win.editor.name_edit.setText("First save probe edited")
+            QTest.qWait(600)  # let the debounce timer write the next draft
+            payload = read_draft(draft)
+            check(
+                "the draft after a first save names the saved recipe",
+                payload is not None
+                and payload.get("recipe_id") == first_recipe_id
+                and (payload.get("state") or {}).get("name") == "First save probe edited",
+                str(payload),
+            )
+        finally:
+            crash_draft = draft.read_bytes() if draft.exists() else None
+            main_window_module.ask_unsaved_changes = (
+                lambda _parent, _name: main_window_module.UNSAVED_DISCARD
+            )
+            first_win.close()
+            main_window_module.ask_unsaved_changes = original_ask
+            if crash_draft is not None:
+                draft.write_bytes(crash_draft)
+
+        _RecoveryBox.answer = "Recover"
+        _RecoveryBox.created.clear()
+        main_window_module.QMessageBox = _RecoveryBox
+        first_recover = None
+        try:
+            first_recover = MainWindow(
+                db_path,
+                settings=AppSettings(
+                    QSettings(
+                        str(workdir / "first-recover-settings.ini"),
+                        QSettings.Format.IniFormat,
+                    )
+                ),
+            )
+            check(
+                "a draft after a first save opens the saved recipe",
+                first_recover.current_recipe_id == first_recipe_id,
+                f"opened={first_recover.current_recipe_id} saved={first_recipe_id}",
+            )
+            check(
+                "the recovered edits sit on that saved recipe",
+                first_recover.editor.name_edit.text() == "First save probe edited"
+                and first_recover.editor.draft_recipe_id == first_recipe_id,
+                f"name={first_recover.editor.name_edit.text()!r} "
+                f"draft id={first_recover.editor.draft_recipe_id}",
+            )
+            check("recovering clears the first-save draft", not draft.exists())
+        finally:
+            main_window_module.QMessageBox = original_box
+            if first_recover is not None:
+                first_recover.editor.mark_clean()
+                first_recover.close()
+
         print("== the remaining entry points do their own work ==")
         # Same complaint as the tools above, for the library and the file
         # dialogs: the recorder table saw the menu fire and stopped there.
