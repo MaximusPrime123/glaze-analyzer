@@ -1469,12 +1469,13 @@ and restores one. Restoring upserts by id rather than clearing the library, so
 surviving recipes keep their revision history, and it drops the points newer
 than the one restored (replaying those would undo work silently). Material
 merge runs inside `run_bulk_operation`, and so does each press of Import in the
-material import dialog; each press gets its own undo point, a cancelled merge
-discards its point, and a press that writes nothing records none. The wrapper
-rolls back automatically if the write raises. The tag manager's add, remove,
-rename and delete use the same wrapper, so a bulk tag mistake is undone from
-the same list instead of being restored from a backup; a write that changes nothing (re-applying a tag that
-is already there) discards its point rather than offering a no-op undo.
+material import dialog; each press gets its own undo point named with the
+imported file, a cancelled merge discards its point, and a press that writes
+nothing records none. The wrapper rolls back automatically if the write raises.
+The tag manager's add, remove, rename and delete use the same wrapper, so a
+bulk tag mistake is undone from the same list instead of being restored from a
+backup; a write that changes nothing (re-applying a tag that is already there)
+discards its point rather than offering a no-op undo.
 
 **Stock has a history.** `inventory_movements` is append-only (opening,
 purchase, mixed, adjustment, correction) and `inventory.quantity` stays the

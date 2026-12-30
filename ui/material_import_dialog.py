@@ -628,7 +628,9 @@ class MaterialImportDialog(ScreenFittingDialog):
 
         try:
             _point_id, (result, stock_filled) = run_bulk_operation(
-                self._cache.conn, self._undo_label, write_import
+                self._cache.conn,
+                f"{self._undo_label} — {self._table.source_name}",
+                write_import,
             )
         except (ValueError, sqlite3.Error, BulkOperationError) as exc:
             summary = (

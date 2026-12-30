@@ -866,8 +866,9 @@ open the material editor for each warned material. After a save, the summary
 warnings and buttons update. A long list scrolls inside its own box.
 
 Each press of **Import** adds its own entry to **Edit → Undo bulk change…**.
-If you import two files in one open dialog, you can undo only the second
-import.
+The entry includes the imported file name, for example **Import materials —
+glazes.csv**. If you import two files in one open dialog, you can undo only the
+second import.
 
 A material with no oxide analysis adds nothing to the chemistry. When a recipe
 uses one, the recipe editor and the Chemistry page show an orange warning that

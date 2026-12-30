@@ -532,7 +532,7 @@ def main() -> int:
             point_labels = [point.label for point in list_undo_points(window.conn)]
             check(
                 "the bundled import is one undoable bulk change",
-                "Import bundled materials" in point_labels,
+                "Import bundled materials — Ceramic_materials.xlsx" in point_labels,
                 str(point_labels),
             )
             check(
@@ -730,14 +730,14 @@ def main() -> int:
                 str(frit_a.oxide_analysis if frit_a else None),
             )
             check(
-                "the window reports the summary and leaves an undo point",
+                "the window reports the summary and leaves an undo point named with the file",
                 window.statusBar().currentMessage() == dialog.result_summary
                 and any(
                     material.name == "Test Frit A"
                     for material in window.cache.materials
                 )
                 and any(
-                    point.label == "Import materials"
+                    point.label == f"Import materials — {good_csv.name}"
                     for point in list_undo_points(window.conn)
                 ),
                 f"status={window.statusBar().currentMessage()!r}",
@@ -1594,7 +1594,11 @@ def main() -> int:
             check(
                 "two Import presses in one dialog leave two undo entries",
                 len(new_points) == 2
-                and all(point.label == "Import materials" for point in new_points)
+                and [point.label for point in new_points]
+                == [
+                    f"Import materials — {per_press_b_csv.name}",
+                    f"Import materials — {per_press_a_csv.name}",
+                ]
                 and dialog.per_press_summary.startswith(
                     "Created 1 material(s), updated 0, skipped 0"
                 ),
@@ -1611,7 +1615,8 @@ def main() -> int:
                 }
                 check(
                     "undoing the newer entry removes only the second import",
-                    restored_label == "Import materials"
+                    restored_label
+                    == f"Import materials — {per_press_b_csv.name}"
                     and per_press_b is None
                     and per_press_a is not None
                     and older.id in remaining_ids,

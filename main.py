@@ -332,7 +332,7 @@ def smoke_test(report_path: Path | None = None) -> int:
                 bundled_state["stock_filled"] = True
                 bundled_state["stock_amount"] = "10 lb"
                 undo_labels = [point.label for point in list_undo_points(window_conn)]
-                if "Import bundled materials" not in undo_labels:
+                if "Import bundled materials — Ceramic_materials.xlsx" not in undo_labels:
                     raise RuntimeError("the bundled import left no undo point")
             finally:
                 window.close()
