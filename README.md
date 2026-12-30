@@ -2583,8 +2583,11 @@ window now gives top-up help as you type: when a measured SG and an amount
 left are entered, it says how much dry material to add if the SG is below the
 target SG 1.45, or how much water if the SG is above, using the same average
 dry-material SG of 2.5 and the same "confirm with a weighed sample" note.
+When a top-up is offered, **Record top-up** adds the added weight to the amount
+left, sets the SG to the target 1.45, and appends a dated line with the amount
+added to the notes; **Save changes** stores it.
 
-All 5871 automated checks pass across 97 suites.
+All 5882 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 

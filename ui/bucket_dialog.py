@@ -21,16 +21,18 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
-from core.buckets import Bucket, add_bucket, update_bucket
+from core.buckets import Bucket, add_bucket, apply_top_up, update_bucket
 from core.models import list_recipes
 from core.specific_gravity import (
     DEFAULT_DRY_MATERIAL_SG,
     DEFAULT_TARGET_SG,
+    MIN_TOP_UP_G,
     top_up_for_target_sg,
 )
 from ui.error_reporting import report_write_failure
@@ -64,7 +66,7 @@ class BucketDialog(QDialog):
         self.saved_bucket: Optional[Bucket] = None
 
         self.setWindowTitle("Edit Bucket" if existing_bucket else "New Bucket")
-        self.resize(420, 380)
+        self.resize(420, 420)
 
         self.recipe_combo = QComboBox(self)
         for recipe in list_recipes(conn):
@@ -107,6 +109,14 @@ class BucketDialog(QDialog):
         self.sg_edit.textChanged.connect(self._update_topup)
         self.left_edit.textChanged.connect(self._update_topup)
 
+        self.record_button = QPushButton("Record top-up", self)
+        self.record_button.setToolTip(
+            "Set the SG to the target, add the top-up to the amount left and "
+            "notes. Then click Save changes."
+        )
+        self.record_button.setVisible(False)
+        self.record_button.clicked.connect(self._record_topup)
+
         self.error_label = QLabel(self)
         self.error_label.setStyleSheet("color: #c62828;")
         self.error_label.setWordWrap(True)
@@ -130,11 +140,16 @@ class BucketDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.topup_label)
+        layout.addWidget(self.record_button)
         layout.addWidget(QLabel("Notes", self))
         layout.addWidget(self.notes_edit)
         layout.addWidget(self.error_label)
         layout.addWidget(buttons)
         self._update_topup()
+
+    def _hide_topup(self) -> None:
+        self.topup_label.setVisible(False)
+        self.record_button.setVisible(False)
 
     def _update_topup(self, *_args) -> None:
         """Say how much dry material or water brings the bucket to the target SG."""
@@ -142,7 +157,7 @@ class BucketDialog(QDialog):
             sg = _number(self.sg_edit.text())
             left = _number(self.left_edit.text())
         except ValueError:
-            self.topup_label.setVisible(False)
+            self._hide_topup()
             return
         top_up = (
             top_up_for_target_sg(sg, left)
@@ -150,10 +165,11 @@ class BucketDialog(QDialog):
             else None
         )
         if top_up is None:
-            self.topup_label.setVisible(False)
+            self._hide_topup()
             return
         kind, grams = top_up
-        if kind in ("dry", "water") and grams >= 0.5:
+        can_record = kind in ("dry", "water") and grams >= MIN_TOP_UP_G
+        if can_record:
             amount = _amount(grams)
             details = (
                 f"to reach SG {DEFAULT_TARGET_SG:g} (average dry-material SG "
@@ -171,9 +187,39 @@ class BucketDialog(QDialog):
                 )
         else:
             # At the target, or so close that the rounded top-up would be 0 g.
-            text = f"Measured SG is at the target SG {DEFAULT_TARGET_SG:g}; no top-up needed."
+            text = f"SG is at the target SG {DEFAULT_TARGET_SG:g}; no top-up needed."
         self.topup_label.setText(text)
         self.topup_label.setVisible(True)
+        self.record_button.setVisible(can_record)
+
+    def _bucket_from_form(self) -> Bucket:
+        """The bucket the form shows now. Raises ValueError for non-numbers."""
+        return Bucket(
+            id=self._existing.id if self._existing else None,
+            recipe_id=self.recipe_combo.currentData(),
+            mixed_on=self.mixed_edit.text().strip(),
+            batch_grams=_number(self.batch_edit.text()),
+            specific_gravity=_number(self.sg_edit.text()),
+            grams_left=_number(self.left_edit.text()),
+            notes=self.notes_edit.toPlainText().strip(),
+        )
+
+    def _record_topup(self) -> None:
+        """Apply the suggested top-up to the form: new SG, amount left and note."""
+        self.error_label.setVisible(False)
+        try:
+            bucket = self._bucket_from_form()
+        except ValueError:
+            self._show_error("Amounts and specific gravity must be numbers, without units.")
+            return
+        try:
+            updated = apply_top_up(bucket)
+        except ValueError as exc:
+            self._show_error(str(exc))
+            return
+        self.sg_edit.setText(_text_from(updated.specific_gravity))
+        self.left_edit.setText(_text_from(updated.grams_left))
+        self.notes_edit.setPlainText(updated.notes)
 
     def _show_error(self, message: str) -> None:
         self.error_label.setText(message)
@@ -182,15 +228,7 @@ class BucketDialog(QDialog):
     def _on_accept(self) -> None:
         self.error_label.setVisible(False)
         try:
-            bucket = Bucket(
-                id=self._existing.id if self._existing else None,
-                recipe_id=self.recipe_combo.currentData(),
-                mixed_on=self.mixed_edit.text().strip(),
-                batch_grams=_number(self.batch_edit.text()),
-                specific_gravity=_number(self.sg_edit.text()),
-                grams_left=_number(self.left_edit.text()),
-                notes=self.notes_edit.toPlainText().strip(),
-            )
+            bucket = self._bucket_from_form()
         except ValueError:
             self._show_error("Amounts and specific gravity must be numbers, without units.")
             return

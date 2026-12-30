@@ -24,6 +24,7 @@ os.environ.setdefault("QT_QPA_FONTDIR", "C:/Windows/Fonts")
 from core.buckets import (
     Bucket,
     add_bucket,
+    apply_top_up,
     bucket_choice_label,
     delete_bucket,
     latest_bucket,
@@ -147,6 +148,42 @@ def run_core_checks() -> None:
         "no percentage without both numbers",
         remaining_percent(Bucket(batch_grams=4000)) is None
         and remaining_percent(Bucket(batch_grams=0, grams_left=0)) is None,
+    )
+
+    print("== recording a top-up ==")
+    topped = apply_top_up(Bucket(specific_gravity=1.42, grams_left=1000, notes="blue bucket"), on="2026-12-30")
+    check(
+        "a dry top-up sets the SG to the target and adds the dry material to the amount left",
+        topped.specific_gravity == 1.45 and topped.grams_left == 1050.3,
+        f"{topped.specific_gravity}, {topped.grams_left}",
+    )
+    check(
+        "a dry top-up notes the amount added after the old notes",
+        topped.notes == "blue bucket\n2026-12-30: topped up with about 50 g of dry material, SG 1.42 to 1.45",
+        topped.notes,
+    )
+    water_topped = apply_top_up(Bucket(specific_gravity=1.50, grams_left=1000), on="2026-12-30")
+    check(
+        "a water top-up adds the water weight to the amount left and notes grams and mL",
+        water_topped.specific_gravity == 1.45
+        and water_topped.grams_left == 1074.1
+        and water_topped.notes == "2026-12-30: topped up with about 74 g (74 mL) of water, SG 1.5 to 1.45",
+        f"{water_topped.specific_gravity}, {water_topped.grams_left}, {water_topped.notes}",
+    )
+    expect_error(
+        "a bucket already at the target has no top-up to record",
+        lambda: apply_top_up(Bucket(specific_gravity=1.45, grams_left=1000)),
+        "no top-up",
+    )
+    expect_error(
+        "a bucket without a measured SG and amount left has no top-up to record",
+        lambda: apply_top_up(Bucket(specific_gravity=1.42)),
+        "measured SG",
+    )
+    expect_error(
+        "a top-up that would put more in the bucket than was mixed is refused",
+        lambda: apply_top_up(Bucket(batch_grams=1000, specific_gravity=1.42, grams_left=990)),
+        "more left",
     )
 
     print("== the printed pages read the record ==")
@@ -348,9 +385,10 @@ def run_ui_checks() -> None:
     )
     hint_dialog.sg_edit.setText("1.45")
     check(
-        "a bucket at the target SG needs no top-up",
+        "a bucket at the target SG needs no top-up and hides the record button",
         hint_dialog.topup_label.isVisibleTo(hint_dialog)
-        and "no top-up needed" in hint_dialog.topup_label.text(),
+        and "no top-up needed" in hint_dialog.topup_label.text()
+        and not hint_dialog.record_button.isVisibleTo(hint_dialog),
         hint_dialog.topup_label.text(),
     )
     hint_dialog.sg_edit.setText("1.449")
@@ -375,6 +413,46 @@ def run_ui_checks() -> None:
         hint_dialog.topup_label.text(),
     )
     hint_dialog.close()
+
+    print("== recording a top-up in the bucket dialog ==")
+    stored_id = add_bucket(
+        conn,
+        Bucket(recipe_id=recipe_id, mixed_on="2026-12-03", batch_grams=4000, specific_gravity=1.5, grams_left=1000),
+    )
+    stored = next(b for b in list_buckets(conn) if b.id == stored_id)
+    record_dialog = BucketDialog(conn, existing_bucket=stored)
+    check(
+        "a bucket that needs a top-up shows the record button",
+        record_dialog.topup_label.isVisibleTo(record_dialog)
+        and record_dialog.record_button.isVisibleTo(record_dialog),
+    )
+    record_dialog.record_button.click()
+    check(
+        "recording the top-up sets the SG to the target and adds the water to the amount left",
+        record_dialog.sg_edit.text() == "1.45" and record_dialog.left_edit.text() == "1074.1",
+        f"{record_dialog.sg_edit.text()}, {record_dialog.left_edit.text()}",
+    )
+    check(
+        "recording the top-up puts the amount added in the notes",
+        "topped up with about 74 g (74 mL) of water, SG 1.5 to 1.45" in record_dialog.notes_edit.toPlainText(),
+        record_dialog.notes_edit.toPlainText(),
+    )
+    check(
+        "after recording, the hint says no top-up is needed and the button hides",
+        "no top-up needed" in record_dialog.topup_label.text()
+        and "Measured SG" not in record_dialog.topup_label.text()
+        and not record_dialog.record_button.isVisibleTo(record_dialog),
+        record_dialog.topup_label.text(),
+    )
+    record_dialog._on_accept()
+    saved_topped = next(b for b in list_buckets(conn) if b.id == stored_id)
+    check(
+        "saving stores the topped-up SG, amount left and note",
+        saved_topped.specific_gravity == 1.45
+        and saved_topped.grams_left == 1074.1
+        and "topped up with about 74 g (74 mL) of water, SG 1.5 to 1.45" in saved_topped.notes,
+        f"{saved_topped.specific_gravity}, {saved_topped.grams_left}, {saved_topped.notes}",
+    )
 
 
 def main() -> int:

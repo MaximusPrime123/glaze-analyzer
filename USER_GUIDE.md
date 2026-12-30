@@ -434,6 +434,13 @@ slurry in the bucket. It uses the same average dry-material SG of 2.5 as the
 other SG estimates. Treat it as a starting point and confirm with a weighed
 sample.
 
+After you add the dry material or water, click **Record top-up**. The window
+sets the SG to the target SG 1.45, adds the added weight to the amount left,
+and puts a dated line with the amount added at the end of the notes. Then
+click **Save changes**. The amounts are a starting point, so check the SG
+again with a weighed sample and correct the fields if the measured SG is
+different.
+
 Buckets matter in two places:
 - **File → Print bucket label…** puts name, cone, batch, date mixed, SG and
   amount left on a 4x3 inch label.

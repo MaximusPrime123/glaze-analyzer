@@ -21,6 +21,13 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Optional
 
+from core.specific_gravity import (
+    DEFAULT_DRY_MATERIAL_SG,
+    DEFAULT_TARGET_SG,
+    MIN_TOP_UP_G,
+    top_up_for_target_sg,
+)
+
 # A glaze is mixed at roughly 1.4-1.5; the widest sane range for a dip or
 # spray batch is far inside this, so a value outside it is a typo.
 MIN_SG = 0.5
@@ -186,6 +193,51 @@ def update_bucket(conn: sqlite3.Connection, bucket: Bucket) -> None:
     conn.commit()
     if cursor.rowcount == 0:
         raise ValueError("That bucket is no longer in the database.")
+
+
+def apply_top_up(
+    bucket: Bucket,
+    target_sg: float = DEFAULT_TARGET_SG,
+    dry_material_sg: float = DEFAULT_DRY_MATERIAL_SG,
+    on: Optional[str] = None,
+) -> Bucket:
+    """Return a copy of `bucket` with one top-up recorded.
+
+    The suggested dry material or water (from `top_up_for_target_sg`) is
+    added to the amount left, the specific gravity becomes `target_sg`, and
+    a dated line naming the amount added is appended to the notes. Raises
+    ValueError when there is nothing to record or the result breaks a
+    bucket rule (for example, more left than was mixed).
+    """
+    if bucket.specific_gravity is None or bucket.grams_left is None:
+        raise ValueError("Enter the measured SG and the amount left first.")
+    top_up = top_up_for_target_sg(
+        bucket.specific_gravity, bucket.grams_left, target_sg, dry_material_sg
+    )
+    if top_up is None:
+        raise ValueError("The top-up cannot be worked out from these numbers.")
+    kind, grams = top_up
+    if kind not in ("dry", "water") or grams < MIN_TOP_UP_G:
+        raise ValueError("The bucket is already at the target SG; there is no top-up to record.")
+    amount = f"{grams:,.1f}" if grams < 10 else f"{grams:,.0f}"
+    if kind == "dry":
+        added = f"{amount} g of dry material"
+    else:
+        added = f"{amount} g ({amount} mL) of water"
+    day = on or date.today().isoformat()
+    line = f"{day}: topped up with about {added}, SG {bucket.specific_gravity:g} to {target_sg:g}"
+    notes = f"{bucket.notes}\n{line}" if bucket.notes else line
+    updated = Bucket(
+        id=bucket.id,
+        recipe_id=bucket.recipe_id,
+        mixed_on=bucket.mixed_on,
+        batch_grams=bucket.batch_grams,
+        specific_gravity=target_sg,
+        grams_left=round(bucket.grams_left + grams, 1),
+        notes=notes,
+    )
+    validate(updated)
+    return updated
 
 
 def delete_bucket(conn: sqlite3.Connection, bucket_id: int) -> None:

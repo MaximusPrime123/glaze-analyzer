@@ -54,6 +54,9 @@ TYPICAL_DIPPING_SG_RANGE = (1.40, 1.50)
 # on printed sheets and bench mode when no bucket SG is recorded.
 DEFAULT_TARGET_SG = 1.45
 
+# A top-up smaller than this rounds to 0 g on screen and is not worth adding.
+MIN_TOP_UP_G = 0.5
+
 # US liquid measure, in millilitres, for a finished glaze volume.
 US_PINT_ML = 473.176473
 US_QUART_ML = 946.352946
