@@ -43,9 +43,11 @@ from core.recipe_files import data_dir
 from core.test_report import physical_test_report_html
 from core.test_records import (
     COE_UNIT,
+    COE_UNITS_TEXT,
     TEST_TYPES,
     TestRecord,
     add_record,
+    coe_conversion_basis,
     coe_unit_factor,
     delete_record,
     format_record,
@@ -123,8 +125,8 @@ class TestRecordFormDialog(ScreenFittingDialog):
         self.unit_edit = QLineEdit(self)
         self.unit_edit.setPlaceholderText(f"e.g. cycles, % loss, {COE_UNIT}")
         self.unit_edit.setToolTip(
-            f"For a measured COE, use {COE_UNIT} or ppm/°C (×10⁻⁶/°C); "
-            "ppm/°C is converted automatically."
+            f"For a measured COE, use {COE_UNITS_TEXT}; "
+            "ppm/°C and ×10⁻⁶ in/in/°F are converted automatically."
         )
 
         self.conversion_label = QLabel(self)
@@ -199,9 +201,10 @@ class TestRecordFormDialog(ScreenFittingDialog):
         self._update_conversion_note()
 
     def _update_conversion_note(self) -> None:
-        """Show the converted value when a measured COE uses ppm/°C."""
+        """Show the converted value when a measured COE uses ppm/°C or in/in/°F."""
         value = self._value()
-        factor = coe_unit_factor(self.unit_edit.text().strip())
+        unit = self.unit_edit.text().strip()
+        factor = coe_unit_factor(unit)
         if (
             self.type_combo.currentData() == "measured_coe"
             and value is not None
@@ -212,9 +215,9 @@ class TestRecordFormDialog(ScreenFittingDialog):
         ):
             converted = value * factor
             self.conversion_label.setText(
-                f"Will save {value:g} {self.unit_edit.text().strip()} and use "
+                f"Will save {value:g} {unit} and use "
                 f"the converted value {converted:g} {COE_UNIT} in fit checks "
-                "(ppm/°C = ×10⁻⁶/°C)."
+                f"({coe_conversion_basis(unit)})."
             )
             self.conversion_label.setVisible(True)
         else:

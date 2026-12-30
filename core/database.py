@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -344,7 +344,8 @@ CREATE TABLE IF NOT EXISTS clay_bodies (
     name                TEXT NOT NULL UNIQUE,
     recipe_id           INTEGER REFERENCES recipes(id) ON DELETE SET NULL, -- optional recipe for oxide chemistry
     cone_range          TEXT DEFAULT '',                 -- e.g. "cone 5-6", free text
-    coe                 REAL,                              -- x10^-7/degC, same units as coe.py's estimate -- NULL if unknown
+    coe                 REAL,                              -- value as entered, in coe_unit -- NULL if unknown
+    coe_unit            TEXT NOT NULL DEFAULT '',          -- ×10⁻⁷/°C or ppm/°C; blank is an older row in the app's unit
     notes               TEXT DEFAULT '',
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
@@ -589,8 +590,12 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     })
     # A clay body can link a saved recipe for its material mix (schema 19),
     # so its oxide analysis can be placed on the Fabbri & Fiori diagram.
+    # A clay body COE can be entered in ppm/°C (schema 21): the row keeps the
+    # value as entered and its unit. Existing rows keep a blank unit, which
+    # reads as the app's ×10⁻⁷/°C unit.
     _add_missing_columns(conn, "clay_bodies", {
         "recipe_id": "recipe_id INTEGER REFERENCES recipes(id) ON DELETE SET NULL",
+        "coe_unit": "coe_unit TEXT NOT NULL DEFAULT ''",
     })
     _add_missing_columns(conn, "inventory", {
         "supplier_id": "supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",

@@ -111,6 +111,8 @@ def main() -> int:
             {"recipe_revision_id", "shrinkage_percent", "water_absorption_percent", "schedule_json"}
             <= firing_columns,
         )
+        clay_body_columns = {row[1] for row in fresh.execute("PRAGMA table_info(clay_bodies)")}
+        check("the clay body COE unit column exists", "coe_unit" in clay_body_columns, str(clay_body_columns))
     finally:
         fresh.close()
 

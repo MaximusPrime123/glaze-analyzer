@@ -19,7 +19,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from core.models import ClayBody, FiringTest, Material
+from core.models import (
+    ClayBody,
+    FiringTest,
+    Material,
+    clay_body_coe_conversion_note,
+    clay_body_coe_in_app_unit,
+)
 from core.chemistry import (
     compute_umf,
     estimate_coe,
@@ -132,7 +138,8 @@ def build_clay_body_rows(*bodies: Optional[ClayBody]) -> list[tuple[str, ...]]:
             notes.append(NO_RECIPE_PLACEHOLDER)
             continue
         cone.append(show(body.cone_range))
-        coe.append(f"{body.coe:g}" if body.coe is not None else NO_RECIPE_PLACEHOLDER)
+        body_coe = clay_body_coe_in_app_unit(body)
+        coe.append(f"{body_coe:g}" if body_coe is not None else NO_RECIPE_PLACEHOLDER)
         notes.append(show(body.notes))
     return [("Cone range", *cone), ("COE (x10⁻⁷/°C)", *coe), ("Notes", *notes)]
 
@@ -161,8 +168,9 @@ def build_fit_rows(
                     )
                 )
                 continue
-            result = check_glaze_body_compatibility(snap.coe.coe_x10_7_per_c, body.coe)
-            if body.coe is None:
+            body_coe = clay_body_coe_in_app_unit(body)
+            result = check_glaze_body_compatibility(snap.coe.coe_x10_7_per_c, body_coe)
+            if body_coe is None:
                 verdicts.append(
                     FitVerdict(
                         text=format_compatibility_short(result),
@@ -173,10 +181,14 @@ def build_fit_rows(
                     )
                 )
             else:
+                detail = format_compatibility_summary(result)
+                coe_note = clay_body_coe_conversion_note(body)
+                if coe_note:
+                    detail = f"{detail} {coe_note}"
                 verdicts.append(
                     FitVerdict(
                         text=format_compatibility_short(result),
-                        detail=format_compatibility_summary(result),
+                        detail=detail,
                     )
                 )
         rows.append((body.name, verdicts))

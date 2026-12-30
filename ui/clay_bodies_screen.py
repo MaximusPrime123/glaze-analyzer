@@ -48,7 +48,15 @@ from core.chemistry.clay_body_advice import (
 )
 from core.chemistry.fabbri_fiori import FabbriFioriPosition, fabbri_fiori_for_recipe
 from core.clay_body_tests import delete_test, list_tests, test_log_summary
-from core.models import get_recipe, list_clay_bodies, delete_clay_body, list_materials, list_recipes
+from core.models import (
+    clay_body_coe_conversion_note,
+    clay_body_coe_in_app_unit,
+    delete_clay_body,
+    get_recipe,
+    list_clay_bodies,
+    list_materials,
+    list_recipes,
+)
 from ui.error_reporting import report_write_failure
 from ui.clay_body_dialog import ClayBodyDialog
 from ui.clay_body_test_dialog import ClayBodyTestDialog
@@ -371,7 +379,12 @@ class ClayBodiesScreen(QWidget):
             self.table.setCellWidget(row, COL_DELETE, delete_btn)
 
             self.table.setItem(row, COL_CONE_RANGE, QTableWidgetItem(cb.cone_range or "—"))
-            self.table.setItem(row, COL_COE, QTableWidgetItem(f"{cb.coe:g}" if cb.coe is not None else "—"))
+            body_coe = clay_body_coe_in_app_unit(cb)
+            coe_item = QTableWidgetItem(f"{body_coe:g}" if body_coe is not None else "—")
+            coe_note = clay_body_coe_conversion_note(cb)
+            if body_coe is not None and coe_note:
+                coe_item.setToolTip(f"{body_coe:g} — {coe_note}")
+            self.table.setItem(row, COL_COE, coe_item)
             recipe_name = self._recipe_names.get(cb.recipe_id) if cb.recipe_id else None
             self.table.setItem(row, COL_RECIPE, QTableWidgetItem(recipe_name or "—"))
             self.table.setItem(row, COL_NOTES, QTableWidgetItem(cb.notes or ""))
@@ -594,13 +607,20 @@ class ClayBodiesScreen(QWidget):
             self._update_preview()
             return
         advice = glaze_fit_advice(
-            self._conn, body.recipe_id, body.coe, glaze_id, position=position
+            self._conn,
+            body.recipe_id,
+            clay_body_coe_in_app_unit(body),
+            glaze_id,
+            position=position,
         )
         self._current_glaze_advice = advice
         parts = [advice.summary]
         parts.extend(advice.suggestions)
         if advice.caveat:
             parts.append(advice.caveat)
+        coe_note = clay_body_coe_conversion_note(body)
+        if coe_note and advice.body_coe is not None and not advice.body_coe_estimated:
+            parts.append(coe_note)
         self.glaze_fit_label.setText("\n\n".join(part for part in parts if part))
         self._set_fit_trial(advice.trials[0] if advice.trials else None)
         self._update_preview()
@@ -718,10 +738,11 @@ class ClayBodiesScreen(QWidget):
                 return
         else:
             amount *= float(self.preview_direction_combo.currentData() or 1)
+        body_coe = clay_body_coe_in_app_unit(body)
         preview = preview_fit_change(
             self._conn,
             body.recipe_id,
-            body.coe,
+            body_coe,
             glaze_id,
             self.preview_target_combo.currentData() or TRIAL_TARGET_BODY,
             material_id,
@@ -731,6 +752,9 @@ class ClayBodiesScreen(QWidget):
         parts = [preview.summary]
         if preview.caveat:
             parts.append(preview.caveat)
+        coe_note = clay_body_coe_conversion_note(body)
+        if coe_note and body_coe is not None:
+            parts.append(coe_note)
         self.preview_label.setText("\n\n".join(part for part in parts if part))
 
     def _on_glaze_changed(self, _index: int = 0) -> None:

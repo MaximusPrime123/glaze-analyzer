@@ -9,6 +9,7 @@ safe to reuse from a desktop app, a REST API, or a mobile front end.
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 
 from core.revisions import (
@@ -17,7 +18,14 @@ from core.revisions import (
     header_from_snapshot,
     snapshot_from_recipe,
 )
-from core.test_records import TestRecord, list_records
+from core.test_records import (
+    COE_UNIT,
+    TestRecord,
+    coe_conversion_summary,
+    coe_in_app_unit,
+    coe_unit_factor,
+    list_records,
+)
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -292,9 +300,12 @@ class ClayBody:
     id: Optional[int]
     name: str
     cone_range: str = ""
-    coe: Optional[float] = None  # x10^-7/degC, same units as coe.py's COEResult.coe_x10_7_per_c
+    coe: Optional[float] = None  # value as entered; see coe_unit
     notes: str = ""
     recipe_id: Optional[int] = None
+    # The unit `coe` was entered in (×10⁻⁷/°C, ppm/°C or ×10⁻⁶ in/in/°F).
+    # Blank means an older row, which is already in the app's ×10⁻⁷/°C unit.
+    coe_unit: str = ""
 
     @staticmethod
     def from_row(row: sqlite3.Row) -> "ClayBody":
@@ -306,8 +317,36 @@ class ClayBody:
             coe=row["coe"],
             notes=row["notes"],
             recipe_id=row["recipe_id"] if "recipe_id" in keys else None,
+            coe_unit=row["coe_unit"] if "coe_unit" in keys else "",
         )
 
+
+def clay_body_coe_in_app_unit(body: ClayBody) -> Optional[float]:
+    """The clay body's COE in the app's ×10⁻⁷/°C unit, or None if unusable.
+
+    A blank unit is an older row and is already in the app's unit, so it is
+    returned unchanged. A ppm/°C or ×10⁻⁶ in/in/°F value converts by the same
+    factor and the same positive-number rule as a measured glaze COE.
+    """
+    if body.coe is None:
+        return None
+    value = float(body.coe)
+    if not math.isfinite(value):
+        return None
+    unit = (body.coe_unit or "").strip() or COE_UNIT
+    factor = coe_unit_factor(unit)
+    if factor is None:
+        return None
+    if factor == 1.0:
+        return value
+    return coe_in_app_unit(value, unit)
+
+
+def clay_body_coe_conversion_note(body: ClayBody) -> str:
+    """A plain sentence saying the body COE was converted, or ''."""
+    unit = (body.coe_unit or "").strip() or COE_UNIT
+    summary = coe_conversion_summary(body.coe, unit)
+    return f"Clay body COE was {summary}." if summary else ""
 
 @dataclass
 class InventoryItem:
@@ -1093,8 +1132,9 @@ def list_recipe_log_entries(conn: sqlite3.Connection) -> list[RecipeLogEntry]:
 
 def add_clay_body(conn: sqlite3.Connection, cb: ClayBody) -> int:
     cur = conn.execute(
-        "INSERT INTO clay_bodies (name, recipe_id, cone_range, coe, notes) VALUES (?, ?, ?, ?, ?)",
-        (cb.name, cb.recipe_id, cb.cone_range, cb.coe, cb.notes),
+        "INSERT INTO clay_bodies (name, recipe_id, cone_range, coe, coe_unit, notes) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (cb.name, cb.recipe_id, cb.cone_range, cb.coe, cb.coe_unit, cb.notes),
     )
     conn.commit()
     return cur.lastrowid
@@ -1114,8 +1154,9 @@ def update_clay_body(conn: sqlite3.Connection, cb: ClayBody) -> None:
     if cb.id is None:
         raise ValueError("ClayBody.id is required for update_clay_body")
     conn.execute(
-        "UPDATE clay_bodies SET name = ?, recipe_id = ?, cone_range = ?, coe = ?, notes = ?, updated_at = ? WHERE id = ?",
-        (cb.name, cb.recipe_id, cb.cone_range, cb.coe, cb.notes, _utc_now_iso(), cb.id),
+        "UPDATE clay_bodies SET name = ?, recipe_id = ?, cone_range = ?, coe = ?, "
+        "coe_unit = ?, notes = ?, updated_at = ? WHERE id = ?",
+        (cb.name, cb.recipe_id, cb.cone_range, cb.coe, cb.coe_unit, cb.notes, _utc_now_iso(), cb.id),
     )
     conn.commit()
 

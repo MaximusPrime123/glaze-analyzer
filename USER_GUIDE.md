@@ -750,9 +750,10 @@ out. Use it for the slow evidence that a glaze is food safe or durable in
 service.
 
 **Measured COE.** Choose **Measured COE** in **Add test…** for a dilatometer
-reading. Enter the value in ×10⁻⁷/°C or ppm/°C (×10⁻⁶/°C). A ppm/°C value is
-converted (×10) to ×10⁻⁷/°C for the fit check. The form, the test summary,
-the fit warning and the fit table tooltip say that it was converted.
+reading. Enter the value in ×10⁻⁷/°C, ppm/°C (×10⁻⁶/°C) or ×10⁻⁶ in/in/°F. A
+ppm/°C value is converted (×10) to ×10⁻⁷/°C for the fit check. A ×10⁻⁶ in/in/°F
+value is converted (×18) to ×10⁻⁷/°C. The form, the test summary, the fit
+warning and the fit table tooltip say that it was converted.
 
 **Tools → Test curves…** plots shrinkage and absorption against cone, for a
 recipe or a clay body, from your recorded tests. Use it to see a trend rather
@@ -957,6 +958,8 @@ section 33.
 The **Clay Bodies** tab stores your clay bodies: name, COE, firing range, linked recipe, notes.
 
 **+ Add clay body…**, **Edit**, **×**.
+
+**COE.** To enter a COE, tick **COE known** in the clay body form. Type the value and its unit. Use ×10⁻⁷/°C, ppm/°C (×10⁻⁶/°C) or ×10⁻⁶ in/in/°F. A ppm/°C value is converted (×10) to ×10⁻⁷/°C for fit checks. A ×10⁻⁶ in/in/°F value is converted (×18) to ×10⁻⁷/°C. The form shows the converted value before you save. The **COE (x10⁻⁷/°C)** column shows the converted value. Hover the cell, or read the glaze fit and the trial change preview, to see the conversion note. A clay body saved before this change has no unit, so it reads as ×10⁻⁷/°C.
 
 **Recipe link.** A clay body can use a saved recipe for its material mix. Save the recipe first in the main recipe editor. Then open **+ Add clay body…** or **Edit** and pick that recipe in the **Recipe** list. The table shows the recipe name in the **Recipe** column. A dash means no recipe is linked. If you delete the recipe, the clay body stays and its Recipe link clears.
 

@@ -209,6 +209,21 @@ def main() -> int:
         six_scale_problems == [],
         str(six_scale_problems),
     )
+    imperial_problems = validate_record(
+        conn,
+        record(
+            recipe_id,
+            test_type="measured_coe",
+            result="measured",
+            value=4.5,
+            unit="×10⁻⁶ in/in/°F",
+        ),
+    )
+    check(
+        "a measured COE in ×10⁻⁶ in/in/°F is accepted",
+        imperial_problems == [],
+        str(imperial_problems),
+    )
     wrong_unit_problems = validate_record(
         conn,
         record(
@@ -249,7 +264,39 @@ def main() -> int:
     check("ppm/°C is not the app's own COE scale", not coe_unit_matches("ppm/°C"))
     check("ppm/°C converts by a factor of 10", coe_unit_factor("ppm/°C") == 10.0)
     check("×10⁻⁶/°C converts by a factor of 10", coe_unit_factor("×10⁻⁶/°C") == 10.0)
+    check(
+        "×10⁻⁶ in/in/°F converts by a factor of 18",
+        coe_unit_factor("×10⁻⁶ in/in/°F") == 18.0,
+        str(coe_unit_factor("×10⁻⁶ in/in/°F")),
+    )
+    check(
+        "other spellings of the imperial unit convert the same",
+        coe_unit_factor("in/in/°F ×10⁻⁶") == 18.0
+        and coe_unit_factor("x10-6 in/in/degF") == 18.0
+        and coe_unit_factor("×10⁻⁶/°F") == 18.0,
+        str([coe_unit_factor("in/in/°F ×10⁻⁶"), coe_unit_factor("x10-6 in/in/degF"), coe_unit_factor("×10⁻⁶/°F")]),
+    )
     check("an unsupported expansion unit has no factor", coe_unit_factor("in/in/°F") is None)
+    imperial_record = record(
+        recipe_id,
+        test_type="measured_coe",
+        result="measured",
+        value=4.5,
+        unit="×10⁻⁶ in/in/°F",
+    )
+    check(
+        "a ×10⁻⁶ in/in/°F reading converts to the app scale",
+        measured_coe_in_app_unit(imperial_record) == 81.0,
+        str(measured_coe_in_app_unit(imperial_record)),
+    )
+    imperial_note = measured_coe_conversion_note(imperial_record)
+    check(
+        "the imperial conversion note states its own basis",
+        "converted from 4.5 ×10⁻⁶ in/in/°F to 81 ×10⁻⁷/°C" in imperial_note
+        and "×10⁻⁶ in/in/°F = 18 ×10⁻⁷/°C" in imperial_note
+        and "ppm/°C" not in imperial_note,
+        imperial_note,
+    )
     check(
         "a negative measured value is refused",
         any("negative" in problem for problem in validate_record(conn, record(recipe_id, value=-1.0))),
@@ -817,6 +864,42 @@ def main() -> int:
             delete_record(conn, ppm_saved.id)
             dialog.refresh()
         ppm_form.close()
+
+        imperial_form = TestRecordFormDialog(conn, empty_recipe)
+        imperial_form.type_combo.setCurrentIndex(
+            imperial_form.type_combo.findData("measured_coe")
+        )
+        imperial_form.value_edit.setText("4.5")
+        imperial_form.unit_edit.setText("×10⁻⁶ in/in/°F")
+        check(
+            "the form shows that ×10⁻⁶ in/in/°F will be converted",
+            not imperial_form.conversion_label.isHidden()
+            and "81 ×10⁻⁷/°C" in imperial_form.conversion_label.text()
+            and "×10⁻⁶ in/in/°F = 18 ×10⁻⁷/°C" in imperial_form.conversion_label.text(),
+            imperial_form.conversion_label.text(),
+        )
+        imperial_form._on_accept()
+        imperial_saved = imperial_form.saved_record
+        check(
+            "a measured COE in ×10⁻⁶ in/in/°F is saved as recorded",
+            imperial_saved is not None
+            and imperial_saved.value == 4.5
+            and imperial_saved.unit == "×10⁻⁶ in/in/°F"
+            and not FakeBox.warnings,
+            f"{imperial_saved} warnings={FakeBox.warnings}",
+        )
+        if imperial_saved is not None:
+            dialog.refresh()
+            check(
+                "the dialog summary shows the imperial conversion and its basis",
+                "81" in dialog.summary_label.text()
+                and "converted from 4.5 ×10⁻⁶ in/in/°F" in dialog.summary_label.text()
+                and "×10⁻⁶ in/in/°F = 18 ×10⁻⁷/°C" in dialog.summary_label.text(),
+                dialog.summary_label.text(),
+            )
+            delete_record(conn, imperial_saved.id)
+            dialog.refresh()
+        imperial_form.close()
 
         unsupported_form = TestRecordFormDialog(conn, empty_recipe)
         unsupported_form.type_combo.setCurrentIndex(

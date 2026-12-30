@@ -21,10 +21,19 @@ from dataclasses import dataclass
 from typing import Iterator, Optional
 
 # The app's COE unit. A reading in ppm/°C (×10⁻⁶/°C) is on a scale ten
-# times larger per degree, so it is converted to this unit before use.
+# times larger per degree, and ×10⁻⁶ in/in/°F is eighteen times larger, so
+# both are converted to this unit before use.
 COE_UNIT = "×10⁻⁷/°C"
+# The unit names a measured glaze COE or a clay body COE can be entered in.
+COE_UNITS_TEXT = f"{COE_UNIT}, ppm/°C (×10⁻⁶/°C) or ×10⁻⁶ in/in/°F"
 _COE_UNIT_NORMALIZED = "10-7/c"
 _PPM_COE_UNITS = {"10-6/c", "ppm/c", "ppm/k"}
+# Imperial expansion per degree Fahrenheit: ×10⁻⁶ in/in/°F is 1.8 ×10⁻⁶/°C,
+# which is 18 on the app's ×10⁻⁷/°C scale. in/in is dimensionless, so the
+# shorthand ×10⁻⁶/°F ("10-6/f") is the same unit. Plain in/in/°F (no ×10⁻⁶) is
+# not in this set: its value would be a raw strain per °F, a different scale.
+_IMPERIAL_COE_UNITS = {"10-6in/in/f", "in/in/f10-6", "10-6/f"}
+_IMPERIAL_COE_FACTOR = 18.0
 _SUPERSCRIPT_TRANSLATION = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺", "0123456789-+")
 
 
@@ -42,7 +51,12 @@ def _normalize_coe_unit(unit: str) -> str:
         .replace("°c", "c")
         .replace("degk", "k")
         .replace("°k", "k")
+        .replace("degf", "f")
+        .replace("°f", "f")
     )
+    # A leading "×" or an "x" before "10-" is the multiplication sign, not a
+    # unit letter: "×10⁻⁷/°C" and "in/in/°F ×10⁻⁶" both land on the same forms.
+    text = text.replace("x10-", "10-")
     return text.removeprefix("x")
 
 
@@ -51,13 +65,23 @@ def coe_unit_factor(unit: str) -> Optional[float]:
 
     ppm/°C and ×10⁻⁶/°C are ten times the app's ×10⁻⁷/°C scale, so their
     factor is 10. ppm/K has the same size per kelvin as ppm/°C.
+    ×10⁻⁶ in/in/°F is 1.8 ×10⁻⁶/°C, so its factor is 18.
     """
     normalized = _normalize_coe_unit(unit)
     if normalized == _COE_UNIT_NORMALIZED:
         return 1.0
     if normalized in _PPM_COE_UNITS:
         return 10.0
+    if normalized in _IMPERIAL_COE_UNITS:
+        return _IMPERIAL_COE_FACTOR
     return None
+
+
+def coe_conversion_basis(unit: str) -> str:
+    """Plain wording for how `unit` relates to the app's COE unit."""
+    if coe_unit_factor(unit) == _IMPERIAL_COE_FACTOR:
+        return "×10⁻⁶ in/in/°F = 18 ×10⁻⁷/°C"
+    return "ppm/°C = ×10⁻⁶/°C"
 
 
 def coe_unit_matches(unit: str) -> bool:
@@ -65,35 +89,47 @@ def coe_unit_matches(unit: str) -> bool:
     return coe_unit_factor(unit) == 1.0
 
 
-def measured_coe_in_app_unit(record: "TestRecord") -> Optional[float]:
-    """The recorded COE converted to the app's unit, or None if unusable."""
-    if record.test_type != "measured_coe" or record.value is None:
+def coe_in_app_unit(value: Optional[float], unit: str) -> Optional[float]:
+    """A COE reading converted to the app's unit, or None if unusable."""
+    if value is None:
         return None
-    value = float(record.value)
+    value = float(value)
     if not math.isfinite(value) or value <= 0:
         return None
-    factor = coe_unit_factor(record.unit)
+    factor = coe_unit_factor(unit)
     if factor is None:
         return None
     return value * factor
+
+
+def coe_conversion_summary(value: Optional[float], unit: str) -> str:
+    """Short wording for a converted COE reading, or '' when not converted."""
+    factor = coe_unit_factor(unit)
+    if factor is None or factor == 1.0 or value is None:
+        return ""
+    value = float(value)
+    if not math.isfinite(value) or value <= 0:
+        return ""
+    unit_text = str(unit or "").strip()
+    converted = value * factor
+    return (
+        f"converted from {value:g} {unit_text} to {converted:g} {COE_UNIT} "
+        f"({coe_conversion_basis(unit)})"
+    )
+
+
+def measured_coe_in_app_unit(record: "TestRecord") -> Optional[float]:
+    """The recorded COE converted to the app's unit, or None if unusable."""
+    if record.test_type != "measured_coe":
+        return None
+    return coe_in_app_unit(record.value, record.unit)
 
 
 def measured_coe_conversion_summary(record: "TestRecord") -> str:
     """Short wording for a converted ppm/°C reading, or '' when not converted."""
     if record.test_type != "measured_coe":
         return ""
-    factor = coe_unit_factor(record.unit)
-    if factor is None or factor == 1.0 or record.value is None:
-        return ""
-    value = float(record.value)
-    if not math.isfinite(value) or value <= 0:
-        return ""
-    unit = str(record.unit or "").strip()
-    converted = value * factor
-    return (
-        f"converted from {value:g} {unit} to {converted:g} {COE_UNIT} "
-        "(ppm/°C = ×10⁻⁶/°C)"
-    )
+    return coe_conversion_summary(record.value, record.unit)
 
 
 def measured_coe_conversion_note(record: "TestRecord") -> str:
@@ -135,8 +171,8 @@ TEST_TYPES: tuple[dict[str, str], ...] = (
         "key": "measured_coe",
         "label": "Measured COE",
         "description": (
-            f"A dilatometer reading in {COE_UNIT} or ppm/°C (×10⁻⁶/°C); "
-            "ppm/°C is converted automatically."
+            f"A dilatometer reading in {COE_UNITS_TEXT}; "
+            "ppm/°C and ×10⁻⁶ in/in/°F are converted automatically."
         ),
     },
     {
@@ -227,12 +263,12 @@ def validate_record(conn: sqlite3.Connection, record: TestRecord) -> list[str]:
         if coe_unit_factor(record.unit) is None:
             if str(record.unit or "").strip():
                 problem = (
-                    f"Measured COE must use {COE_UNIT} or ppm/°C (×10⁻⁶/°C); "
+                    f"Measured COE must use {COE_UNITS_TEXT}; "
                     f"the unit '{record.unit}' cannot be used in fit checks."
                 )
             else:
                 problem = (
-                    f"Measured COE must use {COE_UNIT} or ppm/°C (×10⁻⁶/°C); "
+                    f"Measured COE must use {COE_UNITS_TEXT}; "
                     "the unit is blank, so this reading cannot be used in fit checks."
                 )
             problems.append(problem)

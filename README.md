@@ -1530,7 +1530,7 @@ a small `.xls` file through *Tools → Import materials from a file…* (checkin
 the preview, mapping, added material and undo point), saves a measured COE
 entered as 50 ppm/°C through Add Test Record (checking the conversion note and
 that the converted value is 500 ×10⁻⁷/°C), and prints
-`SMOKE OK schema=20 tabs=17 dialogs=3 recipe=ok views=3 bundled=ok xls=ok coe=ok`.
+`SMOKE OK schema=21 tabs=17 dialogs=3 recipe=ok views=3 bundled=ok xls=ok coe=ok`.
 `build.ps1 -Smoke` builds and runs the frozen exe against that check, and
 `tools/release_check.ps1` runs the whole suite first, refuses to build if any
 suite is red, then builds and smoke-tests. The packaged build was run this
@@ -1709,9 +1709,10 @@ decides whether a recorded failure was unexpected. The Physical Tests dialog
 shows the latest measured COE beside the current estimate. A
 measurement linked to the firing is preferred; an older or unlinked one is
 still used, with a note that says where it came from. A measured COE can use
-×10⁻⁷/°C, the app's unit, or ppm/°C (×10⁻⁶/°C). A ppm/°C reading is converted
-(×10) to ×10⁻⁷/°C for the fit check, the Physical Tests summary and report,
-and the fit table tooltip; each place notes that it was converted. A record
+×10⁻⁷/°C, the app's unit, ppm/°C (×10⁻⁶/°C) or ×10⁻⁶ in/in/°F. A ppm/°C
+reading is converted (×10) and a ×10⁻⁶ in/in/°F reading is converted (×18) to
+×10⁻⁷/°C for the fit check, the Physical Tests summary and report, and the fit
+table tooltip; each place notes that it was converted and why. A record
 with an unsupported unit is refused when it is saved, and a record from an
 older database or an imported archive with an unsupported unit is ignored by
 the fit check, which names the rejected unit and the accepted units.
@@ -2563,9 +2564,15 @@ matches from the library and starter list for missing or untrusted analyses,
 shows a preview, and saves only when confirmed. It works offline, marks the
 filled analysis with its source's verified flag, and adds one undo point.
 The preview now shows the current analysis beside the new one, and a flagged
-material is never used as a source for another fill.
+material is never used as a source for another fill. The clay body COE field
+now accepts ppm/°C (×10⁻⁶/°C) and ×10⁻⁶ in/in/°F as well as ×10⁻⁷/°C: the row
+keeps the entered value and unit, every fit check uses the converted value
+(×10 for ppm/°C, ×18 for ×10⁻⁶ in/in/°F), and the table, fit advice, trial
+preview, recipe comparison and firing fit panel show a conversion note. A
+measured glaze COE also accepts ×10⁻⁶ in/in/°F. A clay body row saved before
+this change has no unit and reads as ×10⁻⁷/°C (schema 21).
 
-All 5767 automated checks pass across 96 suites.
+All 5819 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 

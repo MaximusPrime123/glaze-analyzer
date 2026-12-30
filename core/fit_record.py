@@ -36,6 +36,8 @@ from core.chemistry.summary import summarize_chemistry
 from core.models import (
     ClayBody,
     FiringTest,
+    clay_body_coe_conversion_note,
+    clay_body_coe_in_app_unit,
     get_clay_body,
     get_recipe,
     get_recipe_revision,
@@ -46,6 +48,7 @@ from core.models import (
 from core.revisions import frozen_materials, has_frozen_chemistry
 from core.test_records import (
     COE_UNIT,
+    COE_UNITS_TEXT,
     latest_measured_coe,
     latest_measured_coe_unit_problem,
     measured_coe_conversion_note,
@@ -104,6 +107,7 @@ class PredictedRisk:
     measured_unit: str = ""
     measured_method: str = ""
     measured_conversion_note: str = ""
+    body_conversion_note: str = ""
     coe_basis: str = BASIS_NONE
     warnings: list[str] = field(default_factory=list)
 
@@ -288,8 +292,8 @@ def predicted_risk(conn: sqlite3.Connection, firing_test: FiringTest) -> Predict
         when = f" on {unit_problem.date_tested}" if unit_problem.date_tested else ""
         newer = "A newer measured COE" if measured is not None else "A measured COE"
         risk.warnings.append(
-            f"{newer} recorded{when} uses {shown}, not {COE_UNIT} or ppm/°C "
-            "(×10⁻⁶/°C), so it was not used in this fit check."
+            f"{newer} recorded{when} uses {shown}, not {COE_UNITS_TEXT}, "
+            "so it was not used in this fit check."
         )
 
     body: Optional[ClayBody] = None
@@ -304,28 +308,37 @@ def predicted_risk(conn: sqlite3.Connection, firing_test: FiringTest) -> Predict
         )
         return risk
     risk.body_name = body.name
-    if body.coe is None:
+    risk.body_conversion_note = clay_body_coe_conversion_note(body)
+    body_coe = clay_body_coe_in_app_unit(body)
+    if body_coe is None:
         risk.coe = used_coe
         risk.body_coe = None
         risk.source = source
-        risk.warnings.append(
-            f"Clay body '{body.name}' has no COE on file, so crazing/shivering "
-            "risk cannot be predicted for this pair."
-        )
+        if body.coe is None:
+            message = (
+                f"Clay body '{body.name}' has no COE on file, so crazing/shivering "
+                "risk cannot be predicted for this pair."
+            )
+        else:
+            message = (
+                f"Clay body '{body.name}' has a COE in a unit that fit checks cannot "
+                "use, so crazing/shivering risk cannot be predicted for this pair."
+            )
+        risk.warnings.append(message)
         return risk
     if used_coe is None:
-        risk.body_coe = body.coe
+        risk.body_coe = body_coe
         risk.source = source
         return risk
 
     result = check_glaze_body_compatibility(
         used_coe,
-        body.coe,
+        body_coe,
         coe_is_estimate=risk.coe_basis != BASIS_MEASURED,
     )
     risk.ok = True
     risk.coe = used_coe
-    risk.body_coe = body.coe
+    risk.body_coe = body_coe
     risk.zone = result.risk_zone
     risk.direction = result.direction
     risk.source = source

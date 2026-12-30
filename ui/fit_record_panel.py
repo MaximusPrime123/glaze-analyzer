@@ -165,6 +165,10 @@ class FitRecordPanel(QWidget):
             risk = row.predicted
             date_item = QTableWidgetItem(row.firing.date_fired or PLACEHOLDER)
             body_item = QTableWidgetItem(risk.body_name or PLACEHOLDER)
+            if risk.body_conversion_note:
+                body_item.setToolTip(
+                    f"{risk.body_name or PLACEHOLDER} — {risk.body_conversion_note}"
+                )
             coe_item = QTableWidgetItem(format_coe_used(risk))
             predicted_item = QTableWidgetItem(format_prediction(risk))
             recorded_item = QTableWidgetItem(

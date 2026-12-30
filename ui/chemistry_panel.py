@@ -47,7 +47,7 @@ from PySide6.QtWidgets import (
     QTabWidget,
 )
 
-from core.models import Material, list_clay_bodies
+from core.models import Material, clay_body_coe_in_app_unit, list_clay_bodies
 from core.chemistry import (
     compute_umf,
     estimate_coe,
@@ -295,7 +295,11 @@ class ChemistryPanel(QWidget):
         self.clay_body_combo.addItem("(none selected)", None)
         if self._conn is not None:
             for cb in list_clay_bodies(self._conn):
-                self.clay_body_combo.addItem(f"{cb.name} ({cb.coe:g})" if cb.coe is not None else f"{cb.name} (COE unknown)", cb.id)
+                body_coe = clay_body_coe_in_app_unit(cb)
+                self.clay_body_combo.addItem(
+                    f"{cb.name} ({body_coe:g})" if body_coe is not None else f"{cb.name} (COE unknown)",
+                    cb.id,
+                )
         restore_index = self.clay_body_combo.findData(previous_id)
         self.clay_body_combo.setCurrentIndex(restore_index if restore_index >= 0 else 0)
         self.clay_body_combo.blockSignals(False)
@@ -309,7 +313,7 @@ class ChemistryPanel(QWidget):
         body_coe = None
         if body_id is not None and self._conn is not None:
             body = next((cb for cb in list_clay_bodies(self._conn) if cb.id == body_id), None)
-            body_coe = body.coe if body else None
+            body_coe = clay_body_coe_in_app_unit(body) if body else None
         if self._current_coe is None:
             self._current_compat = None
             self.compatibility_label.setText("—")
