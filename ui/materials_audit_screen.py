@@ -31,8 +31,12 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
 )
 
+from core.material_lookup import apply_analysis_fill, plan_analysis_fill
 from core.materials_audit import AuditFinding, audit_materials, summarise
 from ui.add_material_dialog import AddMaterialDialog
+from ui.analysis_fill_dialog import AnalysisFillDialog
+from ui.bulk_operation import BulkOperationError, run_bulk_operation
+from ui.error_reporting import report_write_failure
 from ui.materials_cache import MaterialsCache
 from ui.table_cells import compact_table, tooltip_cells
 
@@ -77,6 +81,15 @@ class MaterialsAuditScreen(QWidget):
         recheck_btn.setToolTip("Run the audit again (materials may have changed in another tab)")
         recheck_btn.clicked.connect(self.refresh)
 
+        self.fill_btn = QPushButton("Fill analyses…", self)
+        self.fill_btn.setToolTip(
+            "Fill missing or untrusted analyses from your library and the starter "
+            "list. Shows a preview before saving."
+        )
+        self.fill_btn.setAccessibleName("Fill missing or untrusted material analyses")
+        self.fill_btn.setEnabled(False)
+        self.fill_btn.clicked.connect(self._on_fill_analyses)
+
         self.edit_btn = QPushButton("Edit material…", self)
         self.edit_btn.setEnabled(False)
         self.edit_btn.clicked.connect(self._on_edit_clicked)
@@ -84,11 +97,17 @@ class MaterialsAuditScreen(QWidget):
         buttons = QHBoxLayout()
         buttons.addWidget(self.filter_edit, 1)
         buttons.addWidget(recheck_btn)
+        buttons.addWidget(self.fill_btn)
         buttons.addWidget(self.edit_btn)
 
         self.summary_label = QLabel(self)
         self.summary_label.setStyleSheet("color: #666;")
         self.summary_label.setWordWrap(True)
+
+        self.fill_status_label = QLabel(self)
+        self.fill_status_label.setStyleSheet("color: #1b5e20;")
+        self.fill_status_label.setWordWrap(True)
+        self.fill_status_label.setVisible(False)
 
         self.table = QTableWidget(0, 4, self)
         self.table.setHorizontalHeaderLabels(["Severity", "Material", "Problem", "Used in"])
@@ -110,6 +129,7 @@ class MaterialsAuditScreen(QWidget):
         layout.addWidget(explanation)
         layout.addLayout(buttons)
         layout.addWidget(self.summary_label)
+        layout.addWidget(self.fill_status_label)
         layout.addWidget(self.table, 1)
 
         self.refresh()
@@ -120,6 +140,9 @@ class MaterialsAuditScreen(QWidget):
         """Re-run the audit and rebuild the table."""
         self._findings = audit_materials(self._conn)
         self.summary_label.setText(summarise(self._findings))
+        self.fill_btn.setEnabled(bool(self._findings))
+        self.fill_status_label.clear()
+        self.fill_status_label.setVisible(False)
         self._apply_filter()
 
     def _visible_findings(self) -> list[AuditFinding]:
@@ -196,3 +219,36 @@ class MaterialsAuditScreen(QWidget):
         # audit is what actually clears (or keeps) this row.
         self.refresh()
         self.changed.emit()
+
+    def _on_fill_analyses(self) -> None:
+        """Preview exact-match fills for the flagged materials, then save them."""
+        findings = audit_materials(self._conn)
+        proposals, unmatched = plan_analysis_fill(self._cache.materials, findings)
+        dialog = AnalysisFillDialog(proposals, unmatched, parent=self)
+        if not dialog.exec() or not proposals:
+            return
+        try:
+            _point_id, updated = run_bulk_operation(
+                self._conn,
+                f"Fill material analyses ({len(proposals)})",
+                lambda: apply_analysis_fill(self._conn, proposals),
+            )
+        except (ValueError, sqlite3.Error, BulkOperationError) as exc:
+            summary = (
+                "The fill stopped and the library could not be rolled back."
+                if isinstance(exc, BulkOperationError)
+                else "Nothing was filled; the library was restored."
+            )
+            report_write_failure(
+                self, "Couldn't fill the material analyses", exc, summary=summary
+            )
+            self.refresh()
+            return
+        self._cache.refresh()
+        self.refresh()
+        self.changed.emit()
+        self.fill_status_label.setText(
+            f"Filled {updated} material analyses from your library and the starter "
+            "list. Use Edit → Undo bulk change… to put them back."
+        )
+        self.fill_status_label.setVisible(True)

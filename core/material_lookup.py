@@ -11,15 +11,21 @@ can be tested on their own.
 
 `find_analyses` returns matches best-first. A material with no analysis is
 never offered: choosing it would fill in nothing.
+
+`plan_analysis_fill` uses the same lookup for a bulk fill: it proposes an
+analysis for each audited material when its name or alias is an exact match.
+`apply_analysis_fill` writes the confirmed proposals. Both work offline.
 """
 
 from __future__ import annotations
 
 import re
+import sqlite3
 from dataclasses import dataclass
 from typing import Sequence
 
-from core.models import Material
+from core.materials_audit import AuditFinding
+from core.models import Material, get_material, update_material
 from core.seed_data import SEED_MATERIALS
 
 # Where a match came from. The dialog shows this so the user knows whether
@@ -45,12 +51,39 @@ class AnalysisMatch:
     source_notes: str
     source: str
     material_id: int | None = None
+    verified: bool = True
 
     @property
     def label(self) -> str:
         """The text the dialog lists, naming the source in plain words."""
         where = "your library" if self.source == LIBRARY else "reference list"
         return f"{self.name} ({where})"
+
+
+# Plain labels for the audit findings that the bulk fill acts on.
+FILL_REASON_LABELS = {
+    "no_analysis": "No analysis",
+    "total_off": "Total off 100%",
+    "unverified": "Unverified",
+}
+
+
+@dataclass(frozen=True)
+class FillProposal:
+    """One audited material that an exact match can fill."""
+
+    material_id: int
+    material_name: str
+    problem_codes: tuple[str, ...]
+    match: AnalysisMatch
+    current_analysis: dict[str, float]
+    current_loi: float | None
+
+    @property
+    def problem_text(self) -> str:
+        return ", ".join(
+            FILL_REASON_LABELS.get(code, code) for code in self.problem_codes
+        )
 
 
 def normalize(text: str) -> str:
@@ -147,6 +180,7 @@ def find_analyses(
                 source_notes=material.source_notes,
                 source=LIBRARY,
                 material_id=material.id,
+                verified=bool(material.verified),
             ),
         )
 
@@ -167,9 +201,98 @@ def find_analyses(
                     loi=entry["loi"],
                     source_notes=entry["source_notes"],
                     source=REFERENCE,
+                    verified=bool(entry.get("verified", True)),
                 ),
             )
 
     ranked.sort(key=lambda item: item[:3])
     matches = [item[3] for item in ranked[:MAX_MATCHES]]
     return matches
+
+
+def _exact_match(
+    material: Material, sources: Sequence[Material]
+) -> AnalysisMatch | None:
+    """The first exact name or alias match for `material` in `sources`."""
+    for query in (material.name, *material.aliases):
+        key = normalize(query)
+        if not key:
+            continue
+        for match in find_analyses(query, sources):
+            if any(
+                normalize(name) == key for name in (match.name, *match.aliases)
+            ):
+                return match
+    return None
+
+
+def plan_analysis_fill(
+    materials: Sequence[Material],
+    findings: Sequence[AuditFinding],
+) -> tuple[list[FillProposal], list[str]]:
+    """Propose fills for the audited materials, and name the ones with no match.
+
+    Only an exact name or alias match is offered. A loose match is fine in
+    the Add Material form, where the user picks one row, but a bulk fill must
+    not quietly give several materials a near-miss analysis. No flagged
+    material is used as a source, so an untrusted analysis cannot feed
+    another fill or replace itself with the same numbers.
+    """
+    by_id = {material.id: material for material in materials if material.id is not None}
+    order: list[int] = []
+    codes_by_id: dict[int, list[str]] = {}
+    for finding in findings:
+        material_id = finding.material_id
+        if material_id not in codes_by_id:
+            order.append(material_id)
+            codes_by_id[material_id] = []
+        if finding.code not in codes_by_id[material_id]:
+            codes_by_id[material_id].append(finding.code)
+
+    sources = [material for material in materials if material.id not in set(order)]
+    proposals: list[FillProposal] = []
+    unmatched: list[str] = []
+    for material_id in order:
+        material = by_id.get(material_id)
+        if material is None:
+            continue
+        match = _exact_match(material, sources)
+        if match is None:
+            unmatched.append(material.name)
+            continue
+        proposals.append(
+            FillProposal(
+                material_id=material_id,
+                material_name=material.name,
+                problem_codes=tuple(codes_by_id[material_id]),
+                match=match,
+                current_analysis=dict(material.oxide_analysis),
+                current_loi=material.loi,
+            )
+        )
+    return proposals, unmatched
+
+
+def apply_analysis_fill(
+    conn: sqlite3.Connection, proposals: Sequence[FillProposal]
+) -> int:
+    """Write each proposal's analysis, LOI and verified flag to its material.
+
+    The name, aliases, category, cost and existing source notes are kept. The
+    source notes are filled only when they are empty, like the material form.
+    Returns the number of materials written.
+    """
+    updated = 0
+    for proposal in proposals:
+        material = get_material(conn, proposal.material_id)
+        if material is None:
+            continue
+        match = proposal.match
+        material.oxide_analysis = dict(match.oxide_analysis)
+        material.loi = match.loi
+        material.verified = match.verified
+        if not material.source_notes.strip():
+            material.source_notes = match.source_notes
+        update_material(conn, material)
+        updated += 1
+    return updated

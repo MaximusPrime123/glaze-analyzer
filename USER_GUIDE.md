@@ -933,6 +933,16 @@ Every row can be opened in the edit form. Fix the analysis and the recipes that
 use it recalculate at once. This is the tab that makes the chemistry
 trustworthy, so check it when the numbers look strange.
 
+**Fill analyses…** fills missing or untrusted analyses from your library and
+the starter list. It works offline and offers only an exact name or alias
+match. A flagged material is never used as a source. A preview lists each
+material, why it is flagged, its current analysis, the proposed analysis
+with oxide values, LOI and total, and where the new analysis comes from.
+Materials with no exact match are named and left unchanged. Nothing is saved
+until you choose **Fill analyses** in the preview. The fill replaces the
+oxide analysis and LOI, marks the material verified from its source, and
+adds one entry to **Edit → Undo bulk change…**.
+
 **Tools → Check my library…** puts this audit beside five other checks. See
 section 33.
 

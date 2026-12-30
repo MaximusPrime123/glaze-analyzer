@@ -42,12 +42,21 @@ from core.models import (
     RecipeItem,
     add_material,
     add_recipe,
+    get_material,
     list_materials,
     update_material,
 )
+from core.material_lookup import (
+    LIBRARY,
+    REFERENCE,
+    plan_analysis_fill,
+)
+from core.undo_journal import list_undo_points
 from ui.add_material_dialog import AddMaterialDialog
+from ui.analysis_fill_dialog import AnalysisFillDialog
 from ui.materials_audit_screen import MaterialsAuditScreen
 from ui.materials_cache import MaterialsCache
+import ui.materials_audit_screen as audit_screen_module
 
 PASS: list[str] = []
 FAIL: list[str] = []
@@ -64,11 +73,12 @@ def close(a: float, b: float, tol: float = 0.05) -> bool:
     return abs(a - b) <= tol
 
 
-def make_material(conn, name, oxides=None, loi=None, verified=True):
+def make_material(conn, name, oxides=None, loi=None, verified=True, aliases=None):
     material = Material(
         id=None,
         name=name,
         category="other",
+        aliases=list(aliases or []),
         oxide_analysis=oxides or {},
         loi=loi,
         verified=verified,
@@ -209,6 +219,301 @@ def run():
         check("its rows are gone from the table", all(
             screen.table.item(row, 1).text() != "Bad Total" for row in range(screen.table.rowCount())
         ))
+
+        print("== bulk fill plan ==")
+        # Library source wins over the reference entry for the same alias.
+        bulk_source_id = make_material(
+            conn,
+            "My Spar",
+            {"SiO2": 70.0, "K2O": 10.0, "Al2O3": 20.0},
+            loi=0.0,
+            verified=True,
+            aliases=["Custer Feldspar"],
+        )
+        bulk_whiting_id = make_material(conn, "Whiting", {}, None, verified=False)
+        bulk_custer_id = make_material(conn, "Custer Feldspar", {}, None, verified=False)
+        bulk_silica_id = make_material(
+            conn, "Silica", {"SiO2": 40.0}, loi=1.0, verified=True
+        )
+        bulk_silica_copy_id = make_material(
+            conn, "Silica Copy", {}, None, verified=False, aliases=["Silica"]
+        )
+        bulk_unmatched_id = make_material(
+            conn, "Mystery Bulk Clay", {"SiO2": 50.0}, loi=1.0, verified=False
+        )
+        make_recipe(
+            conn,
+            "Bulk Fill Recipe",
+            [
+                bulk_whiting_id,
+                bulk_custer_id,
+                bulk_silica_id,
+                bulk_silica_copy_id,
+                bulk_unmatched_id,
+            ],
+        )
+        cache.refresh()
+        bulk_findings = audit_materials(conn)
+        proposals, unmatched = plan_analysis_fill(cache.materials, bulk_findings)
+        by_material_name = {proposal.material_name: proposal for proposal in proposals}
+
+        check(
+            "the bulk plan proposes every exact-match material",
+            set(by_material_name)
+            == {"Whiting", "Custer Feldspar", "Silica", "Silica Copy"},
+            str(sorted(by_material_name)),
+        )
+        check(
+            "a material with no analysis is proposed with the no-analysis reason",
+            by_material_name.get("Whiting") is not None
+            and "no_analysis" in by_material_name["Whiting"].problem_codes,
+        )
+        whiting_match = by_material_name["Whiting"].match if "Whiting" in by_material_name else None
+        check(
+            "the Whiting proposal comes from the reference list",
+            whiting_match is not None
+            and whiting_match.source == REFERENCE
+            and whiting_match.oxide_analysis == {"CaO": 56.0}
+            and whiting_match.loi == 44.0,
+            str(whiting_match),
+        )
+        custer_match = by_material_name["Custer Feldspar"].match if "Custer Feldspar" in by_material_name else None
+        check(
+            "an alias match fills from the library copy",
+            custer_match is not None
+            and custer_match.source == LIBRARY
+            and custer_match.name == "My Spar"
+            and custer_match.oxide_analysis == {"SiO2": 70.0, "K2O": 10.0, "Al2O3": 20.0},
+            str(custer_match),
+        )
+        check(
+            "a total-off material is replaced from the reference list",
+            "Silica" in by_material_name
+            and "total_off" in by_material_name["Silica"].problem_codes
+            and by_material_name["Silica"].match.source == REFERENCE
+            and abs(by_material_name["Silica"].match.oxide_analysis.get("SiO2", 0.0) - 99.5) < 1e-9,
+        )
+        silica_copy_match = (
+            by_material_name["Silica Copy"].match
+            if "Silica Copy" in by_material_name
+            else None
+        )
+        check(
+            "a flagged material is not used as the source for another fill",
+            silica_copy_match is not None
+            and silica_copy_match.source == REFERENCE
+            and abs(silica_copy_match.oxide_analysis.get("SiO2", 0.0) - 99.5) < 1e-9,
+            str(silica_copy_match),
+        )
+        check(
+            "a material with no exact match is listed as unchanged",
+            "Mystery Bulk Clay" in unmatched,
+            str(unmatched),
+        )
+        check(
+            "a material is never matched against itself",
+            all(proposal.match.material_id != proposal.material_id for proposal in proposals),
+        )
+
+        print("== bulk fill preview ==")
+        preview = AnalysisFillDialog(proposals, unmatched)
+        check("the preview lists every proposal", preview.table.rowCount() == len(proposals), str(preview.table.rowCount()))
+        preview_rows = {
+            preview.table.item(row, 0).text(): row
+            for row in range(preview.table.rowCount())
+        }
+        custer_row = preview_rows.get("Custer Feldspar")
+        check(
+            "the preview names the source for each row",
+            custer_row is not None
+            and preview.table.item(custer_row, 2).text() == "My Spar (your library)",
+            preview.table.item(custer_row, 2).text()
+            if custer_row is not None and preview.table.item(custer_row, 2)
+            else "missing",
+        )
+        whiting_row = preview_rows.get("Whiting")
+        check(
+            "the preview lists the new oxide values",
+            whiting_row is not None
+            and "CaO 56%" in preview.table.item(whiting_row, 4).text()
+            and "total 100%" in preview.table.item(whiting_row, 4).text(),
+            preview.table.item(whiting_row, 4).text()
+            if whiting_row is not None and preview.table.item(whiting_row, 4)
+            else "missing",
+        )
+        silica_row = preview_rows.get("Silica")
+        check(
+            "the preview shows the current analysis beside the new one",
+            silica_row is not None
+            and "SiO2 40%" in preview.table.item(silica_row, 3).text()
+            and "SiO2 99.5%" in preview.table.item(silica_row, 4).text()
+            and whiting_row is not None
+            and preview.table.item(whiting_row, 3).text() == "no analysis",
+            f"current={preview.table.item(silica_row, 3).text() if silica_row is not None else 'missing'}",
+        )
+        check(
+            "the preview names the unmatched material",
+            "Mystery Bulk Clay" in preview.summary_label.text(),
+            preview.summary_label.text(),
+        )
+        check(
+            "the preview reports every cell in a tooltip",
+            all(
+                preview.table.item(row, column).toolTip()
+                for row in range(preview.table.rowCount())
+                for column in range(preview.table.columnCount())
+            ),
+        )
+        check(
+            "cancelling the preview leaves the form unchanged",
+            get_material(conn, bulk_whiting_id).oxide_analysis == {}
+            and get_material(conn, bulk_silica_id).oxide_analysis == {"SiO2": 40.0},
+        )
+        preview.close()
+        empty_preview = AnalysisFillDialog([], ["Mystery Bulk Clay"])
+        check(
+            "the preview disables Fill when nothing can be filled",
+            not empty_preview.fill_button.isEnabled(),
+        )
+        check(
+            "the empty preview says there is no exact match",
+            "No flagged material has an exact match" in empty_preview.summary_label.text(),
+            empty_preview.summary_label.text(),
+        )
+        empty_preview.close()
+
+        print("== bulk fill on the audit screen ==")
+
+        class AcceptedFillDialog:
+            seen = None
+
+            def __init__(self, proposals_arg, unmatched_arg, parent=None):
+                AcceptedFillDialog.seen = (list(proposals_arg), list(unmatched_arg))
+
+            def exec(self):
+                return QDialog.DialogCode.Accepted
+
+        class RejectedFillDialog(AcceptedFillDialog):
+            def exec(self):
+                return QDialog.DialogCode.Rejected
+
+        original_fill_dialog = audit_screen_module.AnalysisFillDialog
+        try:
+            audit_screen_module.AnalysisFillDialog = RejectedFillDialog
+            screen.refresh()
+            check("the audit screen enables Fill analyses when findings exist", screen.fill_btn.isEnabled())
+            screen._on_fill_analyses()
+            check(
+                "cancelling the preview writes nothing",
+                get_material(conn, bulk_whiting_id).oxide_analysis == {},
+            )
+
+            audit_screen_module.AnalysisFillDialog = AcceptedFillDialog
+            points_before = len(list_undo_points(conn))
+            screen._on_fill_analyses()
+            check(
+                "the preview receives the same plan",
+                AcceptedFillDialog.seen is not None
+                and len(AcceptedFillDialog.seen[0]) == 4,
+                str(AcceptedFillDialog.seen),
+            )
+            whiting = get_material(conn, bulk_whiting_id)
+            custer = get_material(conn, bulk_custer_id)
+            silica = get_material(conn, bulk_silica_id)
+            silica_copy = get_material(conn, bulk_silica_copy_id)
+            mystery = get_material(conn, bulk_unmatched_id)
+            check(
+                "the missing Whiting analysis is filled from the reference list",
+                whiting.oxide_analysis == {"CaO": 56.0}
+                and whiting.loi == 44.0
+                and whiting.verified,
+                str(whiting),
+            )
+            check(
+                "the Custer Feldspar analysis is filled from the library",
+                custer.oxide_analysis == {"SiO2": 70.0, "K2O": 10.0, "Al2O3": 20.0}
+                and custer.loi == 0.0
+                and custer.verified,
+                str(custer),
+            )
+            check(
+                "the off-total Silica analysis is replaced",
+                abs(silica.oxide_analysis.get("SiO2", 0.0) - 99.5) < 1e-9
+                and silica.loi == 0.3
+                and silica.verified,
+                str(silica),
+            )
+            check(
+                "a copy of a flagged material is filled from the reference list",
+                abs(silica_copy.oxide_analysis.get("SiO2", 0.0) - 99.5) < 1e-9
+                and silica_copy.loi == 0.3
+                and silica_copy.verified,
+                str(silica_copy),
+            )
+            check(
+                "the unmatched material is left unchanged",
+                mystery.oxide_analysis == {"SiO2": 50.0}
+                and mystery.loi == 1.0
+                and not mystery.verified,
+                str(mystery),
+            )
+            check(
+                "the fill keeps the material name and category",
+                whiting.name == "Whiting" and whiting.category == "other",
+            )
+            remaining_names = {
+                screen.table.item(row, 1).text() for row in range(screen.table.rowCount())
+            }
+            check(
+                "the filled rows leave the audit table",
+                not (
+                    remaining_names
+                    & {"Whiting", "Custer Feldspar", "Silica", "Silica Copy"}
+                )
+                and "Mystery Bulk Clay" in remaining_names,
+                str(sorted(remaining_names)),
+            )
+            check(
+                "the screen reports what was filled",
+                screen.fill_status_label.isVisibleTo(screen)
+                and "Filled 4 material analyses" in screen.fill_status_label.text(),
+                screen.fill_status_label.text(),
+            )
+            check(
+                "the fill adds one undo point",
+                len(list_undo_points(conn)) == min(points_before + 1, 5)
+                and list_undo_points(conn)[0].label.startswith("Fill material analyses"),
+                str([point.label for point in list_undo_points(conn)]),
+            )
+            screen.refresh()
+            check(
+                "a later refresh clears the fill message",
+                not screen.fill_status_label.isVisibleTo(screen)
+                and not screen.fill_status_label.text(),
+                screen.fill_status_label.text(),
+            )
+            check(
+                "the Fill button stays on while the unmatched finding remains",
+                screen.fill_btn.isEnabled(),
+            )
+            mystery.oxide_analysis = {"SiO2": 60.0, "Al2O3": 25.0, "K2O": 15.0}
+            mystery.loi = 0.0
+            mystery.verified = True
+            update_material(conn, mystery)
+            for earlier_id in (empty_id, unverified_id):
+                earlier = get_material(conn, earlier_id)
+                earlier.oxide_analysis = {"SiO2": 60.0, "Al2O3": 25.0, "K2O": 15.0}
+                earlier.loi = 0.0
+                earlier.verified = True
+                update_material(conn, earlier)
+            cache.refresh()
+            screen.refresh()
+            check(
+                "the Fill button turns off when no flagged material is left",
+                not screen.fill_btn.isEnabled(),
+            )
+        finally:
+            audit_screen_module.AnalysisFillDialog = original_fill_dialog
 
         print("== material form warnings show before saving ==")
         total_warning_dialog = AddMaterialDialog(cache, parent=None)

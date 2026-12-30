@@ -1302,7 +1302,11 @@ with text and cone filters and the same notes/schedule detail -- the answer to
 reports materials used in saved recipes whose analysis is missing, marked
 unverified, or whose oxides + LOI miss 100 by more than a tolerance; the new
 **Materials Audit** tab lists them with the recipes that depend on them and
-jumps straight into the editor. The add-material form gained **raw-material
+jumps straight into the editor. **Fill analyses…** fills those flagged
+materials from exact name or alias matches in the library or the bundled
+reference list, through the same lookup code (`core/material_lookup.py`). It
+shows a preview first (current analysis beside the proposed one), skips
+flagged materials as sources, works offline, and records one undo point. The add-material form gained **raw-material
 entry**: pick a compound (whiting, dolomite, borax, boric acid, zircon, talc,
 wollastonite and ten more), enter a percentage, and `core/chemistry/
 compound_oxides.py` converts it to oxides + LOI from molar masses -- the most
@@ -2543,9 +2547,15 @@ deleted outside the window empties the editor. The target solver now offers the
 combined KNaO flux target and checks the combined K2O + Na2O value. The Stull
 chart and durability triangle now also open as full-size **Stull Chart** and
 **Durability Triangle** tabs that follow the open recipe. Checks now cover
-the Projects window's close, Close button, Escape and modal close guard.
+the Projects window's close, Close button, Escape and modal close guard. The
+Materials Audit tab gains **Fill analyses…**: it offers exact name or alias
+matches from the library and starter list for missing or untrusted analyses,
+shows a preview, and saves only when confirmed. It works offline, marks the
+filled analysis with its source's verified flag, and adds one undo point.
+The preview now shows the current analysis beside the new one, and a flagged
+material is never used as a source for another fill.
 
-All 5694 automated checks pass across 96 suites.
+All 5726 automated checks pass across 96 suites.
 
 ## Not built yet / known limitations
 
