@@ -389,7 +389,8 @@ Three ways, depending on where you are:
    the next one, and **Reset** for the next batch. It is a separate window, so
    you can leave it open on a second screen. If a hazard material is in the
    recipe, bench mode shows an amber block at the top. If the recipe has several
-   buckets, it asks which one you are weighing for.
+   buckets with a target or recorded SG, it asks which one you are weighing
+   for. If none has one, it skips the question and uses 1.45.
    A **Water to add** line below the dry materials estimates the water for the
    batch at SG 1.45, or at the current bucket's target SG when one is set
    (otherwise the bucket's recorded SG). It uses the recipe's saved

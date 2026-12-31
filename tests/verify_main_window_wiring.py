@@ -1976,6 +1976,40 @@ def main() -> int:
             len(_BenchRecorder.created) == opened,
             str(len(_BenchRecorder.created)),
         )
+        current_buckets = list_buckets_for_recipe(window.conn, window.current_recipe_id)
+        saved_bucket_sg = [
+            (b.id, b.specific_gravity, b.target_sg) for b in current_buckets
+        ]
+        for bucket_id, _sg, _target in saved_bucket_sg:
+            window.conn.execute(
+                "UPDATE buckets SET specific_gravity = NULL, target_sg = NULL WHERE id = ?",
+                (bucket_id,),
+            )
+        window.conn.commit()
+        before_skip = len(_BenchRecorder.created)
+        main_window_module.BenchModeDialog = _BenchRecorder
+        try:
+            with patch("ui.main_window.QInputDialog.getItem", return_value=("", False)):
+                if tool_actions["Bench mode…"] is not None:
+                    tool_actions["Bench mode…"].trigger()
+        finally:
+            main_window_module.BenchModeDialog = original_bench
+        skip_bench = (
+            _BenchRecorder.created[-1]
+            if len(_BenchRecorder.created) > before_skip
+            else None
+        )
+        check(
+            "bench mode skips the bucket question when no bucket has an SG",
+            skip_bench is not None and skip_bench.target_sg is None,
+            str(skip_bench.target_sg) if skip_bench is not None else "no dialog",
+        )
+        for bucket_id, sg, target in saved_bucket_sg:
+            window.conn.execute(
+                "UPDATE buckets SET specific_gravity = ?, target_sg = ? WHERE id = ?",
+                (sg, target, bucket_id),
+            )
+        window.conn.commit()
         window.editor.dry_material_sg_edit.setText("")
         window._on_save_recipe()
         check(

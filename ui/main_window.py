@@ -1771,9 +1771,17 @@ class MainWindow(QMainWindow):
             recipe = get_recipe(self.conn, self.current_recipe_id)
             if recipe is not None:
                 dry_material_sg = recipe.dry_material_sg
-                bucket, ok = self._choose_bucket(recipe, "Use for which bucket?")
-                if not ok:
-                    return
+                bucket = None
+                buckets = list_buckets_for_recipe(self.conn, recipe.id)
+                if len(buckets) == 1:
+                    bucket = buckets[0]
+                elif any(
+                    b.target_sg is not None or b.specific_gravity is not None
+                    for b in buckets
+                ):
+                    bucket, ok = self._choose_bucket(recipe, "Use for which bucket?")
+                    if not ok:
+                        return
                 if bucket is not None:
                     if bucket.target_sg is not None:
                         target_sg = float(bucket.target_sg)
