@@ -287,6 +287,11 @@ proportions. Check the result once after such a change.
 column on both tables then shows what to weigh. Colorants scale off the base
 100, not off the combined total, which matches how recipes are written.
 
+**Dry material SG.** Optional. Leave it blank to use the average 2.5. Enter a
+number from 1.5 to 4.0 to store the dry-material SG on this recipe. The bench
+sheet and bench mode use it for their **Water to add** estimate, and the bucket
+window uses it for the top-up hint.
+
 **Specific gravity button** (next to the batch weight). See section 8.
 
 **From volume…** (next to the batch weight) sets the batch weight from a
@@ -436,7 +441,8 @@ the bucket. Each bucket keeps its own target SG, and each recipe keeps its own
 dry-material SG. The window starts with that bucket's target SG (or the last
 target SG you saved; 1.45 at first) and with the dry-material SG saved for the
 recipe (an average of 2.5 at first). You can change both on the form, and they
-are saved when you save the bucket. If the
+are saved when you save the bucket. You can also set the recipe's dry-material
+SG in the recipe editor. If the
 target SG is at or above the dry-material SG, the window says so and shows no
 top-up. Treat it as a starting point and confirm with a weighed sample.
 

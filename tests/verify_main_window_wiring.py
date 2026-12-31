@@ -1890,7 +1890,24 @@ def main() -> int:
             != list_buckets_for_recipe(window.conn, window.current_recipe_id)[0].id,
             str(chosen_bucket.id),
         )
-        set_recipe_dry_material_sg(window.conn, window.current_recipe_id, 2.1)
+        window.editor.dry_material_sg_edit.setText("9.0")
+        dry_errors = [
+            error
+            for error in window.editor.validate_for_save()
+            if "Dry material SG" in error
+        ]
+        check(
+            "the recipe editor refuses an impossible dry-material SG",
+            bool(dry_errors),
+            str(window.editor.validate_for_save()),
+        )
+        window.editor.dry_material_sg_edit.setText("2.2")
+        window._on_save_recipe()
+        check(
+            "saving the recipe editor stores its dry-material SG",
+            get_recipe(window.conn, window.current_recipe_id).dry_material_sg == 2.2,
+            str(get_recipe(window.conn, window.current_recipe_id).dry_material_sg),
+        )
         original_bench = main_window_module.BenchModeDialog
         main_window_module.BenchModeDialog = _BenchRecorder
         try:
@@ -1915,7 +1932,7 @@ def main() -> int:
         )
         check(
             "bench mode opens with the recipe's saved dry-material SG",
-            bench is not None and bench.dry_material_sg == 2.1,
+            bench is not None and bench.dry_material_sg == 2.2,
             str(bench.dry_material_sg) if bench is not None else "no dialog",
         )
         check(
@@ -1936,9 +1953,15 @@ def main() -> int:
             len(_BenchRecorder.created) == opened,
             str(len(_BenchRecorder.created)),
         )
+        window.editor.dry_material_sg_edit.setText("")
+        window._on_save_recipe()
+        check(
+            "clearing the recipe editor dry-material SG removes it",
+            get_recipe(window.conn, window.current_recipe_id).dry_material_sg is None,
+            str(get_recipe(window.conn, window.current_recipe_id).dry_material_sg),
+        )
         for bucket_id in bench_bucket_ids:
             delete_bucket(window.conn, bucket_id)
-        set_recipe_dry_material_sg(window.conn, window.current_recipe_id, None)
 
         # -- Substitute a material: the swap lands in the editor --------------
         class _SwappedRow:

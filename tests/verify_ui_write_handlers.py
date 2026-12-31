@@ -226,6 +226,9 @@ class StubEditor:
     def db_items(self):
         return list(self.items)
 
+    def dry_material_sg_value(self):
+        return None
+
     def is_modified(self):
         return self.modified
 

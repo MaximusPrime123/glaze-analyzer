@@ -89,6 +89,7 @@ from core.models import (
     list_recipes,
     normalize_tags,
     save_recipe,
+    set_recipe_dry_material_sg,
     set_recipe_mixed_on,
     split_tags,
 )
@@ -1191,8 +1192,16 @@ class MainWindow(QMainWindow):
         # failure in either half leaves the stored recipe exactly as it was,
         # never renamed with the previous formulation still attached.
         is_new = self.current_recipe_id is None
+        previous_dry = None
+        if not is_new:
+            stored = get_recipe(self.conn, self.current_recipe_id)
+            if stored is not None:
+                previous_dry = stored.dry_material_sg
         try:
+            dry_sg = self.editor.dry_material_sg_value()
             self.current_recipe_id = save_recipe(self.conn, recipe, db_items)
+            if dry_sg != previous_dry:
+                set_recipe_dry_material_sg(self.conn, self.current_recipe_id, dry_sg)
         except (ValueError, sqlite3.Error) as exc:
             # save_recipe is atomic, so a failure here means nothing was
             # written: the stored recipe is exactly as it was and the user

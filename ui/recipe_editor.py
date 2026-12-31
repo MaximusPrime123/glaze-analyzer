@@ -59,6 +59,11 @@ from PySide6.QtWidgets import (
 )
 
 from core.models import Material, Recipe
+from core.specific_gravity import (
+    DEFAULT_DRY_MATERIAL_SG,
+    MAX_DRY_MATERIAL_SG,
+    MIN_DRY_MATERIAL_SG,
+)
 from ui.materials_cache import MaterialsCache
 from ui.material_search_field import MaterialSearchField
 from ui.add_material_dialog import AddMaterialDialog
@@ -190,6 +195,15 @@ class RecipeEditor(QWidget):
         batch_weight_row.addWidget(sg_calculator_btn)
         batch_weight_row.addWidget(self.batch_volume_btn)
 
+        self.dry_material_sg_edit = QLineEdit(self)
+        self.dry_material_sg_edit.setAccessibleName("Dry material SG")
+        self.dry_material_sg_edit.setPlaceholderText("blank = average 2.5 (1.5 to 4.0)")
+        self.dry_material_sg_edit.setToolTip(
+            "Dry-material SG used for the bench sheet and bench mode water estimate. "
+            "Leave blank to use the average 2.5."
+        )
+        self.dry_material_sg_edit.textChanged.connect(lambda _text: self._note_edit())
+
         self.tags_edit = QLineEdit(self)
         self.tags_edit.setAccessibleName("Tags")
         self.tags_edit.setPlaceholderText("e.g. matte, food safe, customer name (comma-separated)")
@@ -216,6 +230,7 @@ class RecipeEditor(QWidget):
         form.addRow("Tags", self.tags_edit)
         form.addRow("Amount unit", self.unit_combo)
         form.addRow("Batch weight", batch_weight_row)
+        form.addRow("Dry material SG", self.dry_material_sg_edit)
         form.addRow("Notes", self.notes_edit)
 
         # -- base glaze materials (larger, ~100%) --------------------------------
@@ -533,6 +548,7 @@ class RecipeEditor(QWidget):
             "amount_unit": self.amount_unit,
             "batch_weight": round(float(self.batch_weight_spin.value()), 6),
             "batch_weight_unit": self.batch_weight_unit_combo.currentData() or "g",
+            "dry_material_sg": self.dry_material_sg_edit.text(),
             "rows": [
                 {
                     "material_id": row.material_id,
@@ -605,6 +621,7 @@ class RecipeEditor(QWidget):
             )
             if unit_index >= 0:
                 self.batch_weight_unit_combo.setCurrentIndex(unit_index)
+            self.dry_material_sg_edit.setText(str(state.get("dry_material_sg", "") or ""))
 
             self.base_table.setRowCount(0)
             self.addition_table.setRowCount(0)
@@ -790,6 +807,7 @@ class RecipeEditor(QWidget):
         self.unit_combo.setCurrentIndex(unit_index if unit_index >= 0 else 0)
         self.batch_weight_spin.setValue(1000.0)
         self.batch_weight_unit_combo.setCurrentIndex(self.batch_weight_unit_combo.findData("g"))
+        self.dry_material_sg_edit.clear()
         self.add_row(self.base_table)
         self.mark_clean()
         self._reset_history()
@@ -830,6 +848,9 @@ class RecipeEditor(QWidget):
         unit_index = self.batch_weight_unit_combo.findData(recipe.batch_weight_unit)
         if unit_index >= 0:
             self.batch_weight_unit_combo.setCurrentIndex(unit_index)
+        self.dry_material_sg_edit.setText(
+            "" if recipe.dry_material_sg is None else f"{recipe.dry_material_sg:g}"
+        )
 
         if not recipe.items:
             self.add_row(self.base_table)
@@ -858,10 +879,28 @@ class RecipeEditor(QWidget):
             batch_weight_unit=self.batch_weight_unit_combo.currentData(),
         )
 
+    def dry_material_sg_value(self) -> Optional[float]:
+        """The dry-material SG typed on the form, or None when blank."""
+        text = self.dry_material_sg_edit.text().strip()
+        if not text:
+            return None
+        value = float(text)
+        if not MIN_DRY_MATERIAL_SG <= value <= MAX_DRY_MATERIAL_SG:
+            raise ValueError(text)
+        return value
+
     def validate_for_save(self) -> list[str]:
         errors = []
         if not self.name_edit.text().strip():
             errors.append("Recipe name is required.")
+        try:
+            self.dry_material_sg_value()
+        except ValueError:
+            errors.append(
+                f"Dry material SG must be a number from {MIN_DRY_MATERIAL_SG:g} "
+                f"to {MAX_DRY_MATERIAL_SG:g}, or blank for the average "
+                f"{DEFAULT_DRY_MATERIAL_SG:g}."
+            )
         errors.extend(validate_rows_for_save(self.row_states()))
         return errors
 
@@ -883,6 +922,7 @@ class RecipeEditor(QWidget):
             self.amount_unit,
             round(self.batch_weight_spin.value(), 6),
             self.batch_weight_unit_combo.currentData(),
+            self.dry_material_sg_edit.text().strip(),
             tuple(
                 (row.material_id, row.material_name.strip(), round(row.amount, 6), row.is_addition)
                 for row in self.row_states()
