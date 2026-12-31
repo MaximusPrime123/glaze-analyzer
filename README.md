@@ -2583,7 +2583,9 @@ SG when set, otherwise the average 2.5). The recipe editor has a **Dry material 
 average 2.5) so a recipe with no bucket can set its own value; saving stores it
 on the recipe. Duplicating a recipe copies its dry-material SG to the new
 recipe. Bench mode asks which bucket to use when the recipe has several buckets with a
-target or recorded SG; when none has one, it skips the question and uses 1.45. The New/Edit Bucket
+target or recorded SG, shows the chosen bucket's mix date and batch in the
+window when that bucket's SG sets the estimate, and, when no bucket has an SG,
+skips the question and uses 1.45. The New/Edit Bucket
 window now gives top-up help as you type: when a measured SG and an amount
 left are entered, it says how much dry material to add if the SG is below the
 target SG, or how much water if the SG is above, using the same dry-material
@@ -2597,7 +2599,7 @@ own target SG (schema 22), and each recipe stores its own dry-material SG
 (schema 23). The last target SG (the starting value for a new bucket and for
 buckets saved before the column existed) is saved in settings.
 
-All 5933 automated checks pass across 97 suites.
+All 5936 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 

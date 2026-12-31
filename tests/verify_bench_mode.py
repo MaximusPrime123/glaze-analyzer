@@ -60,7 +60,7 @@ def rows_percent() -> list[RowState]:
     ]
 
 
-def make_dialog(rows=None, unit=PERCENT, batch=1000.0, target_sg=None, dry_material_sg=None) -> BenchModeDialog:
+def make_dialog(rows=None, unit=PERCENT, batch=1000.0, target_sg=None, dry_material_sg=None, bucket_label=None) -> BenchModeDialog:
     return BenchModeDialog(
         recipe_name="Cone 6 Clear",
         cone="cone 6",
@@ -69,6 +69,7 @@ def make_dialog(rows=None, unit=PERCENT, batch=1000.0, target_sg=None, dry_mater
         batch_weight_g=batch,
         target_sg=target_sg,
         dry_material_sg=dry_material_sg,
+        bucket_label=bucket_label,
     )
 
 
@@ -209,7 +210,15 @@ def run() -> bool:
         and "dry-material SG of 2.5" in dialog.water_note.text(),
         dialog.water_note.text(),
     )
-    bucket_dialog = make_dialog(target_sg=1.42)
+    check(
+        "no bucket line is shown without a chosen bucket",
+        not dialog.bucket_label.isVisibleTo(dialog),
+        dialog.bucket_label.text(),
+    )
+    bucket_dialog = make_dialog(
+        target_sg=1.42,
+        bucket_label="mixed 2026-12-28 · 1,000 g batch",
+    )
     bucket_water = water_to_add_for_target_sg(830.0, 1.42, DEFAULT_DRY_MATERIAL_SG)
     bucket_found = water_row(bucket_dialog)
     check(
@@ -218,6 +227,13 @@ def run() -> bool:
         and bucket_found[1] == format_grams(bucket_water)
         and "SG 1.42" in bucket_dialog.water_note.text(),
         str(bucket_found),
+    )
+    check(
+        "the chosen bucket's mix date and batch are shown",
+        bucket_dialog.bucket_label.isVisibleTo(bucket_dialog)
+        and "mixed 2026-12-28" in bucket_dialog.bucket_label.text()
+        and "1,000 g batch" in bucket_dialog.bucket_label.text(),
+        bucket_dialog.bucket_label.text(),
     )
     bucket_dialog.close()
     dry_dialog = make_dialog(dry_material_sg=2.0)

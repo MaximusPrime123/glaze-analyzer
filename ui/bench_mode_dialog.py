@@ -123,12 +123,15 @@ class BenchModeDialog(QDialog):
             batch_weight_g=editor.target_batch_weight_grams(),
             target_sg=bucket_sg_or_none,
             dry_material_sg=recipe.dry_material_sg,
+            bucket_label="mixed 2026-12-28 · 1,000 g batch",
         )
 
     `target_sg` is the SG the water row is estimated for; None uses
     DEFAULT_TARGET_SG (the same 1.45 the batch-from-volume dialog starts on).
     `dry_material_sg` is the recipe's saved dry-material SG; None uses the
-    average DEFAULT_DRY_MATERIAL_SG, as the bench sheet does.
+    average DEFAULT_DRY_MATERIAL_SG, as the bench sheet does. `bucket_label`
+    is the chosen bucket's mix date and batch; it is shown under the header
+    when the bucket's SG sets the estimate.
 
     Rows with no amount or no name are skipped: there is nothing to weigh, and
     a row of zeroes would only pad the tick count.
@@ -143,6 +146,7 @@ class BenchModeDialog(QDialog):
         batch_weight_g: float,
         target_sg: Optional[float] = None,
         dry_material_sg: Optional[float] = None,
+        bucket_label: Optional[str] = None,
         parent: Optional[QWidget] = None,
     ):
         super().__init__(parent)
@@ -168,6 +172,18 @@ class BenchModeDialog(QDialog):
         header.setText(f"<div style='font-size:26pt; font-weight:600'>{_escape(title)}</div>"
                        f"<div style='font-size:14pt; color:#555'>{_escape(detail)}"
                        f"  ·  batch {format_grams(self._batch_weight_g) if amount_unit != GRAMS else 'as entered'}</div>")
+
+        self.bucket_label = QLabel(self)
+        self.bucket_label.setAccessibleName("Bucket for water estimate")
+        self.bucket_label.setAccessibleDescription(
+            "The bucket used for the Water to add estimate."
+        )
+        self.bucket_label.setStyleSheet("font-size:12pt; color:#555;")
+        self.bucket_label.setWordWrap(True)
+        if bucket_label:
+            self.bucket_label.setText(f"Bucket: {_escape(bucket_label)}")
+        else:
+            self.bucket_label.setVisible(False)
 
         self.progress_label = QLabel(self)
         self.progress_label.setStyleSheet("font-size:18pt; font-weight:600; color:#123;")
@@ -249,6 +265,7 @@ class BenchModeDialog(QDialog):
         layout.setContentsMargins(18, 16, 18, 14)
         layout.setSpacing(10)
         layout.addWidget(header)
+        layout.addWidget(self.bucket_label)
         layout.addWidget(self.progress_label)
         layout.addWidget(self.table, stretch=1)
         layout.addWidget(self.water_note)

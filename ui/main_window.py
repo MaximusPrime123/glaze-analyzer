@@ -112,6 +112,7 @@ from ui.buckets_screen import BucketsScreen
 from core.buckets import (
     Bucket,
     bucket_choice_label,
+    bucket_sheet_label,
     latest_bucket,
     list_buckets_for_recipe,
     update_bucket,
@@ -1767,6 +1768,7 @@ class MainWindow(QMainWindow):
             return
         target_sg = None
         dry_material_sg = None
+        bucket_label = None
         if self.current_recipe_id is not None:
             recipe = get_recipe(self.conn, self.current_recipe_id)
             if recipe is not None:
@@ -1787,6 +1789,8 @@ class MainWindow(QMainWindow):
                         target_sg = float(bucket.target_sg)
                     elif bucket.specific_gravity is not None:
                         target_sg = float(bucket.specific_gravity)
+                    if target_sg is not None:
+                        bucket_label = bucket_sheet_label(bucket)
         BenchModeDialog(
             self.editor.name_edit.text().strip() or "Untitled recipe",
             self.editor.target_cone_edit.text().strip(),
@@ -1795,6 +1799,7 @@ class MainWindow(QMainWindow):
             self.editor.target_batch_weight_grams(),
             target_sg=target_sg,
             dry_material_sg=dry_material_sg,
+            bucket_label=bucket_label,
             parent=self,
         ).exec()
 

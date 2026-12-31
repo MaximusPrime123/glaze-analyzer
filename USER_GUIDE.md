@@ -391,6 +391,8 @@ Three ways, depending on where you are:
    recipe, bench mode shows an amber block at the top. If the recipe has several
    buckets with a target or recorded SG, it asks which one you are weighing
    for. If none has one, it skips the question and uses 1.45.
+   When a bucket's target or recorded SG sets the estimate, the window shows
+   that bucket's mix date and batch under the heading.
    A **Water to add** line below the dry materials estimates the water for the
    batch at SG 1.45, or at the current bucket's target SG when one is set
    (otherwise the bucket's recorded SG). It uses the recipe's saved

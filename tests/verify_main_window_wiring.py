@@ -1842,7 +1842,7 @@ def main() -> int:
         class _BenchRecorder:
             created: list = []
 
-            def __init__(self, name, cone, rows, unit, grams, target_sg=None, dry_material_sg=None, parent=None):
+            def __init__(self, name, cone, rows, unit, grams, target_sg=None, dry_material_sg=None, bucket_label=None, parent=None):
                 self.name = name
                 self.cone = cone
                 self.rows = list(rows)
@@ -1850,6 +1850,7 @@ def main() -> int:
                 self.grams = grams
                 self.target_sg = target_sg
                 self.dry_material_sg = dry_material_sg
+                self.bucket_label = bucket_label
                 _BenchRecorder.created.append(self)
 
             def exec(self) -> int:
@@ -1946,6 +1947,14 @@ def main() -> int:
             bench is not None and bench.target_sg == chosen_bucket.target_sg,
             str(bench.target_sg) if bench is not None else "no dialog",
         )
+        check(
+            "bench mode shows the chosen bucket's mix date and batch",
+            bench is not None
+            and bench.bucket_label is not None
+            and "mixed 2031-01-01" in bench.bucket_label
+            and "1,000 g batch" in bench.bucket_label,
+            str(bench.bucket_label) if bench is not None else "no dialog",
+        )
         main_window_module.BenchModeDialog = _BenchRecorder
         try:
             with patch(
@@ -2001,8 +2010,14 @@ def main() -> int:
         )
         check(
             "bench mode skips the bucket question when no bucket has an SG",
-            skip_bench is not None and skip_bench.target_sg is None,
-            str(skip_bench.target_sg) if skip_bench is not None else "no dialog",
+            skip_bench is not None
+            and skip_bench.target_sg is None
+            and skip_bench.bucket_label is None,
+            (
+                f"{skip_bench.target_sg} / {skip_bench.bucket_label}"
+                if skip_bench is not None
+                else "no dialog"
+            ),
         )
         for bucket_id, sg, target in saved_bucket_sg:
             window.conn.execute(
