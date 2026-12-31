@@ -480,7 +480,10 @@ Buckets matter in two places:
 
 If a recipe has more than one bucket, printing asks which one. Each choice
 shows the bucket's mix date, batch, target or recorded SG and amount left. A
-bucket with no SG says that 1.45 is used.
+bucket with no SG says that 1.45 is used. If a bucket's estimate target SG is
+at or above the recipe's dry-material SG (or 2.5 when the recipe has none),
+the choice also says "cannot reach target" so you can see which buckets
+cannot reach it. The same question in bench mode uses the same choices.
 
 ---
 

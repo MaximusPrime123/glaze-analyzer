@@ -287,6 +287,23 @@ def main() -> int:
             not proceed and picked is None,
             f"proceed={proceed}, picked={picked}",
         )
+        set_recipe_dry_material_sg(window.conn, recipe_id, 1.5)
+        try:
+            with patch(
+                "ui.main_window.bucket_choice_label", wraps=bucket_choice_label
+            ) as labeler, patch(
+                "ui.main_window.QInputDialog.getItem",
+                return_value=(bucket_choice_label(older, 1.5), True),
+            ):
+                window._choose_bucket(get_recipe(window.conn, recipe_id))
+            check(
+                "the picker compares each bucket with the recipe's dry-material SG",
+                labeler.called
+                and labeler.call_args.kwargs.get("dry_material_sg") == 1.5,
+                str(labeler.call_args) if labeler.called else "not called",
+            )
+        finally:
+            set_recipe_dry_material_sg(window.conn, recipe_id, None)
         older_page = window._bench_sheet_page(get_recipe(window.conn, recipe_id), older)
         check(
             "the sheet names the chosen bucket, not the newest",

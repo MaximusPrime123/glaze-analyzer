@@ -147,12 +147,18 @@ def bucket_estimate_sg(
     return float(default), BUCKET_SG_DEFAULT_SOURCE
 
 
-def bucket_choice_label(bucket: Bucket) -> str:
+def bucket_choice_label(
+    bucket: Bucket, dry_material_sg: Optional[float] = None
+) -> str:
     """One line for a picker list: the sheet label, then the measurements.
 
     Two buckets of the same glaze differ by date first, then by batch size.
     The estimate SG comes first so the bucket that sets the Water to add
     estimate is easy to pick; the recorded SG and amount left follow.
+
+    `dry_material_sg` is the recipe's dry-material SG; None uses the default
+    average. A bucket whose estimate SG is at or above it gets a note that
+    the target cannot be reached.
     """
     parts = [bucket_sheet_label(bucket)]
     estimate_sg, estimate_source = bucket_estimate_sg(bucket)
@@ -161,6 +167,11 @@ def bucket_choice_label(bucket: Bucket) -> str:
         parts.append(f"recorded SG {bucket.specific_gravity:g}")
     if bucket.grams_left is not None:
         parts.append(f"{bucket.grams_left:,.0f} g left")
+    dry_sg = DEFAULT_DRY_MATERIAL_SG if dry_material_sg is None else dry_material_sg
+    if estimate_sg >= dry_sg:
+        parts.append(
+            f"cannot reach target: target SG must be below the dry-material SG {dry_sg:g}"
+        )
     return " \u00b7 ".join(parts)
 
 

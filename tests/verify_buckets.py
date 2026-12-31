@@ -306,6 +306,44 @@ def run_core_checks() -> None:
         "default target SG 1.45" in blank_choice,
         blank_choice,
     )
+    check(
+        "a bucket whose target SG is below the dry-material SG has no cannot-reach note",
+        "cannot reach target" not in bucket_choice_label(target_choice_bucket, 2.5)
+        and "cannot reach target" not in target_choice,
+        target_choice,
+    )
+    at_dry = Bucket(
+        recipe_id=other_id, mixed_on="2026-11-21", batch_grams=800, target_sg=2.5
+    )
+    at_dry_choice = bucket_choice_label(at_dry, 2.5)
+    check(
+        "a bucket whose target SG equals the dry-material SG is marked cannot reach",
+        "cannot reach target" in at_dry_choice and "dry-material SG 2.5" in at_dry_choice,
+        at_dry_choice,
+    )
+    above_dry = Bucket(
+        recipe_id=other_id, mixed_on="2026-11-22", batch_grams=800, target_sg=2.8
+    )
+    above_choice = bucket_choice_label(above_dry, 2.3)
+    check(
+        "a bucket whose target SG is above the dry-material SG is marked cannot reach",
+        "cannot reach target" in above_choice and "dry-material SG 2.3" in above_choice,
+        above_choice,
+    )
+    no_dry_choice = bucket_choice_label(
+        Bucket(recipe_id=other_id, mixed_on="2026-11-23", specific_gravity=2.6)
+    )
+    check(
+        "a bucket with no SG uses the default dry-material SG for the cannot-reach note",
+        "cannot reach target" in no_dry_choice and "dry-material SG 2.5" in no_dry_choice,
+        no_dry_choice,
+    )
+    check(
+        "the cannot-reach note follows the recipe's dry-material SG",
+        "cannot reach target" not in bucket_choice_label(target_choice_bucket, 2.0)
+        and "cannot reach target" in bucket_choice_label(target_choice_bucket, 1.3),
+        bucket_choice_label(target_choice_bucket, 1.3),
+    )
     estimate_sg, estimate_source = bucket_estimate_sg(target_choice_bucket)
     check(
         "the bucket estimate helper returns the target SG and its source",

@@ -1459,7 +1459,10 @@ class MainWindow(QMainWindow):
             return None, True
         if len(buckets) == 1:
             return buckets[0], True
-        labels = [bucket_choice_label(bucket) for bucket in buckets]
+        labels = [
+            bucket_choice_label(bucket, dry_material_sg=recipe.dry_material_sg)
+            for bucket in buckets
+        ]
         choice, ok = QInputDialog.getItem(
             self,
             "Which bucket?",
