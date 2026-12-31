@@ -131,12 +131,18 @@ def bucket_sheet_label(bucket: Bucket) -> str:
 def bucket_choice_label(bucket: Bucket) -> str:
     """One line for a picker list: the sheet label, then the measurements.
 
-    Two buckets of the same glaze differ by date first, then by batch size;
-    the measured numbers follow so the right one is easy to recognise.
+    Two buckets of the same glaze differ by date first, then by batch size.
+    The target SG leads when it is set because it sets the Water to add
+    estimate; the recorded SG and amount left follow so the right bucket is
+    easy to recognise.
     """
     parts = [bucket_sheet_label(bucket)]
+    if bucket.target_sg is not None:
+        parts.append(f"target SG {bucket.target_sg:g}")
     if bucket.specific_gravity is not None:
-        parts.append(f"SG {bucket.specific_gravity:.2f}")
+        parts.append(f"recorded SG {bucket.specific_gravity:g}")
+    if bucket.target_sg is None and bucket.specific_gravity is None:
+        parts.append(f"no SG ({DEFAULT_TARGET_SG:g} default)")
     if bucket.grams_left is not None:
         parts.append(f"{bucket.grams_left:,.0f} g left")
     return " \u00b7 ".join(parts)

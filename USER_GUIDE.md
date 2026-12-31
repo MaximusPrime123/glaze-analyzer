@@ -390,7 +390,8 @@ Three ways, depending on where you are:
    you can leave it open on a second screen. If a hazard material is in the
    recipe, bench mode shows an amber block at the top. If the recipe has several
    buckets with a target or recorded SG, it asks which one you are weighing
-   for. If none has one, it skips the question and uses 1.45.
+   for. Each choice shows the bucket's target or recorded SG. If none has
+   one, it skips the question and uses 1.45.
    When a bucket's target or recorded SG sets the estimate, the window shows
    that bucket's mix date and batch under the heading, with the SG value and
    whether it is the bucket's target SG or recorded SG.
@@ -474,7 +475,9 @@ Buckets matter in two places:
   amount left on a 4x3 inch label.
 - The bench sheet names the bucket when the recipe has a current one.
 
-If a recipe has more than one bucket, printing asks which one.
+If a recipe has more than one bucket, printing asks which one. Each choice
+shows the bucket's mix date, batch, target or recorded SG and amount left. A
+bucket with no SG says that 1.45 is used.
 
 ---
 

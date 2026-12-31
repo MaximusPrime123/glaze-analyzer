@@ -277,9 +277,33 @@ def run_core_checks() -> None:
     check("a recipe with no buckets lists none", list_buckets_for_recipe(conn, 99999) == [])
     choice = bucket_choice_label(older)
     check(
-        "the picker line names the date, batch, SG and amount left",
-        all(part in choice for part in ("mixed 2026-11-01", "500 g batch", "SG 1.38", "100 g left")),
+        "the picker line names the date, batch, recorded SG and amount left",
+        all(part in choice for part in ("mixed 2026-11-01", "500 g batch", "recorded SG 1.38", "100 g left")),
         choice,
+    )
+    target_choice_bucket = Bucket(
+        recipe_id=other_id,
+        mixed_on="2026-11-15",
+        batch_grams=800,
+        specific_gravity=1.41,
+        grams_left=300,
+        target_sg=1.355,
+    )
+    target_choice = bucket_choice_label(target_choice_bucket)
+    check(
+        "the picker line shows the full target SG before the recorded SG",
+        "target SG 1.355" in target_choice
+        and "recorded SG 1.41" in target_choice
+        and target_choice.index("target SG 1.355") < target_choice.index("recorded SG 1.41"),
+        target_choice,
+    )
+    blank_choice = bucket_choice_label(
+        Bucket(recipe_id=other_id, mixed_on="2026-11-20", batch_grams=800, grams_left=300)
+    )
+    check(
+        "the picker line says when a bucket has no SG and uses 1.45",
+        "no SG (1.45 default)" in blank_choice,
+        blank_choice,
     )
     older_sheet = bench_sheet_html(label_recipe, [], bucket=older)
     check(
