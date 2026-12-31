@@ -458,7 +458,10 @@ An old bucket with no target SG of its own that you save without changing the
 target SG stays without one, so the bench sheet and bench mode keep using its
 recorded SG (or 1.45 when no SG is recorded). If you change the target SG, the
 bucket saves it as its own
-target SG. You can also set the recipe's dry-material
+target SG. The window says when an old bucket has no target SG and uses its
+recorded SG as the estimate target. If you edit the measured SG on such a
+bucket, the target SG and the note follow it until you change the target SG
+yourself. You can also set the recipe's dry-material
 SG in the recipe editor. If the
 target SG is at or above the dry-material SG, the window says so and shows no
 top-up. Treat it as a starting point and confirm with a weighed sample.

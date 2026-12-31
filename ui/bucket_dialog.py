@@ -122,6 +122,7 @@ class BucketDialog(QDialog):
         self.target_sg_spin.setSingleStep(0.01)
         self.target_sg_spin.setValue(initial_target)
         self._target_changed = False
+        self._syncing_target = False
         self.target_sg_spin.valueChanged.connect(self._on_target_changed)
 
         self.dry_material_sg_spin = QDoubleSpinBox(self)
@@ -137,11 +138,20 @@ class BucketDialog(QDialog):
         if existing_bucket is not None:
             self.notes_edit.setPlainText(existing_bucket.notes)
 
+        self.target_source_label = QLabel(self)
+        self.target_source_label.setWordWrap(True)
+        self.target_source_label.setStyleSheet("color: #555; font-size: 11px;")
+        self.target_source_label.setAccessibleName("Estimate target SG source")
+        self.target_source_label.setAccessibleDescription(
+            "Explains when the estimate target follows this bucket's recorded SG."
+        )
+        self.target_source_label.setVisible(False)
+
         self.topup_label = QLabel(self)
         self.topup_label.setWordWrap(True)
         self.topup_label.setStyleSheet("color: #555; font-size: 11px;")
         self.topup_label.setVisible(False)
-        self.sg_edit.textChanged.connect(self._update_topup)
+        self.sg_edit.textChanged.connect(self._on_sg_changed)
         self.left_edit.textChanged.connect(self._update_topup)
 
         self.record_button = QPushButton("Record top-up", self)
@@ -164,6 +174,7 @@ class BucketDialog(QDialog):
         form.addRow("Specific gravity", self.sg_edit)
         form.addRow("Amount left (g)", self.left_edit)
         form.addRow("Target specific gravity", self.target_sg_spin)
+        form.addRow("", self.target_source_label)
         form.addRow("Dry material SG (advanced)", self.dry_material_sg_spin)
 
         buttons = QDialogButtonBox(
@@ -182,6 +193,7 @@ class BucketDialog(QDialog):
         layout.addWidget(self.notes_edit)
         layout.addWidget(self.error_label)
         layout.addWidget(buttons)
+        self._update_target_source_label()
         self._update_topup()
 
     def _recipe_dry_sg(self, recipe_id) -> float:
@@ -205,8 +217,65 @@ class BucketDialog(QDialog):
         self.dry_material_sg_spin.setValue(self._recipe_dry_sg(self.recipe_combo.currentData()))
 
     def _on_target_changed(self, *_args) -> None:
+        if self._syncing_target:
+            return
         self._target_changed = True
+        self._update_target_source_label()
         self._update_topup()
+
+    def _on_sg_changed(self, *_args) -> None:
+        self._sync_target_to_recorded()
+        self._update_target_source_label()
+        self._update_topup()
+
+    def _follows_recorded_sg(self) -> bool:
+        """True when an old bucket without its own target SG uses its recorded SG."""
+        return (
+            self._existing is not None
+            and self._existing.target_sg is None
+            and not self._target_changed
+        )
+
+    def _sync_target_to_recorded(self) -> None:
+        """Let an old bucket without its own target SG follow its recorded SG."""
+        if not self._follows_recorded_sg():
+            return
+        try:
+            sg = _number(self.sg_edit.text())
+        except ValueError:
+            return
+        new_target = sg if sg is not None else DEFAULT_TARGET_SG
+        if abs(self.target_sg_spin.value() - new_target) < 1e-12:
+            return
+        self._syncing_target = True
+        try:
+            self.target_sg_spin.setValue(new_target)
+        finally:
+            self._syncing_target = False
+
+    def _update_target_source_label(self) -> None:
+        """Say when an old bucket without a target SG uses its recorded SG."""
+        if not self._follows_recorded_sg():
+            self.target_source_label.setVisible(False)
+            return
+        try:
+            sg = _number(self.sg_edit.text())
+        except ValueError:
+            self.target_source_label.setText(
+                "No target SG of its own: the estimate follows the recorded SG."
+            )
+        else:
+            if sg is not None:
+                self.target_source_label.setText(
+                    "No target SG of its own: uses the recorded SG "
+                    f"{sg:g} as the estimate target."
+                )
+            else:
+                self.target_source_label.setText(
+                    "No target SG or recorded SG: uses "
+                    f"{DEFAULT_TARGET_SG:g} as the estimate target."
+                )
+        self.target_source_label.setVisible(True)
 
     def _hide_topup(self) -> None:
         self.topup_label.setVisible(False)

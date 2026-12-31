@@ -2606,9 +2606,11 @@ SG of its own, the window starts at its recorded SG, or 1.45 when no SG is
 recorded. Saving it without changing the target SG keeps it without a target
 SG of its own, so the bench sheet and bench mode keep using its recorded SG,
 or 1.45 when no SG is recorded; changing the target SG saves it as the
-bucket's target.
+bucket's target. The window says when an old bucket has no target SG and uses
+its recorded SG as the estimate target. Editing the measured SG on such a
+bucket moves that target and the note follows it.
 
-All 5948 automated checks pass across 97 suites.
+All 5951 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 

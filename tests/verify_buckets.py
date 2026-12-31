@@ -631,6 +631,13 @@ def run_ui_checks() -> None:
         and "no top-up needed" in old_dialog.topup_label.text(),
         f"{old_dialog.target_sg_spin.value()}, {old_dialog.topup_label.text()}",
     )
+    check(
+        "the bucket window says an old bucket uses its recorded SG as the target",
+        old_dialog.target_source_label.isVisibleTo(old_dialog)
+        and "uses the recorded SG 1.42 as the estimate target."
+        in old_dialog.target_source_label.text(),
+        old_dialog.target_source_label.text(),
+    )
     old_dialog.notes_edit.setPlainText("moved to the shelf")
     old_dialog._on_accept()
     old_saved = next(b for b in list_buckets(conn) if b.id == old_id)
@@ -644,13 +651,34 @@ def run_ui_checks() -> None:
     )
     old_record_dialog = BucketDialog(conn, existing_bucket=old_saved, settings=prefs)
     old_record_dialog.sg_edit.setText("1.45")
-    old_record_dialog.record_button.click()
+    check(
+        "editing the measured SG on an old bucket moves the target and the note to it",
+        old_record_dialog.target_sg_spin.value() == 1.45
+        and "uses the recorded SG 1.45 as the estimate target."
+        in old_record_dialog.target_source_label.text()
+        and "no top-up needed" in old_record_dialog.topup_label.text(),
+        f"{old_record_dialog.target_sg_spin.value()}, {old_record_dialog.target_source_label.text()}, {old_record_dialog.topup_label.text()}",
+    )
     old_record_dialog._on_accept()
+    old_edited = next(b for b in list_buckets(conn) if b.id == old_id)
+    check(
+        "saving after editing the measured SG keeps the old bucket's target empty",
+        old_edited.target_sg is None
+        and old_edited.specific_gravity == 1.45
+        and old_edited.notes == "moved to the shelf"
+        and prefs.bucket_target_sg() == 1.5,
+        f"{old_edited.target_sg}, {old_edited.specific_gravity}, {prefs.bucket_target_sg()}",
+    )
+    old_topup_dialog = BucketDialog(conn, existing_bucket=old_edited, settings=prefs)
+    old_topup_dialog.sg_edit.setText("1.50")
+    old_topup_dialog.target_sg_spin.setValue(1.45)
+    old_topup_dialog.record_button.click()
+    old_topup_dialog._on_accept()
     old_recorded = next(b for b in list_buckets(conn) if b.id == old_id)
     check(
-        "recording a top-up on an old bucket keeps its own target SG empty",
-        old_recorded.target_sg is None
-        and old_recorded.specific_gravity == 1.42
+        "setting a target SG on an old bucket allows a top-up and saves the target",
+        old_recorded.target_sg == 1.45
+        and old_recorded.specific_gravity == 1.45
         and "topped up" in old_recorded.notes,
         f"{old_recorded.target_sg}, {old_recorded.specific_gravity}, {old_recorded.notes}",
     )
@@ -711,9 +739,11 @@ def run_ui_checks() -> None:
         settings=prefs,
     )
     check(
-        "an old bucket with no target or recorded SG uses 1.45",
-        blank_style.target_sg_spin.value() == DEFAULT_TARGET_SG,
-        str(blank_style.target_sg_spin.value()),
+        "an old bucket with no target or recorded SG uses 1.45 and says so",
+        blank_style.target_sg_spin.value() == DEFAULT_TARGET_SG
+        and "No target SG or recorded SG: uses 1.45 as the estimate target."
+        in blank_style.target_source_label.text(),
+        f"{blank_style.target_sg_spin.value()}, {blank_style.target_source_label.text()}",
     )
 
     print("== each recipe keeps its own dry-material SG ==")
