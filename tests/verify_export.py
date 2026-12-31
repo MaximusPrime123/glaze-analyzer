@@ -280,6 +280,15 @@ def run() -> bool:
         "a recipe with no materials gets no water row",
         "Water to add" not in bench_sheet_html(percent_recipe, []),
     )
+    limit_doc = bench_sheet_html(
+        dry_recipe, bucket_rows, bucket=Bucket(specific_gravity=1.42, target_sg=2.0)
+    )
+    check(
+        "a target SG at or above the recipe's dry-material SG shows the limit note",
+        "Water to add" not in limit_doc
+        and "Target SG must be below the dry-material SG 2." in limit_doc,
+        "limit note missing" if "Target SG must be below the dry-material SG 2." not in limit_doc else "ok",
+    )
 
     no_firings_doc = bench_sheet_html(percent_recipe, rows)
     check("a recipe with no firings says so", "No test firings logged yet." in no_firings_doc)

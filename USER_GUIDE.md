@@ -398,13 +398,17 @@ Three ways, depending on where you are:
    batch at SG 1.45, or at the current bucket's target SG when one is set
    (otherwise the bucket's recorded SG). It uses the recipe's saved
    dry-material SG when there is one, otherwise an average of 2.5. It is not
-   ticked off in the progress.
+   ticked off in the progress. If the target SG is at or above the
+   dry-material SG, the window shows the limit note from the bucket window
+   instead of the Water to add line.
 3. **The bench sheet printed from File → Export recipe sheet…** A paper list
    with the same numbers, plus tags, notes and the firing history. It also
    lists **Water to add** after the materials, using the bucket's target SG when
    one is set, otherwise its recorded SG, otherwise 1.45, and the recipe's
-   saved dry-material SG when there is one (otherwise an average of 2.5). Treat
-   it as a starting estimate and confirm with a weighed sample.
+   saved dry-material SG when there is one (otherwise an average of 2.5). If
+   the target SG is at or above the dry-material SG, the sheet shows the same
+   limit note instead of the Water to add row. Treat it as a starting estimate
+   and confirm with a weighed sample.
 
 **Subtract this batch from inventory** (Inventory & Shopping List tab). When you
 have actually mixed, this button takes the grams out of stock and writes a stock

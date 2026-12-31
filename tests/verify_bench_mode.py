@@ -253,6 +253,15 @@ def run() -> bool:
         f"{dry_found} vs {format_grams(default_water)}",
     )
     dry_dialog.close()
+    limit_dialog = make_dialog(target_sg=2.0, dry_material_sg=2.0)
+    check(
+        "a target SG at or above the dry-material SG shows the limit note instead of water",
+        water_row(limit_dialog) is None
+        and limit_dialog.water_note.isVisibleTo(limit_dialog)
+        and "Target SG must be below the dry-material SG 2" in limit_dialog.water_note.text(),
+        limit_dialog.water_note.text(),
+    )
+    limit_dialog.close()
 
     print("== grams recipe ==")
     grams_rows = [

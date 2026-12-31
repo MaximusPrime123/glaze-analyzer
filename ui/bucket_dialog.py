@@ -38,6 +38,7 @@ from core.specific_gravity import (
     MIN_DRY_MATERIAL_SG,
     MIN_TARGET_SG,
     MIN_TOP_UP_G,
+    target_sg_limit_note,
     top_up_for_target_sg,
 )
 from ui.error_reporting import report_write_failure
@@ -223,10 +224,9 @@ class BucketDialog(QDialog):
             return
         target_sg = self.target_sg_spin.value()
         dry_sg = self.dry_material_sg_spin.value()
-        if target_sg >= dry_sg:
-            self.topup_label.setText(
-                f"Target SG must be below the dry-material SG {dry_sg:g}."
-            )
+        limit_note = target_sg_limit_note(target_sg, dry_sg)
+        if limit_note is not None:
+            self.topup_label.setText(limit_note)
             self.topup_label.setVisible(True)
             self.record_button.setVisible(False)
             return

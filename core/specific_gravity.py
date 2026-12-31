@@ -104,6 +104,15 @@ def water_to_add_for_target_sg(
     return dry_weight_g * (1.0 - target_sg / dry_material_sg) / (target_sg - 1.0)
 
 
+def target_sg_limit_note(
+    target_sg: float, dry_material_sg: float
+) -> Optional[str]:
+    """The note shown when the target SG is at or above the dry-material SG."""
+    if target_sg < dry_material_sg:
+        return None
+    return f"Target SG must be below the dry-material SG {dry_material_sg:g}."
+
+
 def top_up_for_target_sg(
     current_sg: float,
     slurry_weight_g: float,

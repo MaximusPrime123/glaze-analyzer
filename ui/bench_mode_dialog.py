@@ -44,6 +44,7 @@ from core.hazards import flag_materials, hazards_present
 from core.specific_gravity import (
     DEFAULT_DRY_MATERIAL_SG,
     DEFAULT_TARGET_SG,
+    target_sg_limit_note,
     water_to_add_for_target_sg,
 )
 from ui.recipe_editor_logic import GRAMS, RowState, row_weight_grams
@@ -300,10 +301,15 @@ class BenchModeDialog(QDialog):
         self._add_water_row()
 
     def _add_water_row(self) -> None:
+        dry_batch_g = self.total_grams()
         water_g = water_to_add_for_target_sg(
-            self.total_grams(), self._target_sg, self._dry_material_sg
+            dry_batch_g, self._target_sg, self._dry_material_sg
         )
         if water_g is None:
+            limit_note = target_sg_limit_note(self._target_sg, self._dry_material_sg)
+            if dry_batch_g > 0 and limit_note is not None:
+                self.water_note.setText(limit_note)
+                self.water_note.setVisible(True)
             return
         table_row = self.table.rowCount()
         self.table.insertRow(table_row)

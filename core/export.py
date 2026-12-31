@@ -28,6 +28,7 @@ from core.print_html import pad_cells
 from core.specific_gravity import (
     DEFAULT_DRY_MATERIAL_SG,
     DEFAULT_TARGET_SG,
+    target_sg_limit_note,
     water_to_add_for_target_sg,
 )
 
@@ -130,7 +131,9 @@ def bench_sheet_html(
     test-firing history. When the recipe has dry materials it adds a Water to
     add row, estimated for the bucket's target SG when set, otherwise its
     recorded SG, otherwise DEFAULT_TARGET_SG, at the recipe's saved
-    dry-material SG when set (otherwise DEFAULT_DRY_MATERIAL_SG). Every
+    dry-material SG when set (otherwise DEFAULT_DRY_MATERIAL_SG). When the
+    target SG is at or above the dry-material SG it prints a limit note
+    instead of the row. Every
     user-supplied string is escaped, so a note or material name containing
     markup is shown as text rather than rendered.
 
@@ -187,9 +190,8 @@ def bench_sheet_html(
     dry_material_sg = (
         float(recipe_dry_sg) if recipe_dry_sg is not None else DEFAULT_DRY_MATERIAL_SG
     )
-    water_g = water_to_add_for_target_sg(
-        total_grams(rows), target_sg, dry_material_sg
-    )
+    dry_batch_g = total_grams(rows)
+    water_g = water_to_add_for_target_sg(dry_batch_g, target_sg, dry_material_sg)
     if water_g is not None:
         material_rows.append(
             "<tr>"
@@ -211,6 +213,10 @@ def bench_sheet_html(
             f"at {dry_source}. "
             "Confirm with a weighed sample once mixed.</p>"
         )
+    elif dry_batch_g > 0:
+        limit_note = target_sg_limit_note(target_sg, dry_material_sg)
+        if limit_note is not None:
+            water_note = f"<p class='chem'>{limit_note}</p>"
 
     firing_rows = []
     for test in firing_tests:

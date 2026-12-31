@@ -2593,7 +2593,8 @@ target SG, or how much water if the SG is above, using the same dry-material
 SG model and the same "confirm with a weighed sample" note. The target SG
 (starts at 1.45) and the dry-material SG (starts at 2.5) can be set on the
 form; a target SG at or above the dry-material SG shows a note instead of a
-top-up. When a top-up is offered, **Record top-up** adds the added weight to
+top-up, and the bench sheet and bench mode show the same limit note instead
+of the Water to add row. When a top-up is offered, **Record top-up** adds the added weight to
 the amount left, sets the SG to the target, and appends a dated line with the
 amount added to the notes; **Save changes** stores it. Each bucket stores its
 own target SG (schema 22), and each recipe stores its own dry-material SG
@@ -2605,7 +2606,7 @@ Saving it without changing the target SG keeps it without a target SG of its
 own, so the bench sheet and bench mode keep using its recorded SG; changing
 the target SG saves it as the bucket's target.
 
-All 5942 automated checks pass across 97 suites.
+All 5944 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 
