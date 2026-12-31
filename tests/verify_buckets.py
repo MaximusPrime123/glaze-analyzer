@@ -26,6 +26,7 @@ from core.buckets import (
     add_bucket,
     apply_top_up,
     bucket_choice_label,
+    bucket_estimate_sg,
     delete_bucket,
     latest_bucket,
     list_buckets_for_recipe,
@@ -301,9 +302,15 @@ def run_core_checks() -> None:
         Bucket(recipe_id=other_id, mixed_on="2026-11-20", batch_grams=800, grams_left=300)
     )
     check(
-        "the picker line says when a bucket has no SG and uses 1.45",
-        "no SG (1.45 default)" in blank_choice,
+        "the picker line names the default target SG when a bucket has no SG",
+        "default target SG 1.45" in blank_choice,
         blank_choice,
+    )
+    estimate_sg, estimate_source = bucket_estimate_sg(target_choice_bucket)
+    check(
+        "the bucket estimate helper returns the target SG and its source",
+        estimate_sg == 1.355 and estimate_source == "target SG",
+        f"{estimate_sg}, {estimate_source}",
     )
     older_sheet = bench_sheet_html(label_recipe, [], bucket=older)
     check(

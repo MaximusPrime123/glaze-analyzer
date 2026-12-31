@@ -2608,7 +2608,7 @@ SG of its own, so the bench sheet and bench mode keep using its recorded SG,
 or 1.45 when no SG is recorded; changing the target SG saves it as the
 bucket's target.
 
-All 5947 automated checks pass across 97 suites.
+All 5948 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 

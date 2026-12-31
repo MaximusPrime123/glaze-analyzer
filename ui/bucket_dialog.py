@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.buckets import Bucket, add_bucket, apply_top_up, update_bucket
+from core.buckets import Bucket, add_bucket, apply_top_up, bucket_estimate_sg, update_bucket
 from core.models import get_recipe, list_recipes, set_recipe_dry_material_sg
 from core.specific_gravity import (
     DEFAULT_DRY_MATERIAL_SG,
@@ -113,10 +113,7 @@ class BucketDialog(QDialog):
 
         initial_target = DEFAULT_TARGET_SG
         if existing_bucket is not None:
-            if existing_bucket.target_sg is not None:
-                initial_target = existing_bucket.target_sg
-            elif existing_bucket.specific_gravity is not None:
-                initial_target = existing_bucket.specific_gravity
+            initial_target, _source = bucket_estimate_sg(existing_bucket)
         elif settings is not None:
             initial_target = settings.bucket_target_sg()
         self.target_sg_spin = QDoubleSpinBox(self)

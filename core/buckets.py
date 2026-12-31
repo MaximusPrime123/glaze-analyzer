@@ -128,21 +128,37 @@ def bucket_sheet_label(bucket: Bucket) -> str:
     return " \u00b7 ".join(parts) or "mix date not recorded"
 
 
+BUCKET_SG_DEFAULT_SOURCE = "default target SG"
+
+
+def bucket_estimate_sg(
+    bucket: Optional[Bucket], default: float = DEFAULT_TARGET_SG
+) -> tuple[float, str]:
+    """The SG for a bucket's Water to add estimate, and its source label.
+
+    A bucket's own target SG wins, then its recorded SG, then `default`.
+    The source is "target SG", "recorded SG" or BUCKET_SG_DEFAULT_SOURCE.
+    """
+    if bucket is not None:
+        if bucket.target_sg is not None:
+            return float(bucket.target_sg), "target SG"
+        if bucket.specific_gravity is not None:
+            return float(bucket.specific_gravity), "recorded SG"
+    return float(default), BUCKET_SG_DEFAULT_SOURCE
+
+
 def bucket_choice_label(bucket: Bucket) -> str:
     """One line for a picker list: the sheet label, then the measurements.
 
     Two buckets of the same glaze differ by date first, then by batch size.
-    The target SG leads when it is set because it sets the Water to add
-    estimate; the recorded SG and amount left follow so the right bucket is
-    easy to recognise.
+    The estimate SG comes first so the bucket that sets the Water to add
+    estimate is easy to pick; the recorded SG and amount left follow.
     """
     parts = [bucket_sheet_label(bucket)]
-    if bucket.target_sg is not None:
-        parts.append(f"target SG {bucket.target_sg:g}")
-    if bucket.specific_gravity is not None:
+    estimate_sg, estimate_source = bucket_estimate_sg(bucket)
+    parts.append(f"{estimate_source} {estimate_sg:g}")
+    if bucket.specific_gravity is not None and bucket.target_sg is not None:
         parts.append(f"recorded SG {bucket.specific_gravity:g}")
-    if bucket.target_sg is None and bucket.specific_gravity is None:
-        parts.append(f"no SG ({DEFAULT_TARGET_SG:g} default)")
     if bucket.grams_left is not None:
         parts.append(f"{bucket.grams_left:,.0f} g left")
     return " \u00b7 ".join(parts)

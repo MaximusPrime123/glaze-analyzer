@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Optional
 
-from core.buckets import bucket_sheet_label
+from core.buckets import bucket_estimate_sg, bucket_sheet_label
 from core.layering import LAYER_ORDER_LABELS, layer_chemistry_text, layer_coats_text
 from core.print_html import pad_cells
 from core.specific_gravity import (
@@ -175,17 +175,7 @@ def bench_sheet_html(
             f"<td class='num'>{row.weight_g:,.2f} g</td>"
             "</tr>"
         )
-    bucket_sg = getattr(bucket, "specific_gravity", None)
-    bucket_target_sg = getattr(bucket, "target_sg", None)
-    if bucket_target_sg is not None:
-        target_sg = float(bucket_target_sg)
-        sg_source = "this bucket's target SG"
-    elif bucket_sg is not None:
-        target_sg = float(bucket_sg)
-        sg_source = "this bucket's SG"
-    else:
-        target_sg = DEFAULT_TARGET_SG
-        sg_source = "the default target SG"
+    target_sg, sg_source = bucket_estimate_sg(bucket)
     recipe_dry_sg = getattr(recipe, "dry_material_sg", None)
     dry_material_sg = (
         float(recipe_dry_sg) if recipe_dry_sg is not None else DEFAULT_DRY_MATERIAL_SG

@@ -50,6 +50,7 @@ import ui.recipe_editor as recipe_editor
 from core import phone_import
 from core.buckets import Bucket, add_bucket, bucket_choice_label, delete_bucket, list_buckets_for_recipe
 from core.database import init_db
+from core.specific_gravity import DEFAULT_TARGET_SG
 from core.library_health import (
     DUPLICATE_MATERIALS,
     LOW_STOCK,
@@ -2025,7 +2026,7 @@ def main() -> int:
         check(
             "bench mode skips the bucket question when no bucket has an SG",
             skip_bench is not None
-            and skip_bench.target_sg is None
+            and skip_bench.target_sg == DEFAULT_TARGET_SG
             and skip_bench.bucket_label is None,
             (
                 f"{skip_bench.target_sg} / {skip_bench.bucket_label}"

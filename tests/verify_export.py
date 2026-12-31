@@ -229,7 +229,7 @@ def run() -> bool:
     )
     check(
         "the water estimate names the SG and dry-material SG it uses",
-        "SG 1.45" in doc and "dry-material SG of 2.5" in doc,
+        "default target SG 1.45" in doc and "dry-material SG of 2.5" in doc,
     )
     bucket_rows = bench_sheet_rows(percent_recipe, materials, 2000.0)
     bucket_doc = bench_sheet_html(
@@ -242,7 +242,7 @@ def run() -> bool:
         "a bucket's recorded SG sets the sheet's water estimate",
         bucket_water is not None
         and f"{bucket_water:,.1f} g" in bucket_doc
-        and "SG 1.42" in bucket_doc,
+        and "recorded SG 1.42" in bucket_doc,
         str(bucket_water),
     )
     dry_recipe = make_recipe([make_item(1, 40.0), make_item(2, 60.0)], batch=2000.0)
@@ -274,7 +274,7 @@ def run() -> bool:
     )
     check(
         "the sheet note names the bucket's target SG",
-        "this bucket's target SG 1.5" in target_doc,
+        "target SG 1.5" in target_doc,
     )
     check(
         "a recipe with no materials gets no water row",
