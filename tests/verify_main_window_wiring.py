@@ -1955,6 +1955,13 @@ def main() -> int:
             and "1,000 g batch" in bench.bucket_label,
             str(bench.bucket_label) if bench is not None else "no dialog",
         )
+        check(
+            "bench mode bucket line names the target SG value",
+            bench is not None
+            and bench.bucket_label is not None
+            and f"target SG {chosen_bucket.target_sg:g}" in bench.bucket_label,
+            str(bench.bucket_label) if bench is not None else "no dialog",
+        )
         main_window_module.BenchModeDialog = _BenchRecorder
         try:
             with patch(
@@ -1971,6 +1978,13 @@ def main() -> int:
             fallback_bench is not None
             and fallback_bench.target_sg == newest_bucket.specific_gravity,
             str(fallback_bench.target_sg) if fallback_bench is not None else "no dialog",
+        )
+        check(
+            "bench mode bucket line names the recorded SG value",
+            fallback_bench is not None
+            and fallback_bench.bucket_label is not None
+            and f"recorded SG {newest_bucket.specific_gravity:g}" in fallback_bench.bucket_label,
+            str(fallback_bench.bucket_label) if fallback_bench is not None else "no dialog",
         )
         opened = len(_BenchRecorder.created)
         main_window_module.BenchModeDialog = _BenchRecorder

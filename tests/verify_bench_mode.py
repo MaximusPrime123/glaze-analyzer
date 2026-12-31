@@ -217,7 +217,7 @@ def run() -> bool:
     )
     bucket_dialog = make_dialog(
         target_sg=1.42,
-        bucket_label="mixed 2026-12-28 · 1,000 g batch",
+        bucket_label="mixed 2026-12-28 · 1,000 g batch · target SG 1.42",
     )
     bucket_water = water_to_add_for_target_sg(830.0, 1.42, DEFAULT_DRY_MATERIAL_SG)
     bucket_found = water_row(bucket_dialog)
@@ -229,10 +229,11 @@ def run() -> bool:
         str(bucket_found),
     )
     check(
-        "the chosen bucket's mix date and batch are shown",
+        "the chosen bucket's mix date, batch and SG value are shown",
         bucket_dialog.bucket_label.isVisibleTo(bucket_dialog)
         and "mixed 2026-12-28" in bucket_dialog.bucket_label.text()
-        and "1,000 g batch" in bucket_dialog.bucket_label.text(),
+        and "1,000 g batch" in bucket_dialog.bucket_label.text()
+        and "target SG 1.42" in bucket_dialog.bucket_label.text(),
         bucket_dialog.bucket_label.text(),
     )
     bucket_dialog.close()

@@ -123,15 +123,15 @@ class BenchModeDialog(QDialog):
             batch_weight_g=editor.target_batch_weight_grams(),
             target_sg=bucket_sg_or_none,
             dry_material_sg=recipe.dry_material_sg,
-            bucket_label="mixed 2026-12-28 · 1,000 g batch",
+            bucket_label="mixed 2026-12-28 · 1,000 g batch · target SG 1.5",
         )
 
     `target_sg` is the SG the water row is estimated for; None uses
     DEFAULT_TARGET_SG (the same 1.45 the batch-from-volume dialog starts on).
     `dry_material_sg` is the recipe's saved dry-material SG; None uses the
     average DEFAULT_DRY_MATERIAL_SG, as the bench sheet does. `bucket_label`
-    is the chosen bucket's mix date and batch; it is shown under the header
-    when the bucket's SG sets the estimate.
+    is the chosen bucket's mix date, batch and SG value with its source; it
+    is shown under the header when the bucket's SG sets the estimate.
 
     Rows with no amount or no name are skipped: there is nothing to weigh, and
     a row of zeroes would only pad the tick count.

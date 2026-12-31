@@ -392,7 +392,8 @@ Three ways, depending on where you are:
    buckets with a target or recorded SG, it asks which one you are weighing
    for. If none has one, it skips the question and uses 1.45.
    When a bucket's target or recorded SG sets the estimate, the window shows
-   that bucket's mix date and batch under the heading.
+   that bucket's mix date and batch under the heading, with the SG value and
+   whether it is the bucket's target SG or recorded SG.
    A **Water to add** line below the dry materials estimates the water for the
    batch at SG 1.45, or at the current bucket's target SG when one is set
    (otherwise the bucket's recorded SG). It uses the recipe's saved

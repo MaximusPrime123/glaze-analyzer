@@ -1784,13 +1784,16 @@ class MainWindow(QMainWindow):
                     bucket, ok = self._choose_bucket(recipe, "Use for which bucket?")
                     if not ok:
                         return
+                sg_source = None
                 if bucket is not None:
                     if bucket.target_sg is not None:
                         target_sg = float(bucket.target_sg)
+                        sg_source = f"target SG {target_sg:g}"
                     elif bucket.specific_gravity is not None:
                         target_sg = float(bucket.specific_gravity)
-                    if target_sg is not None:
-                        bucket_label = bucket_sheet_label(bucket)
+                        sg_source = f"recorded SG {target_sg:g}"
+                    if sg_source is not None:
+                        bucket_label = f"{bucket_sheet_label(bucket)} \u00b7 {sg_source}"
         BenchModeDialog(
             self.editor.name_edit.text().strip() or "Untitled recipe",
             self.editor.target_cone_edit.text().strip(),
