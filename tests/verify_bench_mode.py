@@ -60,7 +60,7 @@ def rows_percent() -> list[RowState]:
     ]
 
 
-def make_dialog(rows=None, unit=PERCENT, batch=1000.0, target_sg=None) -> BenchModeDialog:
+def make_dialog(rows=None, unit=PERCENT, batch=1000.0, target_sg=None, dry_material_sg=None) -> BenchModeDialog:
     return BenchModeDialog(
         recipe_name="Cone 6 Clear",
         cone="cone 6",
@@ -68,6 +68,7 @@ def make_dialog(rows=None, unit=PERCENT, batch=1000.0, target_sg=None) -> BenchM
         amount_unit=unit,
         batch_weight_g=batch,
         target_sg=target_sg,
+        dry_material_sg=dry_material_sg,
     )
 
 
@@ -219,6 +220,22 @@ def run() -> bool:
         str(bucket_found),
     )
     bucket_dialog.close()
+    dry_dialog = make_dialog(dry_material_sg=2.0)
+    dry_water = water_to_add_for_target_sg(830.0, DEFAULT_TARGET_SG, 2.0)
+    dry_found = water_row(dry_dialog)
+    check(
+        "a recipe's saved dry-material SG sets the water row and note",
+        dry_found is not None
+        and dry_found[1] == format_grams(dry_water)
+        and "this recipe's dry-material SG of 2" in dry_dialog.water_note.text(),
+        str(dry_found),
+    )
+    check(
+        "a recipe's saved dry-material SG changes the estimate from the average",
+        dry_found is not None and dry_found[1] != format_grams(default_water),
+        f"{dry_found} vs {format_grams(default_water)}",
+    )
+    dry_dialog.close()
 
     print("== grams recipe ==")
     grams_rows = [

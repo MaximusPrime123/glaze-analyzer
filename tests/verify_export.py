@@ -245,6 +245,21 @@ def run() -> bool:
         and "SG 1.42" in bucket_doc,
         str(bucket_water),
     )
+    dry_recipe = make_recipe([make_item(1, 40.0), make_item(2, 60.0)], batch=2000.0)
+    dry_recipe.dry_material_sg = 2.0
+    dry_doc = bench_sheet_html(dry_recipe, rows)
+    dry_water = water_to_add_for_target_sg(total_grams(rows), DEFAULT_TARGET_SG, 2.0)
+    check(
+        "a recipe's saved dry-material SG sets the sheet's water estimate",
+        dry_water is not None
+        and f"{dry_water:,.1f} g" in dry_doc
+        and f"{sheet_water:,.1f} g" not in dry_doc,
+        f"{dry_water} vs {sheet_water}",
+    )
+    check(
+        "the sheet names the recipe's dry-material SG when it is saved",
+        "this recipe's dry-material SG of 2" in dry_doc and "average dry-material SG" not in dry_doc,
+    )
     check(
         "a recipe with no materials gets no water row",
         "Water to add" not in bench_sheet_html(percent_recipe, []),

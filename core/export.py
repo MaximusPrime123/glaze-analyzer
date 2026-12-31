@@ -129,9 +129,10 @@ def bench_sheet_html(
     material with its stored amount and the grams to weigh, the notes, and the
     test-firing history. When the recipe has dry materials it adds a Water to
     add row, estimated for the bucket's SG when recorded (otherwise
-    DEFAULT_TARGET_SG) at an average dry-material SG. Every user-supplied
-    string is escaped, so a note or material name containing markup is shown
-    as text rather than rendered.
+    DEFAULT_TARGET_SG) at the recipe's saved dry-material SG when set
+    (otherwise DEFAULT_DRY_MATERIAL_SG). Every user-supplied string is
+    escaped, so a note or material name containing markup is shown as text
+    rather than rendered.
 
     `layer_details` maps a firing test id to a core.layering.LayeredChemistry,
     so a fired layered tile prints its two glazes, coats, order and combined
@@ -173,8 +174,12 @@ def bench_sheet_html(
         )
     bucket_sg = getattr(bucket, "specific_gravity", None)
     target_sg = float(bucket_sg) if bucket_sg is not None else DEFAULT_TARGET_SG
+    recipe_dry_sg = getattr(recipe, "dry_material_sg", None)
+    dry_material_sg = (
+        float(recipe_dry_sg) if recipe_dry_sg is not None else DEFAULT_DRY_MATERIAL_SG
+    )
     water_g = water_to_add_for_target_sg(
-        total_grams(rows), target_sg, DEFAULT_DRY_MATERIAL_SG
+        total_grams(rows), target_sg, dry_material_sg
     )
     if water_g is not None:
         material_rows.append(
@@ -189,9 +194,13 @@ def bench_sheet_html(
     water_note = ""
     if water_g is not None:
         sg_source = "this bucket's SG" if bucket_sg is not None else "the default target SG"
+        if recipe_dry_sg is not None:
+            dry_source = f"this recipe's dry-material SG of {dry_material_sg:g}"
+        else:
+            dry_source = f"an average dry-material SG of {dry_material_sg:g}"
         water_note = (
             f"<p class='chem'>Water to add is an estimate for {sg_source} {target_sg:g}, "
-            f"at an average dry-material SG of {DEFAULT_DRY_MATERIAL_SG:g}. "
+            f"at {dry_source}. "
             "Confirm with a weighed sample once mixed.</p>"
         )
 

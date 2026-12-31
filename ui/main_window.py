@@ -1755,10 +1755,14 @@ class MainWindow(QMainWindow):
             )
             return
         target_sg = None
+        dry_material_sg = None
         if self.current_recipe_id is not None:
             bucket = latest_bucket(self.conn, self.current_recipe_id)
             if bucket is not None and bucket.specific_gravity is not None:
                 target_sg = float(bucket.specific_gravity)
+            recipe = get_recipe(self.conn, self.current_recipe_id)
+            if recipe is not None:
+                dry_material_sg = recipe.dry_material_sg
         BenchModeDialog(
             self.editor.name_edit.text().strip() or "Untitled recipe",
             self.editor.target_cone_edit.text().strip(),
@@ -1766,6 +1770,7 @@ class MainWindow(QMainWindow):
             self.editor.amount_unit,
             self.editor.target_batch_weight_grams(),
             target_sg=target_sg,
+            dry_material_sg=dry_material_sg,
             parent=self,
         ).exec()
 

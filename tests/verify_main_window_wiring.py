@@ -74,6 +74,7 @@ from core.models import (
     get_material_by_name,
     get_recipe,
     save_recipe,
+    set_recipe_dry_material_sg,
     set_recipe_hero_photo,
 )
 from core.projects import add_project, set_recipe_project
@@ -1841,18 +1842,20 @@ def main() -> int:
         class _BenchRecorder:
             created: list = []
 
-            def __init__(self, name, cone, rows, unit, grams, target_sg=None, parent=None):
+            def __init__(self, name, cone, rows, unit, grams, target_sg=None, dry_material_sg=None, parent=None):
                 self.name = name
                 self.cone = cone
                 self.rows = list(rows)
                 self.unit = unit
                 self.grams = grams
                 self.target_sg = target_sg
+                self.dry_material_sg = dry_material_sg
                 _BenchRecorder.created.append(self)
 
             def exec(self) -> int:
                 return 1
 
+        set_recipe_dry_material_sg(window.conn, window.current_recipe_id, 2.1)
         original_bench = main_window_module.BenchModeDialog
         main_window_module.BenchModeDialog = _BenchRecorder
         try:
@@ -1871,6 +1874,12 @@ def main() -> int:
             bench is not None and len(bench.rows) == len(window.editor.row_states()),
             str(len(bench.rows)) if bench is not None else "no dialog",
         )
+        check(
+            "bench mode opens with the recipe's saved dry-material SG",
+            bench is not None and bench.dry_material_sg == 2.1,
+            str(bench.dry_material_sg) if bench is not None else "no dialog",
+        )
+        set_recipe_dry_material_sg(window.conn, window.current_recipe_id, None)
 
         # -- Substitute a material: the swap lands in the editor --------------
         class _SwappedRow:

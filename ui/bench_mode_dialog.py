@@ -122,10 +122,13 @@ class BenchModeDialog(QDialog):
             amount_unit=editor.amount_unit,
             batch_weight_g=editor.target_batch_weight_grams(),
             target_sg=bucket_sg_or_none,
+            dry_material_sg=recipe.dry_material_sg,
         )
 
     `target_sg` is the SG the water row is estimated for; None uses
     DEFAULT_TARGET_SG (the same 1.45 the batch-from-volume dialog starts on).
+    `dry_material_sg` is the recipe's saved dry-material SG; None uses the
+    average DEFAULT_DRY_MATERIAL_SG, as the bench sheet does.
 
     Rows with no amount or no name are skipped: there is nothing to weigh, and
     a row of zeroes would only pad the tick count.
@@ -139,6 +142,7 @@ class BenchModeDialog(QDialog):
         amount_unit: str,
         batch_weight_g: float,
         target_sg: Optional[float] = None,
+        dry_material_sg: Optional[float] = None,
         parent: Optional[QWidget] = None,
     ):
         super().__init__(parent)
@@ -148,6 +152,10 @@ class BenchModeDialog(QDialog):
         self._amount_unit = amount_unit
         self._batch_weight_g = float(batch_weight_g or 0.0)
         self._target_sg = float(target_sg) if target_sg is not None else DEFAULT_TARGET_SG
+        self._dry_from_recipe = dry_material_sg is not None
+        self._dry_material_sg = (
+            float(dry_material_sg) if dry_material_sg is not None else DEFAULT_DRY_MATERIAL_SG
+        )
         self._display: list[_DisplayRow] = []
         self._divider_row: Optional[int] = None
 
@@ -276,7 +284,7 @@ class BenchModeDialog(QDialog):
 
     def _add_water_row(self) -> None:
         water_g = water_to_add_for_target_sg(
-            self.total_grams(), self._target_sg, DEFAULT_DRY_MATERIAL_SG
+            self.total_grams(), self._target_sg, self._dry_material_sg
         )
         if water_g is None:
             return
@@ -297,10 +305,13 @@ class BenchModeDialog(QDialog):
         weight_item.setFont(QFont("Segoe UI", WEIGHT_POINT_SIZE))
         self.table.setItem(table_row, COL_WEIGHT, weight_item)
 
+        if self._dry_from_recipe:
+            dry_source = f"this recipe's dry-material SG of {self._dry_material_sg:g}"
+        else:
+            dry_source = f"an average dry-material SG of {self._dry_material_sg:g}"
         self.water_note.setText(
-            f"Water to add is an estimate for SG {self._target_sg:g} at an average "
-            f"dry-material SG of {DEFAULT_DRY_MATERIAL_SG:g}; 1 g = 1 mL. "
-            "Confirm with a weighed sample once mixed."
+            f"Water to add is an estimate for SG {self._target_sg:g} at {dry_source}; "
+            "1 g = 1 mL. Confirm with a weighed sample once mixed."
         )
         self.water_note.setVisible(True)
 
