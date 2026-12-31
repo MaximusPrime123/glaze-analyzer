@@ -23,11 +23,13 @@ Defaults that mirror a core constant are imported from it, so changing
 
 from __future__ import annotations
 
+import math
 from typing import Optional
 
 from PySide6.QtCore import QByteArray, QSettings
 
 from core.backup import BACKUP_KEEP, BACKUP_STALE_DAYS
+from core.specific_gravity import DEFAULT_DRY_MATERIAL_SG, DEFAULT_TARGET_SG
 
 # Matches the QApplication names set in main.py; QSettings needs an
 # organization to have a stable scope on Windows and macOS.
@@ -54,6 +56,8 @@ KEY_DEFAULT_UNIT = "editor/default_amount_unit"
 KEY_BACKUP_KEEP = "backup/keep"
 KEY_BACKUP_STALE_DAYS = "backup/stale_days"
 KEY_DRAFT_AUTOSAVE = "editor/draft_autosave_seconds"
+KEY_BUCKET_TARGET_SG = "buckets/target_sg"
+KEY_BUCKET_DRY_MATERIAL_SG = "buckets/dry_material_sg"
 
 OWNED_KEYS: tuple[str, ...] = (
     KEY_GEOMETRY,
@@ -67,6 +71,8 @@ OWNED_KEYS: tuple[str, ...] = (
     KEY_BACKUP_KEEP,
     KEY_BACKUP_STALE_DAYS,
     KEY_DRAFT_AUTOSAVE,
+    KEY_BUCKET_TARGET_SG,
+    KEY_BUCKET_DRY_MATERIAL_SG,
 )
 
 # Bounds are generous but real: a retention of 0 would delete the copy that
@@ -79,12 +85,27 @@ MIN_DRAFT_SECONDS = 1
 MAX_DRAFT_SECONDS = 60
 # The Compare Recipes page shows three entries side by side at most.
 MAX_COMPARISON_IDS = 3
+# The bucket window's top-up spin boxes use these same bounds.
+MIN_TARGET_SG = 1.01
+MAX_TARGET_SG = 3.0
+MIN_DRY_MATERIAL_SG = 1.5
+MAX_DRY_MATERIAL_SG = 4.0
 
 
 def _clamped_int(value, default: int, low: int, high: int) -> int:
     try:
         number = int(value)
     except (TypeError, ValueError):
+        return default
+    return max(low, min(high, number))
+
+
+def _clamped_float(value, default: float, low: float, high: float) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(number):
         return default
     return max(low, min(high, number))
 
@@ -262,6 +283,42 @@ class AppSettings:
 
     def draft_autosave_ms(self) -> int:
         return self.draft_autosave_seconds() * 1000
+
+    # -- bucket top-up values ------------------------------------------------
+    def bucket_target_sg(self) -> float:
+        """The target SG last saved in the bucket window."""
+        return _clamped_float(
+            self._settings.value(KEY_BUCKET_TARGET_SG, DEFAULT_TARGET_SG),
+            DEFAULT_TARGET_SG,
+            MIN_TARGET_SG,
+            MAX_TARGET_SG,
+        )
+
+    def set_bucket_target_sg(self, target_sg: float) -> None:
+        self._settings.setValue(
+            KEY_BUCKET_TARGET_SG,
+            _clamped_float(target_sg, DEFAULT_TARGET_SG, MIN_TARGET_SG, MAX_TARGET_SG),
+        )
+
+    def bucket_dry_material_sg(self) -> float:
+        """The dry-material SG last saved in the bucket window."""
+        return _clamped_float(
+            self._settings.value(KEY_BUCKET_DRY_MATERIAL_SG, DEFAULT_DRY_MATERIAL_SG),
+            DEFAULT_DRY_MATERIAL_SG,
+            MIN_DRY_MATERIAL_SG,
+            MAX_DRY_MATERIAL_SG,
+        )
+
+    def set_bucket_dry_material_sg(self, dry_material_sg: float) -> None:
+        self._settings.setValue(
+            KEY_BUCKET_DRY_MATERIAL_SG,
+            _clamped_float(
+                dry_material_sg,
+                DEFAULT_DRY_MATERIAL_SG,
+                MIN_DRY_MATERIAL_SG,
+                MAX_DRY_MATERIAL_SG,
+            ),
+        )
 
     # -- backups -------------------------------------------------------------
     def backup_keep(self) -> int:

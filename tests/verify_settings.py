@@ -23,6 +23,7 @@ from PySide6.QtCore import QSettings
 from PySide6.QtWidgets import QApplication, QWidget
 
 from core.backup import BACKUP_KEEP, BACKUP_STALE_DAYS
+from core.specific_gravity import DEFAULT_DRY_MATERIAL_SG, DEFAULT_TARGET_SG
 from ui.preferences_dialog import PreferencesDialog
 from ui.recipe_editor import DRAFT_DEBOUNCE_MS
 from ui.settings import (
@@ -79,6 +80,12 @@ try:
     check("there is no saved geometry yet", settings.geometry() is None, str(settings.geometry()))
     check("no compare recipes are remembered yet", settings.comparison_recipe_ids() == [], str(settings.comparison_recipe_ids()))
     check("no compare clay bodies are remembered yet", settings.comparison_clay_body_ids() == [], str(settings.comparison_clay_body_ids()))
+    check(
+        "the bucket top-up SG values default to the top-up model",
+        settings.bucket_target_sg() == DEFAULT_TARGET_SG
+        and settings.bucket_dry_material_sg() == DEFAULT_DRY_MATERIAL_SG,
+        f"{settings.bucket_target_sg()}, {settings.bucket_dry_material_sg()}",
+    )
 
     print("== values round-trip through the settings file ==")
     settings.set_last_recipe_id(42)
@@ -88,6 +95,8 @@ try:
     settings.set_backup_stale_days(14)
     settings.set_draft_autosave_seconds(5)
     settings.set_remember_last_recipe(False)
+    settings.set_bucket_target_sg(1.50)
+    settings.set_bucket_dry_material_sg(2.0)
     settings.set_comparison_recipe_ids([42, 7, 3])
     settings.set_comparison_clay_body_ids([9, 4])
     settings.sync()
@@ -100,6 +109,11 @@ try:
     check("staleness survives a reopen", reopened.backup_stale_days() == 14, str(reopened.backup_stale_days()))
     check("the autosave interval survives a reopen", reopened.draft_autosave_seconds() == 5, str(reopened.draft_autosave_seconds()))
     check("the remember toggle survives a reopen", reopened.remember_last_recipe() is False, "")
+    check(
+        "the bucket top-up SG values survive a reopen",
+        reopened.bucket_target_sg() == 1.5 and reopened.bucket_dry_material_sg() == 2.0,
+        f"{reopened.bucket_target_sg()}, {reopened.bucket_dry_material_sg()}",
+    )
     check("the ticked compare recipes survive a reopen", reopened.comparison_recipe_ids() == [42, 7, 3], str(reopened.comparison_recipe_ids()))
     check("the ticked compare clay bodies survive a reopen", reopened.comparison_clay_body_ids() == [9, 4], str(reopened.comparison_clay_body_ids()))
     check(
@@ -129,6 +143,32 @@ try:
     check("a negative recipe id reads as none", reopened.last_recipe_id() is None, str(reopened.last_recipe_id()))
     reopened.settings.setValue("session/last_tab", -2)
     check("a negative tab index reads as the first tab", reopened.last_tab() == 0, str(reopened.last_tab()))
+    reopened.settings.setValue("buckets/target_sg", 9)
+    check("an unreachable bucket target SG is capped", reopened.bucket_target_sg() == 3.0, str(reopened.bucket_target_sg()))
+    reopened.settings.setValue("buckets/target_sg", "not a number")
+    check(
+        "a non-number bucket target SG falls back to the default",
+        reopened.bucket_target_sg() == DEFAULT_TARGET_SG,
+        str(reopened.bucket_target_sg()),
+    )
+    reopened.settings.setValue("buckets/target_sg", "nan")
+    check(
+        "a NaN bucket target SG falls back to the default",
+        reopened.bucket_target_sg() == DEFAULT_TARGET_SG,
+        str(reopened.bucket_target_sg()),
+    )
+    reopened.settings.setValue("buckets/dry_material_sg", 0)
+    check(
+        "a tiny dry-material SG is raised to the minimum",
+        reopened.bucket_dry_material_sg() == 1.5,
+        str(reopened.bucket_dry_material_sg()),
+    )
+    reopened.settings.setValue("buckets/dry_material_sg", 99)
+    check(
+        "an absurd dry-material SG is capped",
+        reopened.bucket_dry_material_sg() == 4.0,
+        str(reopened.bucket_dry_material_sg()),
+    )
     reopened.settings.setValue("session/remember_last_recipe", "false")
     check("a string 'false' reads as off", reopened.remember_last_recipe() is False, "")
     reopened.settings.setValue("session/remember_last_recipe", "true")
@@ -190,6 +230,12 @@ try:
     check("reset restores staleness", reopened.backup_stale_days() == BACKUP_STALE_DAYS, str(reopened.backup_stale_days()))
     check("reset restores the autosave interval", reopened.draft_autosave_seconds() == DEFAULT_DRAFT_AUTOSAVE_SECONDS, "")
     check("reset restores the remember toggle", reopened.remember_last_recipe() is True, "")
+    check(
+        "reset restores the bucket top-up SG values",
+        reopened.bucket_target_sg() == DEFAULT_TARGET_SG
+        and reopened.bucket_dry_material_sg() == DEFAULT_DRY_MATERIAL_SG,
+        f"{reopened.bucket_target_sg()}, {reopened.bucket_dry_material_sg()}",
+    )
     check("reset clears the compare recipes", reopened.comparison_recipe_ids() == [], str(reopened.comparison_recipe_ids()))
     check("reset clears the compare clay bodies", reopened.comparison_clay_body_ids() == [], str(reopened.comparison_clay_body_ids()))
     check("reset drops the geometry", reopened.geometry() is None, "")

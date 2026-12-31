@@ -430,10 +430,12 @@ When a bucket has a measured SG and an amount left, the bucket window shows a
 top-up line as you type. If the SG is below the target SG, it says how many
 grams of dry material to add. If the SG is above, it says how many grams (and
 mL) of water to add. It takes the amount left as the weight of mixed slurry in
-the bucket. The window starts with a target SG of 1.45 and an average
-dry-material SG of 2.5, and you can change both on the form. If the target SG
-is at or above the dry-material SG, the window says so and shows no top-up.
-Treat it as a starting point and confirm with a weighed sample.
+the bucket. The window starts with the last target SG and dry-material SG you
+saved; at first these are 1.45 and an average dry-material SG of 2.5. You can
+change both on the form, and they are remembered when you save the bucket. If
+the target SG is at or above the dry-material SG, the window says so and
+shows no top-up. Treat it as a starting point and confirm with a weighed
+sample.
 
 After you add the dry material or water, click **Record top-up**. The window
 sets the SG to the target SG, adds the added weight to the amount left,

@@ -37,6 +37,13 @@ from core.specific_gravity import (
     top_up_for_target_sg,
 )
 from ui.error_reporting import report_write_failure
+from ui.settings import (
+    MAX_DRY_MATERIAL_SG,
+    MAX_TARGET_SG,
+    MIN_DRY_MATERIAL_SG,
+    MIN_TARGET_SG,
+    AppSettings,
+)
 
 
 def _number(text: str) -> Optional[float]:
@@ -60,10 +67,17 @@ def _amount(value: float) -> str:
 
 
 class BucketDialog(QDialog):
-    def __init__(self, conn, existing_bucket: Optional[Bucket] = None, parent: Optional[QWidget] = None):
+    def __init__(
+        self,
+        conn,
+        existing_bucket: Optional[Bucket] = None,
+        parent: Optional[QWidget] = None,
+        settings: Optional[AppSettings] = None,
+    ):
         super().__init__(parent)
         self._conn = conn
         self._existing = existing_bucket
+        self._settings = settings
         self.saved_bucket: Optional[Bucket] = None
 
         self.setWindowTitle("Edit Bucket" if existing_bucket else "New Bucket")
@@ -98,17 +112,21 @@ class BucketDialog(QDialog):
         self.left_edit.setPlaceholderText("e.g. 1200 (blank = not measured)")
 
         self.target_sg_spin = QDoubleSpinBox(self)
-        self.target_sg_spin.setRange(1.01, 3.0)
+        self.target_sg_spin.setRange(MIN_TARGET_SG, MAX_TARGET_SG)
         self.target_sg_spin.setDecimals(3)
         self.target_sg_spin.setSingleStep(0.01)
-        self.target_sg_spin.setValue(DEFAULT_TARGET_SG)
+        self.target_sg_spin.setValue(
+            settings.bucket_target_sg() if settings is not None else DEFAULT_TARGET_SG
+        )
         self.target_sg_spin.valueChanged.connect(self._update_topup)
 
         self.dry_material_sg_spin = QDoubleSpinBox(self)
-        self.dry_material_sg_spin.setRange(1.5, 4.0)
+        self.dry_material_sg_spin.setRange(MIN_DRY_MATERIAL_SG, MAX_DRY_MATERIAL_SG)
         self.dry_material_sg_spin.setDecimals(2)
         self.dry_material_sg_spin.setSingleStep(0.05)
-        self.dry_material_sg_spin.setValue(DEFAULT_DRY_MATERIAL_SG)
+        self.dry_material_sg_spin.setValue(
+            settings.bucket_dry_material_sg() if settings is not None else DEFAULT_DRY_MATERIAL_SG
+        )
         self.dry_material_sg_spin.valueChanged.connect(self._update_topup)
 
         self.notes_edit = QTextEdit(self)
@@ -277,5 +295,9 @@ class BucketDialog(QDialog):
             report_write_failure(self, "Couldn't save the bucket", exc)
             return
 
+        if self._settings is not None:
+            self._settings.set_bucket_target_sg(self.target_sg_spin.value())
+            self._settings.set_bucket_dry_material_sg(self.dry_material_sg_spin.value())
+            self._settings.sync()
         self.saved_bucket = bucket
         self.accept()

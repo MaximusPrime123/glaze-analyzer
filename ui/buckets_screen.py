@@ -27,6 +27,7 @@ from core.buckets import Bucket, delete_bucket, list_buckets, remaining_percent
 from core.models import list_recipes
 from ui.bucket_dialog import BucketDialog
 from ui.error_reporting import report_write_failure
+from ui.settings import AppSettings
 from ui.table_cells import compact_table, tooltip_cells
 
 COL_RECIPE = 0
@@ -43,9 +44,15 @@ COL_NOTES = 8
 class BucketsScreen(QWidget):
     changed = Signal()
 
-    def __init__(self, conn, parent: Optional[QWidget] = None):
+    def __init__(
+        self,
+        conn,
+        parent: Optional[QWidget] = None,
+        settings: Optional[AppSettings] = None,
+    ):
         super().__init__(parent)
         self._conn = conn
+        self._settings = settings
 
         self.add_button = QPushButton("+ New bucket…", self)
         self.add_button.clicked.connect(self._on_add_clicked)
@@ -135,7 +142,7 @@ class BucketsScreen(QWidget):
         tooltip_cells(self.table)
 
     def _on_add_clicked(self) -> None:
-        dialog = BucketDialog(self._conn, parent=self)
+        dialog = BucketDialog(self._conn, parent=self, settings=self._settings)
         if dialog.exec() and dialog.saved_bucket is not None:
             self.refresh()
             self.changed.emit()
@@ -144,7 +151,9 @@ class BucketsScreen(QWidget):
         existing = next((b for b in list_buckets(self._conn) if b.id == bucket_id), None)
         if existing is None:
             return  # deleted from under us -- nothing to edit
-        dialog = BucketDialog(self._conn, existing_bucket=existing, parent=self)
+        dialog = BucketDialog(
+            self._conn, existing_bucket=existing, parent=self, settings=self._settings
+        )
         if dialog.exec() and dialog.saved_bucket is not None:
             self.refresh()
             self.changed.emit()

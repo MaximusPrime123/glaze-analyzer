@@ -295,10 +295,12 @@ def run_core_checks() -> None:
 
 def run_ui_checks() -> None:
     try:
+        from PySide6.QtCore import QSettings
         from PySide6.QtWidgets import QApplication
 
         from ui.bucket_dialog import BucketDialog
         from ui.buckets_screen import BucketsScreen
+        from ui.settings import AppSettings
     except Exception as exc:  # pragma: no cover - Qt missing in a bare environment
         check("the bucket tab imports", False, str(exc))
         return
@@ -505,6 +507,52 @@ def run_ui_checks() -> None:
         custom_dialog.topup_label.text(),
     )
     custom_dialog.close()
+
+    print("== remembered target SG and dry-material SG ==")
+    prefs = AppSettings(
+        QSettings(
+            str(Path(tempfile.mkdtemp(prefix="glaze_buckets_prefs_")) / "prefs.ini"),
+            QSettings.Format.IniFormat,
+        )
+    )
+    remember_id = add_bucket(
+        conn,
+        Bucket(recipe_id=recipe_id, mixed_on="2026-12-05", batch_grams=4000, specific_gravity=1.42, grams_left=1000),
+    )
+    remember_bucket = next(b for b in list_buckets(conn) if b.id == remember_id)
+    picker = BucketDialog(conn, existing_bucket=remember_bucket, settings=prefs)
+    picker.target_sg_spin.setValue(1.5)
+    picker.dry_material_sg_spin.setValue(2.0)
+    picker.record_button.click()
+    picker._on_accept()
+    check(
+        "saving a bucket remembers the target SG and dry-material SG",
+        prefs.bucket_target_sg() == 1.5 and prefs.bucket_dry_material_sg() == 2.0,
+        f"{prefs.bucket_target_sg()}, {prefs.bucket_dry_material_sg()}",
+    )
+    topped_bucket = next(b for b in list_buckets(conn) if b.id == remember_id)
+    reopened = BucketDialog(conn, existing_bucket=topped_bucket, settings=prefs)
+    check(
+        "reopening a bucket shows the remembered target SG and dry-material SG",
+        reopened.target_sg_spin.value() == 1.5 and reopened.dry_material_sg_spin.value() == 2.0,
+        f"{reopened.target_sg_spin.value()}, {reopened.dry_material_sg_spin.value()}",
+    )
+    check(
+        "a bucket topped to the remembered target needs no top-up",
+        "no top-up needed" in reopened.topup_label.text()
+        and "SG 1.5" in reopened.topup_label.text()
+        and "too high" not in reopened.topup_label.text()
+        and "too low" not in reopened.topup_label.text()
+        and not reopened.record_button.isVisibleTo(reopened),
+        reopened.topup_label.text(),
+    )
+    reopened.target_sg_spin.setValue(1.6)
+    reopened.reject()
+    check(
+        "closing a bucket window without saving does not change the remembered values",
+        prefs.bucket_target_sg() == 1.5 and prefs.bucket_dry_material_sg() == 2.0,
+        f"{prefs.bucket_target_sg()}, {prefs.bucket_dry_material_sg()}",
+    )
 
 
 def main() -> int:

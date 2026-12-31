@@ -399,7 +399,7 @@ class MainWindow(QMainWindow):
         # Buckets of mixed glaze: what is in them and how much is left. They
         # follow the recipe list (a bucket names a recipe), so a save or delete
         # refreshes this tab with the rest (see _refresh_library_views).
-        self.buckets_screen = BucketsScreen(self.conn, self)
+        self.buckets_screen = BucketsScreen(self.conn, self, settings=self.settings)
 
         self.recipe_comparison_screen = RecipeComparisonScreen(
             self.conn, self.cache, self, settings=self.settings

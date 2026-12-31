@@ -42,6 +42,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+import shiboken6
+
 from core.inventory_ledger import record_movement, record_purchase
 from core.models import list_materials, upsert_inventory
 from support import seeded_conn
@@ -163,10 +165,7 @@ def main() -> int:
             focus_order(preferences.unit_combo, expected_order) == expected_order,
             str([w.accessibleName() for w in focus_order(preferences.unit_combo, expected_order)]),
         )
-        # Read the label links last. With this Qt build, asking a label for its
-        # buddy after the focus chain has been walked leaves PySide holding a
-        # stale pointer, and the interpreter then crashes as it exits; the
-        # same checks in this order do not.
+        # Read the label links.
         for label, widget in list(fields.items())[:4]:
             check(
                 f"the {label} control has a visible label wired to it",
@@ -194,7 +193,11 @@ def main() -> int:
             "" if box is None else "no button box",
         )
     finally:
-        preferences.deleteLater()
+        # Delete the C++ dialog now, while the QApplication is still alive.
+        # deleteLater never runs without an event loop, and the dialog and its
+        # child widgets sit in Python signal cycles, so the wrappers would be
+        # collected after the QApplication is gone and crash on exit.
+        shiboken6.delete(preferences)
 
     print()
     print("== the stock history dialog ==")
@@ -246,7 +249,7 @@ def main() -> int:
             and bool((close_button.accessibleName() or "").strip()),
             "" if close_button is None else close_button.accessibleName(),
         )
-        history.deleteLater()
+        shiboken6.delete(history)
 
         # A colour alone would hide the difference from a screen reader, so the
         # mismatched case has to say so in the text as well.
@@ -258,7 +261,7 @@ def main() -> int:
             text.startswith("Needs a look:") and "no recorded reason" in text,
             text,
         )
-        mismatch.deleteLater()
+        shiboken6.delete(mismatch)
     finally:
         conn.close()
 
