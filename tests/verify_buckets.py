@@ -405,6 +405,7 @@ def run_ui_checks() -> None:
         batch_grams=4000,
         specific_gravity=1.42,
         grams_left=1000,
+        target_sg=1.45,
     )
     hint_dialog = BucketDialog(conn, existing_bucket=measured)
     check(
@@ -459,7 +460,7 @@ def run_ui_checks() -> None:
     print("== recording a top-up in the bucket dialog ==")
     stored_id = add_bucket(
         conn,
-        Bucket(recipe_id=recipe_id, mixed_on="2026-12-03", batch_grams=4000, specific_gravity=1.5, grams_left=1000),
+        Bucket(recipe_id=recipe_id, mixed_on="2026-12-03", batch_grams=4000, specific_gravity=1.5, grams_left=1000, target_sg=1.45),
     )
     stored = next(b for b in list_buckets(conn) if b.id == stored_id)
     record_dialog = BucketDialog(conn, existing_bucket=stored)
@@ -582,6 +583,55 @@ def run_ui_checks() -> None:
         f"{prefs.bucket_target_sg()}, {get_recipe(conn, recipe_id).dry_material_sg}",
     )
 
+    print("== an old bucket without its own target keeps its recorded SG ==")
+    old_id = add_bucket(
+        conn,
+        Bucket(recipe_id=recipe_id, mixed_on="2026-12-08", batch_grams=4000, specific_gravity=1.42, grams_left=1000),
+    )
+    old_dialog = BucketDialog(
+        conn,
+        existing_bucket=next(b for b in list_buckets(conn) if b.id == old_id),
+        settings=prefs,
+    )
+    check(
+        "an old bucket's target SG starts at its recorded SG",
+        old_dialog.target_sg_spin.value() == 1.42
+        and "no top-up needed" in old_dialog.topup_label.text(),
+        f"{old_dialog.target_sg_spin.value()}, {old_dialog.topup_label.text()}",
+    )
+    old_dialog.notes_edit.setPlainText("moved to the shelf")
+    old_dialog._on_accept()
+    old_saved = next(b for b in list_buckets(conn) if b.id == old_id)
+    check(
+        "saving an old bucket without a target SG keeps its target empty",
+        old_saved.target_sg is None
+        and old_saved.specific_gravity == 1.42
+        and old_saved.notes == "moved to the shelf"
+        and prefs.bucket_target_sg() == 1.5,
+        f"{old_saved.target_sg}, {old_saved.specific_gravity}, {prefs.bucket_target_sg()}",
+    )
+    old_record_dialog = BucketDialog(conn, existing_bucket=old_saved, settings=prefs)
+    old_record_dialog.sg_edit.setText("1.45")
+    old_record_dialog.record_button.click()
+    old_record_dialog._on_accept()
+    old_recorded = next(b for b in list_buckets(conn) if b.id == old_id)
+    check(
+        "recording a top-up on an old bucket keeps its own target SG empty",
+        old_recorded.target_sg is None
+        and old_recorded.specific_gravity == 1.42
+        and "topped up" in old_recorded.notes,
+        f"{old_recorded.target_sg}, {old_recorded.specific_gravity}, {old_recorded.notes}",
+    )
+    old_target_dialog = BucketDialog(conn, existing_bucket=old_recorded, settings=prefs)
+    old_target_dialog.target_sg_spin.setValue(1.48)
+    old_target_dialog._on_accept()
+    old_target_saved = next(b for b in list_buckets(conn) if b.id == old_id)
+    check(
+        "changing the target SG on an old bucket saves it as the bucket's target",
+        old_target_saved.target_sg == 1.48 and prefs.bucket_target_sg() == 1.48,
+        f"{old_target_saved.target_sg}, {prefs.bucket_target_sg()}",
+    )
+
     print("== each bucket keeps its own target SG ==")
     a_id = add_bucket(
         conn,
@@ -619,8 +669,8 @@ def run_ui_checks() -> None:
         settings=prefs,
     )
     check(
-        "a bucket without a saved target SG uses the app-wide target",
-        old_style.target_sg_spin.value() == 1.4,
+        "a bucket without a saved target SG uses its recorded SG",
+        old_style.target_sg_spin.value() == 1.42,
         str(old_style.target_sg_spin.value()),
     )
 
@@ -628,7 +678,7 @@ def run_ui_checks() -> None:
     shino_id = add_recipe(conn, Recipe(id=None, name="Shino", target_cone="cone 10", notes=""))
     shino_bucket_id = add_bucket(
         conn,
-        Bucket(recipe_id=shino_id, mixed_on="2026-12-09", batch_grams=4000, specific_gravity=1.50, grams_left=1000),
+        Bucket(recipe_id=shino_id, mixed_on="2026-12-09", batch_grams=4000, specific_gravity=1.50, grams_left=1000, target_sg=1.4),
     )
     shino_dialog = BucketDialog(
         conn,

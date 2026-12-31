@@ -113,6 +113,8 @@ class BucketDialog(QDialog):
         initial_target = DEFAULT_TARGET_SG
         if existing_bucket is not None and existing_bucket.target_sg is not None:
             initial_target = existing_bucket.target_sg
+        elif existing_bucket is not None and existing_bucket.specific_gravity is not None:
+            initial_target = existing_bucket.specific_gravity
         elif settings is not None:
             initial_target = settings.bucket_target_sg()
         self.target_sg_spin = QDoubleSpinBox(self)
@@ -120,7 +122,8 @@ class BucketDialog(QDialog):
         self.target_sg_spin.setDecimals(3)
         self.target_sg_spin.setSingleStep(0.01)
         self.target_sg_spin.setValue(initial_target)
-        self.target_sg_spin.valueChanged.connect(self._update_topup)
+        self._target_changed = False
+        self.target_sg_spin.valueChanged.connect(self._on_target_changed)
 
         self.dry_material_sg_spin = QDoubleSpinBox(self)
         self.dry_material_sg_spin.setRange(MIN_DRY_MATERIAL_SG, MAX_DRY_MATERIAL_SG)
@@ -202,6 +205,10 @@ class BucketDialog(QDialog):
     def _on_recipe_changed(self, *_args) -> None:
         self.dry_material_sg_spin.setValue(self._recipe_dry_sg(self.recipe_combo.currentData()))
 
+    def _on_target_changed(self, *_args) -> None:
+        self._target_changed = True
+        self._update_topup()
+
     def _hide_topup(self) -> None:
         self.topup_label.setVisible(False)
         self.record_button.setVisible(False)
@@ -258,6 +265,14 @@ class BucketDialog(QDialog):
 
     def _bucket_from_form(self) -> Bucket:
         """The bucket the form shows now. Raises ValueError for non-numbers."""
+        target_sg = self.target_sg_spin.value()
+        if (
+            self._existing is not None
+            and self._existing.target_sg is None
+            and not self._target_changed
+        ):
+            # Keep an old bucket without its own target SG on its recorded SG.
+            target_sg = None
         return Bucket(
             id=self._existing.id if self._existing else None,
             recipe_id=self.recipe_combo.currentData(),
@@ -265,7 +280,7 @@ class BucketDialog(QDialog):
             batch_grams=_number(self.batch_edit.text()),
             specific_gravity=_number(self.sg_edit.text()),
             grams_left=_number(self.left_edit.text()),
-            target_sg=self.target_sg_spin.value(),
+            target_sg=target_sg,
             notes=self.notes_edit.toPlainText().strip(),
         )
 
@@ -279,7 +294,9 @@ class BucketDialog(QDialog):
             return
         try:
             updated = apply_top_up(
-                bucket, dry_material_sg=self.dry_material_sg_spin.value()
+                bucket,
+                target_sg=self.target_sg_spin.value(),
+                dry_material_sg=self.dry_material_sg_spin.value(),
             )
         except ValueError as exc:
             self._show_error(str(exc))
@@ -315,8 +332,8 @@ class BucketDialog(QDialog):
             report_write_failure(self, "Couldn't save the bucket", exc)
             return
 
-        if self._settings is not None:
-            self._settings.set_bucket_target_sg(self.target_sg_spin.value())
+        if self._settings is not None and bucket.target_sg is not None:
+            self._settings.set_bucket_target_sg(bucket.target_sg)
             self._settings.sync()
         self.saved_bucket = bucket
         self.accept()

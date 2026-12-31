@@ -2596,10 +2596,15 @@ top-up. When a top-up is offered, **Record top-up** adds the added weight to
 the amount left, sets the SG to the target, and appends a dated line with the
 amount added to the notes; **Save changes** stores it. Each bucket stores its
 own target SG (schema 22), and each recipe stores its own dry-material SG
-(schema 23). The last target SG (the starting value for a new bucket and for
-buckets saved before the column existed) is saved in settings.
+(schema 23). The last target SG is saved in settings as the starting value
+for a new bucket and for an old bucket with no recorded SG. When a bucket
+saved before the column existed has no target SG of its own, the window
+starts at its recorded SG (or the last target SG when no SG is recorded).
+Saving it without changing the target SG keeps it without a target SG of its
+own, so the bench sheet and bench mode keep using its recorded SG; changing
+the target SG saves it as the bucket's target.
 
-All 5936 automated checks pass across 97 suites.
+All 5940 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 
