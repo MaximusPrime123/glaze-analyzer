@@ -318,7 +318,7 @@ If you choose **Don't save** when you close the window, the program drops the
 draft and does not offer it again.
 
 **Duplicate** copies the recipe and nothing else: no firing history, no photos.
-The copy gets a name ending in `(copy)`.
+The copy gets a name ending in `(copy)`. It keeps the recipe's dry-material SG.
 
 **Delete** asks first, and removes the recipe's firing tests, revisions and
 attached photos with it. Its whole photo folder goes, including Lookbook
@@ -391,15 +391,16 @@ Three ways, depending on where you are:
    recipe, bench mode shows an amber block at the top. If the recipe has several
    buckets, it asks which one you are weighing for.
    A **Water to add** line below the dry materials estimates the water for the
-   batch at SG 1.45, or at the current bucket's SG when one is recorded. It
-   uses the recipe's saved dry-material SG when there is one, otherwise an
-   average of 2.5. It is not ticked off in the progress.
+   batch at SG 1.45, or at the current bucket's target SG when one is set
+   (otherwise the bucket's recorded SG). It uses the recipe's saved
+   dry-material SG when there is one, otherwise an average of 2.5. It is not
+   ticked off in the progress.
 3. **The bench sheet printed from File → Export recipe sheet…** A paper list
    with the same numbers, plus tags, notes and the firing history. It also
-   lists **Water to add** after the materials, using the bucket's SG when one is
-   recorded (otherwise 1.45) and the recipe's saved dry-material SG when there
-   is one (otherwise an average of 2.5). Treat it as a starting estimate and
-   confirm with a weighed sample.
+   lists **Water to add** after the materials, using the bucket's target SG when
+   one is set, otherwise its recorded SG, otherwise 1.45, and the recipe's
+   saved dry-material SG when there is one (otherwise an average of 2.5). Treat
+   it as a starting estimate and confirm with a weighed sample.
 
 **Subtract this batch from inventory** (Inventory & Shopping List tab). When you
 have actually mixed, this button takes the grams out of stock and writes a stock

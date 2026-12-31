@@ -2577,11 +2577,12 @@ batch weight in grams so the Weight (g) column shows how much of each material
 to weigh out. It uses the same model as the Specific Gravity window, shows the
 dry weight and water to add before you accept, and is off in Grams mode. The
 printed bench sheet and bench mode now show **Water to add** after the dry
-materials, estimated with the same model (the bucket's SG when recorded,
-otherwise 1.45, and the recipe's saved dry-material SG when set, otherwise the
-average 2.5). The recipe editor has a **Dry material SG** field (blank uses the
+materials, estimated with the same model (the bucket's target SG when set,
+otherwise its recorded SG, otherwise 1.45, and the recipe's saved dry-material
+SG when set, otherwise the average 2.5). The recipe editor has a **Dry material SG** field (blank uses the
 average 2.5) so a recipe with no bucket can set its own value; saving stores it
-on the recipe. Bench mode asks which bucket to use when the recipe has several,
+on the recipe. Duplicating a recipe copies its dry-material SG to the new
+recipe. Bench mode asks which bucket to use when the recipe has several,
 as the bench sheet does. The New/Edit Bucket
 window now gives top-up help as you type: when a measured SG and an amount
 left are entered, it says how much dry material to add if the SG is below the
@@ -2596,7 +2597,7 @@ own target SG (schema 22), and each recipe stores its own dry-material SG
 (schema 23). The last target SG (the starting value for a new bucket and for
 buckets saved before the column existed) is saved in settings.
 
-All 5928 automated checks pass across 97 suites.
+All 5932 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 

@@ -237,6 +237,7 @@ def run() -> bool:
             models.get_recipe(conn, recipe_id).tags,
         )
 
+        models.set_recipe_dry_material_sg(conn, recipe_id, 2.1)
         copy_id = models.duplicate_recipe(conn, recipe_id)
         original = models.get_recipe(conn, recipe_id)
         copy = models.get_recipe(conn, copy_id)
@@ -247,6 +248,11 @@ def run() -> bool:
             == sorted((i.material_id, i.amount) for i in original.items),
         )
         check("the copy carries the tags", copy.tags == original.tags)
+        check(
+            "the copy carries the dry-material SG",
+            copy.dry_material_sg == 2.1,
+            str(copy.dry_material_sg),
+        )
         check("the copy is a different recipe", copy.id != original.id)
 
         second_copy = models.duplicate_recipe(conn, recipe_id)

@@ -1774,8 +1774,11 @@ class MainWindow(QMainWindow):
                 bucket, ok = self._choose_bucket(recipe, "Use for which bucket?")
                 if not ok:
                     return
-                if bucket is not None and bucket.specific_gravity is not None:
-                    target_sg = float(bucket.specific_gravity)
+                if bucket is not None:
+                    if bucket.target_sg is not None:
+                        target_sg = float(bucket.target_sg)
+                    elif bucket.specific_gravity is not None:
+                        target_sg = float(bucket.specific_gravity)
         BenchModeDialog(
             self.editor.name_edit.text().strip() or "Untitled recipe",
             self.editor.target_cone_edit.text().strip(),

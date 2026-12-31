@@ -744,7 +744,10 @@ def duplicate_recipe(
         batch_weight_unit=source.batch_weight_unit,
         tags=source.tags,
     )
-    return save_recipe(conn, copy, items)
+    new_id = save_recipe(conn, copy, items)
+    if source.dry_material_sg is not None:
+        set_recipe_dry_material_sg(conn, new_id, source.dry_material_sg)
+    return new_id
 
 
 def set_inventory_quantities(

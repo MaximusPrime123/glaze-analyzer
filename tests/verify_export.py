@@ -260,6 +260,22 @@ def run() -> bool:
         "the sheet names the recipe's dry-material SG when it is saved",
         "this recipe's dry-material SG of 2" in dry_doc and "average dry-material SG" not in dry_doc,
     )
+    target_bucket = Bucket(specific_gravity=1.42, target_sg=1.50)
+    target_doc = bench_sheet_html(percent_recipe, bucket_rows, bucket=target_bucket)
+    target_water = water_to_add_for_target_sg(
+        total_grams(bucket_rows), 1.50, DEFAULT_DRY_MATERIAL_SG
+    )
+    check(
+        "a bucket's target SG sets the sheet's water estimate before its measured SG",
+        target_water is not None
+        and f"{target_water:,.1f} g" in target_doc
+        and f"{bucket_water:,.1f} g" not in target_doc,
+        f"{target_water} vs {bucket_water}",
+    )
+    check(
+        "the sheet note names the bucket's target SG",
+        "this bucket's target SG 1.5" in target_doc,
+    )
     check(
         "a recipe with no materials gets no water row",
         "Water to add" not in bench_sheet_html(percent_recipe, []),

@@ -1864,6 +1864,7 @@ def main() -> int:
                     batch_grams=1000,
                     specific_gravity=1.41,
                     grams_left=600,
+                    target_sg=1.35,
                 ),
             ),
             add_bucket(
@@ -1883,6 +1884,11 @@ def main() -> int:
             b
             for b in list_buckets_for_recipe(window.conn, window.current_recipe_id)
             if b.id == bench_bucket_ids[0]
+        )
+        newest_bucket = next(
+            b
+            for b in list_buckets_for_recipe(window.conn, window.current_recipe_id)
+            if b.id == bench_bucket_ids[1]
         )
         check(
             "the bench mode test picked a bucket that is not the newest",
@@ -1936,9 +1942,26 @@ def main() -> int:
             str(bench.dry_material_sg) if bench is not None else "no dialog",
         )
         check(
-            "bench mode asks which bucket and uses that bucket's SG",
-            bench is not None and bench.target_sg == chosen_bucket.specific_gravity,
+            "bench mode asks which bucket and uses that bucket's target SG",
+            bench is not None and bench.target_sg == chosen_bucket.target_sg,
             str(bench.target_sg) if bench is not None else "no dialog",
+        )
+        main_window_module.BenchModeDialog = _BenchRecorder
+        try:
+            with patch(
+                "ui.main_window.QInputDialog.getItem",
+                return_value=(bucket_choice_label(newest_bucket), True),
+            ):
+                if tool_actions["Bench mode…"] is not None:
+                    tool_actions["Bench mode…"].trigger()
+        finally:
+            main_window_module.BenchModeDialog = original_bench
+        fallback_bench = _BenchRecorder.created[-1] if _BenchRecorder.created else None
+        check(
+            "bench mode falls back to the bucket's measured SG when it has no target SG",
+            fallback_bench is not None
+            and fallback_bench.target_sg == newest_bucket.specific_gravity,
+            str(fallback_bench.target_sg) if fallback_bench is not None else "no dialog",
         )
         opened = len(_BenchRecorder.created)
         main_window_module.BenchModeDialog = _BenchRecorder

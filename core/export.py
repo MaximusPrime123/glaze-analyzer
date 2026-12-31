@@ -128,11 +128,11 @@ def bench_sheet_html(
     Prints the recipe's own fields (name, cone, batch as entered), every
     material with its stored amount and the grams to weigh, the notes, and the
     test-firing history. When the recipe has dry materials it adds a Water to
-    add row, estimated for the bucket's SG when recorded (otherwise
-    DEFAULT_TARGET_SG) at the recipe's saved dry-material SG when set
-    (otherwise DEFAULT_DRY_MATERIAL_SG). Every user-supplied string is
-    escaped, so a note or material name containing markup is shown as text
-    rather than rendered.
+    add row, estimated for the bucket's target SG when set, otherwise its
+    recorded SG, otherwise DEFAULT_TARGET_SG, at the recipe's saved
+    dry-material SG when set (otherwise DEFAULT_DRY_MATERIAL_SG). Every
+    user-supplied string is escaped, so a note or material name containing
+    markup is shown as text rather than rendered.
 
     `layer_details` maps a firing test id to a core.layering.LayeredChemistry,
     so a fired layered tile prints its two glazes, coats, order and combined
@@ -173,7 +173,16 @@ def bench_sheet_html(
             "</tr>"
         )
     bucket_sg = getattr(bucket, "specific_gravity", None)
-    target_sg = float(bucket_sg) if bucket_sg is not None else DEFAULT_TARGET_SG
+    bucket_target_sg = getattr(bucket, "target_sg", None)
+    if bucket_target_sg is not None:
+        target_sg = float(bucket_target_sg)
+        sg_source = "this bucket's target SG"
+    elif bucket_sg is not None:
+        target_sg = float(bucket_sg)
+        sg_source = "this bucket's SG"
+    else:
+        target_sg = DEFAULT_TARGET_SG
+        sg_source = "the default target SG"
     recipe_dry_sg = getattr(recipe, "dry_material_sg", None)
     dry_material_sg = (
         float(recipe_dry_sg) if recipe_dry_sg is not None else DEFAULT_DRY_MATERIAL_SG
@@ -193,7 +202,6 @@ def bench_sheet_html(
         material_rows.append("<tr><td colspan='3' class='empty'>No materials in this recipe.</td></tr>")
     water_note = ""
     if water_g is not None:
-        sg_source = "this bucket's SG" if bucket_sg is not None else "the default target SG"
         if recipe_dry_sg is not None:
             dry_source = f"this recipe's dry-material SG of {dry_material_sg:g}"
         else:
