@@ -1432,13 +1432,15 @@ class MainWindow(QMainWindow):
             return None
         return recipe
 
-    def _choose_bucket(self, recipe) -> tuple[Optional[Bucket], bool]:
-        """Which bucket a label or sheet describes: (bucket, may_continue).
+    def _choose_bucket(
+        self, recipe, question: str = "Print for which one?"
+    ) -> tuple[Optional[Bucket], bool]:
+        """Which bucket a label, sheet or bench session describes: (bucket, may_continue).
 
-        No record means None and the page prints as it always did. One record
-        is used without asking. Several records are a real choice -- "the
-        newest" is a guess when two buckets of one glaze are in the studio --
-        so the user picks, and cancelling stops the print.
+        No record means None and the caller uses no bucket. One record is used
+        without asking. Several records are a real choice -- "the newest" is a
+        guess when two buckets of one glaze are in the studio -- so the user
+        picks, and cancelling stops the action.
         """
         buckets = list_buckets_for_recipe(self.conn, recipe.id)
         if not buckets:
@@ -1449,7 +1451,7 @@ class MainWindow(QMainWindow):
         choice, ok = QInputDialog.getItem(
             self,
             "Which bucket?",
-            f"{recipe.name} is in {len(buckets)} buckets. Print for which one?",
+            f"{recipe.name} is in {len(buckets)} buckets. {question}",
             labels,
             0,
             False,
@@ -1757,12 +1759,14 @@ class MainWindow(QMainWindow):
         target_sg = None
         dry_material_sg = None
         if self.current_recipe_id is not None:
-            bucket = latest_bucket(self.conn, self.current_recipe_id)
-            if bucket is not None and bucket.specific_gravity is not None:
-                target_sg = float(bucket.specific_gravity)
             recipe = get_recipe(self.conn, self.current_recipe_id)
             if recipe is not None:
                 dry_material_sg = recipe.dry_material_sg
+                bucket, ok = self._choose_bucket(recipe, "Use for which bucket?")
+                if not ok:
+                    return
+                if bucket is not None and bucket.specific_gravity is not None:
+                    target_sg = float(bucket.specific_gravity)
         BenchModeDialog(
             self.editor.name_edit.text().strip() or "Untitled recipe",
             self.editor.target_cone_edit.text().strip(),

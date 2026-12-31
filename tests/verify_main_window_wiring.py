@@ -48,7 +48,7 @@ import ui.firing_history_panel as firing_history_panel_module
 import ui.main_window as main_window_module
 import ui.recipe_editor as recipe_editor
 from core import phone_import
-from core.buckets import Bucket, add_bucket, bucket_choice_label, list_buckets_for_recipe
+from core.buckets import Bucket, add_bucket, bucket_choice_label, delete_bucket, list_buckets_for_recipe
 from core.database import init_db
 from core.library_health import (
     DUPLICATE_MATERIALS,
@@ -1855,12 +1855,51 @@ def main() -> int:
             def exec(self) -> int:
                 return 1
 
+        bench_bucket_ids = [
+            add_bucket(
+                window.conn,
+                Bucket(
+                    recipe_id=window.current_recipe_id,
+                    mixed_on="2031-01-01",
+                    batch_grams=1000,
+                    specific_gravity=1.41,
+                    grams_left=600,
+                ),
+            ),
+            add_bucket(
+                window.conn,
+                Bucket(
+                    recipe_id=window.current_recipe_id,
+                    mixed_on="2031-01-02",
+                    batch_grams=1000,
+                    specific_gravity=1.29,
+                    grams_left=500,
+                ),
+            ),
+        ]
+        # The older of the two added buckets, so the check would fail if
+        # bench mode just used the newest bucket's SG.
+        chosen_bucket = next(
+            b
+            for b in list_buckets_for_recipe(window.conn, window.current_recipe_id)
+            if b.id == bench_bucket_ids[0]
+        )
+        check(
+            "the bench mode test picked a bucket that is not the newest",
+            chosen_bucket.id
+            != list_buckets_for_recipe(window.conn, window.current_recipe_id)[0].id,
+            str(chosen_bucket.id),
+        )
         set_recipe_dry_material_sg(window.conn, window.current_recipe_id, 2.1)
         original_bench = main_window_module.BenchModeDialog
         main_window_module.BenchModeDialog = _BenchRecorder
         try:
-            if tool_actions["Bench mode…"] is not None:
-                tool_actions["Bench mode…"].trigger()
+            with patch(
+                "ui.main_window.QInputDialog.getItem",
+                return_value=(bucket_choice_label(chosen_bucket), True),
+            ):
+                if tool_actions["Bench mode…"] is not None:
+                    tool_actions["Bench mode…"].trigger()
         finally:
             main_window_module.BenchModeDialog = original_bench
         bench = _BenchRecorder.created[-1] if _BenchRecorder.created else None
@@ -1879,6 +1918,26 @@ def main() -> int:
             bench is not None and bench.dry_material_sg == 2.1,
             str(bench.dry_material_sg) if bench is not None else "no dialog",
         )
+        check(
+            "bench mode asks which bucket and uses that bucket's SG",
+            bench is not None and bench.target_sg == chosen_bucket.specific_gravity,
+            str(bench.target_sg) if bench is not None else "no dialog",
+        )
+        opened = len(_BenchRecorder.created)
+        main_window_module.BenchModeDialog = _BenchRecorder
+        try:
+            with patch("ui.main_window.QInputDialog.getItem", return_value=("", False)):
+                if tool_actions["Bench mode…"] is not None:
+                    tool_actions["Bench mode…"].trigger()
+        finally:
+            main_window_module.BenchModeDialog = original_bench
+        check(
+            "cancelling the bucket question does not open bench mode",
+            len(_BenchRecorder.created) == opened,
+            str(len(_BenchRecorder.created)),
+        )
+        for bucket_id in bench_bucket_ids:
+            delete_bucket(window.conn, bucket_id)
         set_recipe_dry_material_sg(window.conn, window.current_recipe_id, None)
 
         # -- Substitute a material: the swap lands in the editor --------------

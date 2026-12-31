@@ -2579,7 +2579,8 @@ dry weight and water to add before you accept, and is off in Grams mode. The
 printed bench sheet and bench mode now show **Water to add** after the dry
 materials, estimated with the same model (the bucket's SG when recorded,
 otherwise 1.45, and the recipe's saved dry-material SG when set, otherwise the
-average 2.5). The New/Edit Bucket
+average 2.5). Bench mode asks which bucket to use when the recipe has several,
+as the bench sheet does. The New/Edit Bucket
 window now gives top-up help as you type: when a measured SG and an amount
 left are entered, it says how much dry material to add if the SG is below the
 target SG, or how much water if the SG is above, using the same dry-material
@@ -2593,7 +2594,7 @@ own target SG (schema 22), and each recipe stores its own dry-material SG
 (schema 23). The last target SG (the starting value for a new bucket and for
 buckets saved before the column existed) is saved in settings.
 
-All 5922 automated checks pass across 97 suites.
+All 5925 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 
