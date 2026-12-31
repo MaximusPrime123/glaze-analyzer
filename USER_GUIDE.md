@@ -448,14 +448,15 @@ grams of dry material to add. If the SG is above, it says how many grams (and
 mL) of water to add. It takes the amount left as the weight of mixed slurry in
 the bucket. Each bucket keeps its own target SG, and each recipe keeps its own
 dry-material SG. The window starts with that bucket's target SG, or with its
-recorded SG for an old bucket that has no target SG of its own (or with the
-last target SG you saved when no SG is recorded; 1.45 at first). It also
+recorded SG for an old bucket that has no target SG of its own (or 1.45 when
+no SG is recorded). It also
 starts with the dry-material SG saved for the recipe (an average of 2.5 at
 first). You can change both on the form, and they are saved when you save the
 bucket.
 An old bucket with no target SG of its own that you save without changing the
 target SG stays without one, so the bench sheet and bench mode keep using its
-recorded SG. If you change the target SG, the bucket saves it as its own
+recorded SG (or 1.45 when no SG is recorded). If you change the target SG, the
+bucket saves it as its own
 target SG. You can also set the recipe's dry-material
 SG in the recipe editor. If the
 target SG is at or above the dry-material SG, the window says so and shows no

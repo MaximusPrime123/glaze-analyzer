@@ -112,10 +112,11 @@ class BucketDialog(QDialog):
         self.left_edit.setPlaceholderText("e.g. 1200 (blank = not measured)")
 
         initial_target = DEFAULT_TARGET_SG
-        if existing_bucket is not None and existing_bucket.target_sg is not None:
-            initial_target = existing_bucket.target_sg
-        elif existing_bucket is not None and existing_bucket.specific_gravity is not None:
-            initial_target = existing_bucket.specific_gravity
+        if existing_bucket is not None:
+            if existing_bucket.target_sg is not None:
+                initial_target = existing_bucket.target_sg
+            elif existing_bucket.specific_gravity is not None:
+                initial_target = existing_bucket.specific_gravity
         elif settings is not None:
             initial_target = settings.bucket_target_sg()
         self.target_sg_spin = QDoubleSpinBox(self)

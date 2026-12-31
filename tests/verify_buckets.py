@@ -36,6 +36,7 @@ from core.buckets import (
 from core.database import SCHEMA_VERSION, get_connection
 from core.export import bench_sheet_html, bucket_label_html
 from core.models import Recipe, add_recipe, delete_recipe, get_recipe, set_recipe_dry_material_sg
+from core.specific_gravity import DEFAULT_TARGET_SG
 
 from support import seeded_conn
 
@@ -672,6 +673,16 @@ def run_ui_checks() -> None:
         "a bucket without a saved target SG uses its recorded SG",
         old_style.target_sg_spin.value() == 1.42,
         str(old_style.target_sg_spin.value()),
+    )
+    blank_style = BucketDialog(
+        conn,
+        existing_bucket=Bucket(recipe_id=recipe_id, grams_left=1000),
+        settings=prefs,
+    )
+    check(
+        "an old bucket with no target or recorded SG uses 1.45",
+        blank_style.target_sg_spin.value() == DEFAULT_TARGET_SG,
+        str(blank_style.target_sg_spin.value()),
     )
 
     print("== each recipe keeps its own dry-material SG ==")
