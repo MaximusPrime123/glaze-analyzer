@@ -35,7 +35,7 @@ from core.buckets import (
 )
 from core.database import SCHEMA_VERSION, get_connection
 from core.export import bench_sheet_html, bucket_label_html
-from core.models import Recipe, add_recipe, delete_recipe
+from core.models import Recipe, add_recipe, delete_recipe, get_recipe, set_recipe_dry_material_sg
 
 from support import seeded_conn
 
@@ -81,6 +81,19 @@ def run_core_checks() -> None:
     other_id = add_recipe(
         conn, Recipe(id=None, name="Shino", target_cone="cone 10", notes="")
     )
+    check("a new recipe has no dry-material SG yet", get_recipe(conn, recipe_id).dry_material_sg is None)
+    set_recipe_dry_material_sg(conn, recipe_id, 2.1)
+    check(
+        "a recipe keeps its own dry-material SG",
+        get_recipe(conn, recipe_id).dry_material_sg == 2.1
+        and get_recipe(conn, other_id).dry_material_sg is None,
+        f"{get_recipe(conn, recipe_id).dry_material_sg}, {get_recipe(conn, other_id).dry_material_sg}",
+    )
+    expect_error(
+        "an impossible dry-material SG is refused",
+        lambda: set_recipe_dry_material_sg(conn, recipe_id, 9.0),
+        "dry material sg",
+    )
 
     print("== add, list, update, delete ==")
     bucket = Bucket(
@@ -89,6 +102,7 @@ def run_core_checks() -> None:
         batch_grams=4000,
         specific_gravity=1.42,
         grams_left=1000,
+        target_sg=1.5,
         notes="blue bucket",
     )
     bucket_id = add_bucket(conn, bucket)
@@ -99,19 +113,20 @@ def run_core_checks() -> None:
     saved = buckets[0]
     check(
         "every field comes back",
-        (saved.recipe_id, saved.mixed_on, saved.batch_grams, saved.specific_gravity, saved.grams_left, saved.notes)
-        == (recipe_id, "2026-12-01", 4000.0, 1.42, 1000.0, "blue bucket"),
+        (saved.recipe_id, saved.mixed_on, saved.batch_grams, saved.specific_gravity, saved.grams_left, saved.target_sg, saved.notes)
+        == (recipe_id, "2026-12-01", 4000.0, 1.42, 1000.0, 1.5, "blue bucket"),
         repr(saved),
     )
 
     saved.grams_left = 250
     saved.specific_gravity = 1.45
+    saved.target_sg = 1.48
     update_bucket(conn, saved)
     again = list_buckets(conn)[0]
     check(
         "an update sticks",
-        again.grams_left == 250.0 and again.specific_gravity == 1.45,
-        f"{again.grams_left} g, {again.specific_gravity}",
+        again.grams_left == 250.0 and again.specific_gravity == 1.45 and again.target_sg == 1.48,
+        f"{again.grams_left} g, {again.specific_gravity}, target {again.target_sg}",
     )
 
     print("== rules ==")
@@ -139,6 +154,11 @@ def run_core_checks() -> None:
         "a date that is not a date is refused",
         lambda: add_bucket(conn, Bucket(recipe_id=recipe_id, mixed_on="last tuesday")),
         "date",
+    )
+    expect_error(
+        "an impossible target SG is refused",
+        lambda: add_bucket(conn, Bucket(recipe_id=recipe_id, target_sg=9.0)),
+        "target sg",
     )
     check("a refused bucket is not saved", len(list_buckets(conn)) == 1, str(len(list_buckets(conn))))
 
@@ -180,8 +200,15 @@ def run_core_checks() -> None:
         "apply_top_up uses the given target SG and dry-material SG",
         custom_topped.specific_gravity == 1.5
         and custom_topped.grams_left == 1225.4
+        and custom_topped.target_sg == 1.5
         and custom_topped.notes == "2026-12-30: topped up with about 225 g of dry material, SG 1.42 to 1.5",
         f"{custom_topped.specific_gravity}, {custom_topped.grams_left}, {custom_topped.notes}",
+    )
+    own_target = apply_top_up(Bucket(specific_gravity=1.42, grams_left=1000, target_sg=1.55), on="2026-12-30")
+    check(
+        "apply_top_up defaults to the bucket's own target SG",
+        own_target.specific_gravity == 1.55 and own_target.target_sg == 1.55,
+        f"{own_target.specific_gravity}, {own_target.target_sg}",
     )
     expect_error(
         "a bucket already at the target has no top-up to record",
@@ -526,9 +553,9 @@ def run_ui_checks() -> None:
     picker.record_button.click()
     picker._on_accept()
     check(
-        "saving a bucket remembers the target SG and dry-material SG",
-        prefs.bucket_target_sg() == 1.5 and prefs.bucket_dry_material_sg() == 2.0,
-        f"{prefs.bucket_target_sg()}, {prefs.bucket_dry_material_sg()}",
+        "saving a bucket remembers the target SG and the recipe's dry-material SG",
+        prefs.bucket_target_sg() == 1.5 and get_recipe(conn, recipe_id).dry_material_sg == 2.0,
+        f"{prefs.bucket_target_sg()}, {get_recipe(conn, recipe_id).dry_material_sg}",
     )
     topped_bucket = next(b for b in list_buckets(conn) if b.id == remember_id)
     reopened = BucketDialog(conn, existing_bucket=topped_bucket, settings=prefs)
@@ -547,11 +574,156 @@ def run_ui_checks() -> None:
         reopened.topup_label.text(),
     )
     reopened.target_sg_spin.setValue(1.6)
+    reopened.dry_material_sg_spin.setValue(1.8)
     reopened.reject()
     check(
         "closing a bucket window without saving does not change the remembered values",
-        prefs.bucket_target_sg() == 1.5 and prefs.bucket_dry_material_sg() == 2.0,
-        f"{prefs.bucket_target_sg()}, {prefs.bucket_dry_material_sg()}",
+        prefs.bucket_target_sg() == 1.5 and get_recipe(conn, recipe_id).dry_material_sg == 2.0,
+        f"{prefs.bucket_target_sg()}, {get_recipe(conn, recipe_id).dry_material_sg}",
+    )
+
+    print("== each bucket keeps its own target SG ==")
+    a_id = add_bucket(
+        conn,
+        Bucket(recipe_id=recipe_id, mixed_on="2026-12-06", batch_grams=4000, specific_gravity=1.42, grams_left=1000),
+    )
+    b_id = add_bucket(
+        conn,
+        Bucket(recipe_id=recipe_id, mixed_on="2026-12-07", batch_grams=4000, specific_gravity=1.38, grams_left=1000),
+    )
+    bucket_a = BucketDialog(conn, existing_bucket=next(b for b in list_buckets(conn) if b.id == a_id), settings=prefs)
+    bucket_a.target_sg_spin.setValue(1.55)
+    bucket_a._on_accept()
+    bucket_b = BucketDialog(conn, existing_bucket=next(b for b in list_buckets(conn) if b.id == b_id), settings=prefs)
+    bucket_b.target_sg_spin.setValue(1.4)
+    bucket_b._on_accept()
+    reopened_a = BucketDialog(conn, existing_bucket=next(b for b in list_buckets(conn) if b.id == a_id), settings=prefs)
+    reopened_b = BucketDialog(conn, existing_bucket=next(b for b in list_buckets(conn) if b.id == b_id), settings=prefs)
+    check(
+        "two buckets keep their own target SG when reopened",
+        reopened_a.target_sg_spin.value() == 1.55
+        and reopened_b.target_sg_spin.value() == 1.4
+        and "to reach SG 1.55" in reopened_a.topup_label.text()
+        and "to reach SG 1.4" in reopened_b.topup_label.text(),
+        f"{reopened_a.target_sg_spin.value()}, {reopened_b.target_sg_spin.value()}",
+    )
+    fresh_first = BucketDialog(conn, settings=prefs)
+    check(
+        "a new bucket starts with the last target SG saved",
+        fresh_first.target_sg_spin.value() == 1.4 and prefs.bucket_target_sg() == 1.4,
+        f"{fresh_first.target_sg_spin.value()}, {prefs.bucket_target_sg()}",
+    )
+    old_style = BucketDialog(
+        conn,
+        existing_bucket=Bucket(recipe_id=recipe_id, specific_gravity=1.42, grams_left=1000),
+        settings=prefs,
+    )
+    check(
+        "a bucket without a saved target SG uses the app-wide target",
+        old_style.target_sg_spin.value() == 1.4,
+        str(old_style.target_sg_spin.value()),
+    )
+
+    print("== each recipe keeps its own dry-material SG ==")
+    shino_id = add_recipe(conn, Recipe(id=None, name="Shino", target_cone="cone 10", notes=""))
+    shino_bucket_id = add_bucket(
+        conn,
+        Bucket(recipe_id=shino_id, mixed_on="2026-12-09", batch_grams=4000, specific_gravity=1.50, grams_left=1000),
+    )
+    shino_dialog = BucketDialog(
+        conn,
+        existing_bucket=next(b for b in list_buckets(conn) if b.id == shino_bucket_id),
+        settings=prefs,
+    )
+    check(
+        "a recipe without a saved dry-material SG starts at 2.5",
+        shino_dialog.dry_material_sg_spin.value() == 2.5,
+        str(shino_dialog.dry_material_sg_spin.value()),
+    )
+    shino_dialog.dry_material_sg_spin.setValue(1.8)
+    shino_dialog._on_accept()
+    check(
+        "saving a bucket stores the dry-material SG on its recipe",
+        get_recipe(conn, shino_id).dry_material_sg == 1.8
+        and get_recipe(conn, recipe_id).dry_material_sg == 2.0,
+        f"{get_recipe(conn, shino_id).dry_material_sg}, {get_recipe(conn, recipe_id).dry_material_sg}",
+    )
+    celadon_bucket = BucketDialog(
+        conn,
+        existing_bucket=next(b for b in list_buckets(conn) if b.id == b_id),
+        settings=prefs,
+    )
+    shino_reopened = BucketDialog(
+        conn,
+        existing_bucket=next(b for b in list_buckets(conn) if b.id == shino_bucket_id),
+        settings=prefs,
+    )
+    check(
+        "each recipe's bucket shows its own dry-material SG in the top-up hint",
+        celadon_bucket.dry_material_sg_spin.value() == 2.0
+        and "SG is too low" in celadon_bucket.topup_label.text()
+        and "dry-material SG 2)" in celadon_bucket.topup_label.text()
+        and shino_reopened.dry_material_sg_spin.value() == 1.8
+        and "SG is too high" in shino_reopened.topup_label.text()
+        and "dry-material SG 1.8)" in shino_reopened.topup_label.text(),
+        f"{celadon_bucket.topup_label.text()} | {shino_reopened.topup_label.text()}",
+    )
+    switcher = BucketDialog(conn, settings=prefs)
+    switcher.recipe_combo.setCurrentIndex(switcher.recipe_combo.findData(recipe_id))
+    celadon_dry = switcher.dry_material_sg_spin.value()
+    switcher.recipe_combo.setCurrentIndex(switcher.recipe_combo.findData(shino_id))
+    shino_dry = switcher.dry_material_sg_spin.value()
+    check(
+        "switching the recipe in the bucket window loads that recipe's dry-material SG",
+        celadon_dry == 2.0 and shino_dry == 1.8,
+        f"{celadon_dry}, {shino_dry}",
+    )
+    plain_id = add_recipe(conn, Recipe(id=None, name="Plain Base", target_cone="cone 6", notes=""))
+    plain_bucket_id = add_bucket(
+        conn,
+        Bucket(recipe_id=plain_id, mixed_on="2026-12-10", batch_grams=4000, specific_gravity=1.42, grams_left=1000),
+    )
+    conn.execute("UPDATE recipes SET updated_at = '2000-01-01T00:00:00+00:00' WHERE id = ?", (plain_id,))
+    conn.execute("UPDATE recipes SET updated_at = '2000-01-01T00:00:00+00:00' WHERE id = ?", (recipe_id,))
+    conn.commit()
+    plain_dialog = BucketDialog(
+        conn,
+        existing_bucket=next(b for b in list_buckets(conn) if b.id == plain_bucket_id),
+        settings=prefs,
+    )
+    plain_dialog._on_accept()
+    plain_row = conn.execute(
+        "SELECT dry_material_sg, updated_at FROM recipes WHERE id = ?", (plain_id,)
+    ).fetchone()
+    check(
+        "saving a bucket with the default dry-material SG leaves an unset recipe alone",
+        plain_row["dry_material_sg"] is None and plain_row["updated_at"] == "2000-01-01T00:00:00+00:00",
+        str(dict(plain_row)),
+    )
+    celadon_again = BucketDialog(
+        conn,
+        existing_bucket=next(b for b in list_buckets(conn) if b.id == b_id),
+        settings=prefs,
+    )
+    celadon_again._on_accept()
+    celadon_row = conn.execute(
+        "SELECT dry_material_sg, updated_at FROM recipes WHERE id = ?", (recipe_id,)
+    ).fetchone()
+    check(
+        "saving a bucket without changing the dry-material SG leaves the recipe alone",
+        celadon_row["dry_material_sg"] == 2.0 and celadon_row["updated_at"] == "2000-01-01T00:00:00+00:00",
+        str(dict(celadon_row)),
+    )
+    celadon_again.dry_material_sg_spin.setValue(1.9)
+    celadon_again._on_accept()
+    celadon_changed = conn.execute(
+        "SELECT dry_material_sg, updated_at FROM recipes WHERE id = ?", (recipe_id,)
+    ).fetchone()
+    check(
+        "changing the dry-material SG saves it on the recipe",
+        celadon_changed["dry_material_sg"] == 1.9
+        and celadon_changed["updated_at"] != "2000-01-01T00:00:00+00:00",
+        str(dict(celadon_changed)),
     )
 
 

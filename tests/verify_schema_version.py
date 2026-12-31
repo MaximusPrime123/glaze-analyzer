@@ -105,6 +105,7 @@ def main() -> int:
         check("version is at least 2", SCHEMA_VERSION >= 2)
         recipe_columns = {row[1] for row in fresh.execute("PRAGMA table_info(recipes)")}
         check("lineage/photo columns exist", {"parent_recipe_id", "hero_photo", "mixed_on"} <= recipe_columns)
+        check("the recipe dry-material SG column exists", "dry_material_sg" in recipe_columns, str(recipe_columns))
         firing_columns = {row[1] for row in fresh.execute("PRAGMA table_info(firing_tests)")}
         check(
             "revision/measurement/schedule columns exist",
@@ -113,6 +114,8 @@ def main() -> int:
         )
         clay_body_columns = {row[1] for row in fresh.execute("PRAGMA table_info(clay_bodies)")}
         check("the clay body COE unit column exists", "coe_unit" in clay_body_columns, str(clay_body_columns))
+        bucket_columns = {row[1] for row in fresh.execute("PRAGMA table_info(buckets)")}
+        check("the bucket target SG column exists", "target_sg" in bucket_columns, str(bucket_columns))
     finally:
         fresh.close()
 
@@ -151,6 +154,7 @@ def main() -> int:
         check("new recipe columns take their defaults", recipe_row["amount_unit"] == "percent")
         check("lineage starts empty", recipe_row["parent_recipe_id"] is None)
         check("hero photo starts empty", recipe_row["hero_photo"] == "")
+        check("dry-material SG starts unset", recipe_row["dry_material_sg"] is None, str(recipe_row["dry_material_sg"]))
         firing_row = migrated.execute("SELECT * FROM firing_tests WHERE id = 1").fetchone()
         check("schedule defaults to an empty list", firing_row["schedule_json"] == "[]")
         check("measurements default to unmeasured", firing_row["shrinkage_percent"] is None)
@@ -158,7 +162,48 @@ def main() -> int:
     finally:
         migrated.close()
 
+    print("== an older buckets table gains target_sg ==")
+    old_buckets_path = workdir / "old_buckets.db"
+    old_buckets = sqlite3.connect(old_buckets_path)
+    old_buckets.executescript(LEGACY_SCHEMA)
+    old_buckets.executescript(
+        """
+        CREATE TABLE buckets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            recipe_id INTEGER REFERENCES recipes(id) ON DELETE CASCADE,
+            mixed_on TEXT NOT NULL DEFAULT '',
+            batch_grams REAL,
+            specific_gravity REAL,
+            grams_left REAL,
+            notes TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        INSERT INTO buckets (recipe_id, mixed_on, specific_gravity, grams_left)
+        VALUES (1, '2026-12-01', 1.42, 1000);
+        PRAGMA user_version = 21;
+        """
+    )
+    old_buckets.commit()
+    old_buckets.close()
+    migrated_buckets = get_connection(old_buckets_path)
+    try:
+        columns = {row[1] for row in migrated_buckets.execute("PRAGMA table_info(buckets)")}
+        row = migrated_buckets.execute("SELECT * FROM buckets WHERE id = 1").fetchone()
+        check("the old buckets table gains target_sg", "target_sg" in columns, str(columns))
+        check(
+            "an old bucket keeps its numbers with no target SG",
+            row is not None
+            and row["specific_gravity"] == 1.42
+            and row["grams_left"] == 1000
+            and row["target_sg"] is None,
+            str(None if row is None else dict(row)),
+        )
+    finally:
+        migrated_buckets.close()
+
     print("== migrating twice is harmless ==")
+
     twice = get_connection(legacy_path)
     try:
         check("version still current", schema_version(twice) == SCHEMA_VERSION)

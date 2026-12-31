@@ -29,21 +29,19 @@ from PySide6.QtWidgets import (
 )
 
 from core.buckets import Bucket, add_bucket, apply_top_up, update_bucket
-from core.models import list_recipes
+from core.models import get_recipe, list_recipes, set_recipe_dry_material_sg
 from core.specific_gravity import (
     DEFAULT_DRY_MATERIAL_SG,
     DEFAULT_TARGET_SG,
-    MIN_TOP_UP_G,
-    top_up_for_target_sg,
-)
-from ui.error_reporting import report_write_failure
-from ui.settings import (
     MAX_DRY_MATERIAL_SG,
     MAX_TARGET_SG,
     MIN_DRY_MATERIAL_SG,
     MIN_TARGET_SG,
-    AppSettings,
+    MIN_TOP_UP_G,
+    top_up_for_target_sg,
 )
+from ui.error_reporting import report_write_failure
+from ui.settings import AppSettings
 
 
 def _number(text: str) -> Optional[float]:
@@ -90,6 +88,7 @@ class BucketDialog(QDialog):
             index = self.recipe_combo.findData(existing_bucket.recipe_id)
             if index >= 0:
                 self.recipe_combo.setCurrentIndex(index)
+        self.recipe_combo.currentIndexChanged.connect(self._on_recipe_changed)
 
         self.mixed_edit = QLineEdit(
             existing_bucket.mixed_on if existing_bucket else date.today().isoformat(), self
@@ -111,22 +110,23 @@ class BucketDialog(QDialog):
         )
         self.left_edit.setPlaceholderText("e.g. 1200 (blank = not measured)")
 
+        initial_target = DEFAULT_TARGET_SG
+        if existing_bucket is not None and existing_bucket.target_sg is not None:
+            initial_target = existing_bucket.target_sg
+        elif settings is not None:
+            initial_target = settings.bucket_target_sg()
         self.target_sg_spin = QDoubleSpinBox(self)
         self.target_sg_spin.setRange(MIN_TARGET_SG, MAX_TARGET_SG)
         self.target_sg_spin.setDecimals(3)
         self.target_sg_spin.setSingleStep(0.01)
-        self.target_sg_spin.setValue(
-            settings.bucket_target_sg() if settings is not None else DEFAULT_TARGET_SG
-        )
+        self.target_sg_spin.setValue(initial_target)
         self.target_sg_spin.valueChanged.connect(self._update_topup)
 
         self.dry_material_sg_spin = QDoubleSpinBox(self)
         self.dry_material_sg_spin.setRange(MIN_DRY_MATERIAL_SG, MAX_DRY_MATERIAL_SG)
         self.dry_material_sg_spin.setDecimals(2)
         self.dry_material_sg_spin.setSingleStep(0.05)
-        self.dry_material_sg_spin.setValue(
-            settings.bucket_dry_material_sg() if settings is not None else DEFAULT_DRY_MATERIAL_SG
-        )
+        self.dry_material_sg_spin.setValue(self._recipe_dry_sg(self.recipe_combo.currentData()))
         self.dry_material_sg_spin.valueChanged.connect(self._update_topup)
 
         self.notes_edit = QTextEdit(self)
@@ -181,6 +181,26 @@ class BucketDialog(QDialog):
         layout.addWidget(self.error_label)
         layout.addWidget(buttons)
         self._update_topup()
+
+    def _recipe_dry_sg(self, recipe_id) -> float:
+        """The dry-material SG saved for this recipe, or the average default."""
+        if recipe_id is not None:
+            recipe = get_recipe(self._conn, recipe_id)
+            if recipe is not None and recipe.dry_material_sg is not None:
+                return recipe.dry_material_sg
+        return DEFAULT_DRY_MATERIAL_SG
+
+    def _save_recipe_dry_sg(self, recipe_id) -> None:
+        """Write the dry-material SG on the recipe only when it changed."""
+        if recipe_id is None:
+            return
+        chosen = self.dry_material_sg_spin.value()
+        if abs(chosen - self._recipe_dry_sg(recipe_id)) < 1e-9:
+            return
+        set_recipe_dry_material_sg(self._conn, recipe_id, chosen)
+
+    def _on_recipe_changed(self, *_args) -> None:
+        self.dry_material_sg_spin.setValue(self._recipe_dry_sg(self.recipe_combo.currentData()))
 
     def _hide_topup(self) -> None:
         self.topup_label.setVisible(False)
@@ -245,6 +265,7 @@ class BucketDialog(QDialog):
             batch_grams=_number(self.batch_edit.text()),
             specific_gravity=_number(self.sg_edit.text()),
             grams_left=_number(self.left_edit.text()),
+            target_sg=self.target_sg_spin.value(),
             notes=self.notes_edit.toPlainText().strip(),
         )
 
@@ -258,9 +279,7 @@ class BucketDialog(QDialog):
             return
         try:
             updated = apply_top_up(
-                bucket,
-                target_sg=self.target_sg_spin.value(),
-                dry_material_sg=self.dry_material_sg_spin.value(),
+                bucket, dry_material_sg=self.dry_material_sg_spin.value()
             )
         except ValueError as exc:
             self._show_error(str(exc))
@@ -286,6 +305,7 @@ class BucketDialog(QDialog):
                 update_bucket(self._conn, bucket)
             else:
                 add_bucket(self._conn, bucket)
+            self._save_recipe_dry_sg(bucket.recipe_id)
         except ValueError as exc:
             # A rule about what was typed (an impossible amount, a bad date):
             # show it on the form and leave everything in place.
@@ -297,7 +317,6 @@ class BucketDialog(QDialog):
 
         if self._settings is not None:
             self._settings.set_bucket_target_sg(self.target_sg_spin.value())
-            self._settings.set_bucket_dry_material_sg(self.dry_material_sg_spin.value())
             self._settings.sync()
         self.saved_bucket = bucket
         self.accept()

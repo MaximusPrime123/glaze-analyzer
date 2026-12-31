@@ -18,6 +18,7 @@ from core.revisions import (
     header_from_snapshot,
     snapshot_from_recipe,
 )
+from core.specific_gravity import MAX_DRY_MATERIAL_SG, MIN_DRY_MATERIAL_SG
 from core.test_records import (
     COE_UNIT,
     TestRecord,
@@ -148,13 +149,14 @@ class Recipe:
     batch_weight: float = 1000.0
     batch_weight_unit: str = "g"
     tags: str = ""  # comma-separated free text, normalized by normalize_tags()
-    # Read-only on this dataclass: these three are written through their own
-    # helpers (set_recipe_parent / set_recipe_hero_photo / set_recipe_mixed_on)
-    # so that an ordinary save -- whose Recipe was built without them -- can
-    # never silently clear them.
+    # Read-only on this dataclass: these four are written through their own
+    # helpers (set_recipe_parent / set_recipe_hero_photo / set_recipe_mixed_on /
+    # set_recipe_dry_material_sg) so that an ordinary save -- whose Recipe was
+    # built without them -- can never silently clear them.
     parent_recipe_id: Optional[int] = None
     hero_photo: str = ""
     mixed_on: str = ""
+    dry_material_sg: Optional[float] = None
 
     @staticmethod
     def from_row(row: sqlite3.Row) -> "Recipe":
@@ -171,6 +173,7 @@ class Recipe:
             parent_recipe_id=row["parent_recipe_id"],
             hero_photo=row["hero_photo"],
             mixed_on=row["mixed_on"],
+            dry_material_sg=row["dry_material_sg"],
         )
 
     def total_amount(self) -> float:
@@ -1241,11 +1244,11 @@ def remove_inventory_item(conn: sqlite3.Connection, material_id: int) -> None:
 
 
 # =======================================================================
-# Recipe lineage, hero photo and batch date
+# Recipe lineage, hero photo, batch date and dry-material SG
 #
 # Kept out of save_recipe() on purpose: a Recipe built by the editor carries
-# no lineage or photo (they are read-only on the dataclass), so writing them
-# on every save would clear them. These setters are the only writers.
+# none of these (they are read-only on the dataclass), so writing them on
+# every save would clear them. These setters are the only writers.
 # =======================================================================
 
 def set_recipe_parent(
@@ -1275,6 +1278,26 @@ def set_recipe_mixed_on(conn: sqlite3.Connection, recipe_id: int, mixed_on: str)
         (mixed_on or "", _utc_now_iso(), recipe_id),
     )
     conn.commit()
+
+
+def set_recipe_dry_material_sg(
+    conn: sqlite3.Connection, recipe_id: int, dry_material_sg: Optional[float]
+) -> None:
+    """The dry-material SG used for this recipe's top-up hint."""
+    if dry_material_sg is not None and (
+        not math.isfinite(dry_material_sg)
+        or not MIN_DRY_MATERIAL_SG <= dry_material_sg <= MAX_DRY_MATERIAL_SG
+    ):
+        raise ValueError(
+            f"Dry material SG should be between {MIN_DRY_MATERIAL_SG:g} and {MAX_DRY_MATERIAL_SG:g}."
+        )
+    cursor = conn.execute(
+        "UPDATE recipes SET dry_material_sg = ?, updated_at = ? WHERE id = ?",
+        (dry_material_sg, _utc_now_iso(), recipe_id),
+    )
+    conn.commit()
+    if cursor.rowcount == 0:
+        raise ValueError("That recipe is no longer in the database.")
 
 
 def recipe_children(conn: sqlite3.Connection, recipe_id: int) -> list[Recipe]:

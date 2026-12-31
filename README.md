@@ -2587,11 +2587,12 @@ SG model and the same "confirm with a weighed sample" note. The target SG
 form; a target SG at or above the dry-material SG shows a note instead of a
 top-up. When a top-up is offered, **Record top-up** adds the added weight to
 the amount left, sets the SG to the target, and appends a dated line with the
-amount added to the notes; **Save changes** stores it. The chosen target SG
-and dry-material SG are saved in settings, so the next bucket window starts
-with them.
+amount added to the notes; **Save changes** stores it. Each bucket stores its
+own target SG (schema 22), and each recipe stores its own dry-material SG
+(schema 23). The last target SG (the starting value for a new bucket and for
+buckets saved before the column existed) is saved in settings.
 
-All 5899 automated checks pass across 97 suites.
+All 5917 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 

@@ -24,6 +24,8 @@ from typing import Optional
 from core.specific_gravity import (
     DEFAULT_DRY_MATERIAL_SG,
     DEFAULT_TARGET_SG,
+    MAX_TARGET_SG,
+    MIN_TARGET_SG,
     MIN_TOP_UP_G,
     top_up_for_target_sg,
 )
@@ -44,6 +46,7 @@ class Bucket:
     batch_grams: Optional[float] = None
     specific_gravity: Optional[float] = None
     grams_left: Optional[float] = None
+    target_sg: Optional[float] = None  # NULL = use the app-wide default
     notes: str = ""
 
     @classmethod
@@ -55,6 +58,7 @@ class Bucket:
             batch_grams=row["batch_grams"],
             specific_gravity=row["specific_gravity"],
             grams_left=row["grams_left"],
+            target_sg=row["target_sg"],
             notes=row["notes"],
         )
 
@@ -77,6 +81,11 @@ def validate(bucket: Bucket) -> None:
         raise ValueError("There cannot be more left in the bucket than was mixed.")
     if bucket.specific_gravity is not None and not MIN_SG <= bucket.specific_gravity <= MAX_SG:
         raise ValueError(f"Specific gravity should be between {MIN_SG:g} and {MAX_SG:g}.")
+    if bucket.target_sg is not None and (
+        not math.isfinite(bucket.target_sg)
+        or not MIN_TARGET_SG <= bucket.target_sg <= MAX_TARGET_SG
+    ):
+        raise ValueError(f"Target SG should be between {MIN_TARGET_SG:g} and {MAX_TARGET_SG:g}.")
     if bucket.mixed_on:
         try:
             date.fromisoformat(bucket.mixed_on)
@@ -150,8 +159,8 @@ def add_bucket(conn: sqlite3.Connection, bucket: Bucket) -> int:
     cursor = conn.execute(
         """
         INSERT INTO buckets
-            (recipe_id, mixed_on, batch_grams, specific_gravity, grams_left, notes)
-        VALUES (?, ?, ?, ?, ?, ?)
+            (recipe_id, mixed_on, batch_grams, specific_gravity, grams_left, target_sg, notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
         (
             bucket.recipe_id,
@@ -159,6 +168,7 @@ def add_bucket(conn: sqlite3.Connection, bucket: Bucket) -> int:
             bucket.batch_grams,
             bucket.specific_gravity,
             bucket.grams_left,
+            bucket.target_sg,
             bucket.notes,
         ),
     )
@@ -176,7 +186,7 @@ def update_bucket(conn: sqlite3.Connection, bucket: Bucket) -> None:
         """
         UPDATE buckets
            SET recipe_id = ?, mixed_on = ?, batch_grams = ?,
-               specific_gravity = ?, grams_left = ?, notes = ?,
+               specific_gravity = ?, grams_left = ?, target_sg = ?, notes = ?,
                updated_at = datetime('now')
          WHERE id = ?
         """,
@@ -186,6 +196,7 @@ def update_bucket(conn: sqlite3.Connection, bucket: Bucket) -> None:
             bucket.batch_grams,
             bucket.specific_gravity,
             bucket.grams_left,
+            bucket.target_sg,
             bucket.notes,
             bucket.id,
         ),
@@ -197,20 +208,23 @@ def update_bucket(conn: sqlite3.Connection, bucket: Bucket) -> None:
 
 def apply_top_up(
     bucket: Bucket,
-    target_sg: float = DEFAULT_TARGET_SG,
+    target_sg: Optional[float] = None,
     dry_material_sg: float = DEFAULT_DRY_MATERIAL_SG,
     on: Optional[str] = None,
 ) -> Bucket:
     """Return a copy of `bucket` with one top-up recorded.
 
     The suggested dry material or water (from `top_up_for_target_sg`) is
-    added to the amount left, the specific gravity becomes `target_sg`, and
-    a dated line naming the amount added is appended to the notes. Raises
+    added to the amount left, the specific gravity becomes `target_sg` (the
+    bucket's own target when not given), and a dated line naming the amount
+    added is appended to the notes. The copy keeps that target SG. Raises
     ValueError when there is nothing to record or the result breaks a
     bucket rule (for example, more left than was mixed).
     """
     if bucket.specific_gravity is None or bucket.grams_left is None:
         raise ValueError("Enter the measured SG and the amount left first.")
+    if target_sg is None:
+        target_sg = bucket.target_sg if bucket.target_sg is not None else DEFAULT_TARGET_SG
     top_up = top_up_for_target_sg(
         bucket.specific_gravity, bucket.grams_left, target_sg, dry_material_sg
     )
@@ -234,6 +248,7 @@ def apply_top_up(
         batch_grams=bucket.batch_grams,
         specific_gravity=target_sg,
         grams_left=round(bucket.grams_left + grams, 1),
+        target_sg=target_sg,
         notes=notes,
     )
     validate(updated)

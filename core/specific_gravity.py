@@ -57,6 +57,12 @@ DEFAULT_TARGET_SG = 1.45
 # A top-up smaller than this rounds to 0 g on screen and is not worth adding.
 MIN_TOP_UP_G = 0.5
 
+# Bounds for the target SG and dry-material SG fields.
+MIN_TARGET_SG = 1.01
+MAX_TARGET_SG = 3.0
+MIN_DRY_MATERIAL_SG = 1.5
+MAX_DRY_MATERIAL_SG = 4.0
+
 # US liquid measure, in millilitres, for a finished glaze volume.
 US_PINT_ML = 473.176473
 US_QUART_ML = 946.352946

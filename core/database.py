@@ -33,7 +33,7 @@ DEFAULT_DB_PATH = _default_data_dir() / "glaze_analyzer.db"
 # `PRAGMA user_version`, so an existing database knows which numbered steps it
 # has already had instead of every step being re-derived from the shape of the
 # tables. Steps must stay ordered and additive; see _MIGRATIONS below.
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 23
 
 SCHEMA = """
 PRAGMA foreign_keys = ON;
@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS recipes (
         CHECK (amount_unit IN ('percent', 'grams')),    -- the unit the recipe was saved under
     batch_weight        REAL NOT NULL DEFAULT 1000.0,  -- batch size the recipe is mixed at, in batch_weight_unit
     batch_weight_unit   TEXT NOT NULL DEFAULT 'g',
+    dry_material_sg     REAL,                           -- dry-material SG for estimates; NULL = average 2.5
     tags                TEXT NOT NULL DEFAULT '',      -- comma-separated, lower-case, e.g. "matte,food safe"
     parent_recipe_id    INTEGER REFERENCES recipes(id) ON DELETE SET NULL,
         -- the recipe this one was derived from (a line/triaxial blend step,
@@ -506,6 +507,7 @@ CREATE TABLE IF NOT EXISTS buckets (
     batch_grams         REAL,                        -- NULL = not recorded
     specific_gravity    REAL,                        -- NULL = not measured
     grams_left          REAL,                        -- NULL = not measured
+    target_sg           REAL,                        -- target SG for top-ups; NULL = app default
     notes               TEXT NOT NULL DEFAULT '',
     created_at          TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
@@ -600,6 +602,11 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     _add_missing_columns(conn, "inventory", {
         "supplier_id": "supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL",
     })
+    # Each bucket remembers its own top-up target SG (schema 22); an older
+    # bucket has none and falls back to the app-wide saved target.
+    _add_missing_columns(conn, "buckets", {
+        "target_sg": "target_sg REAL",
+    })
     _add_missing_columns(conn, "firing_tests", {
         "clay_body_id": "clay_body_id INTEGER REFERENCES clay_bodies(id) ON DELETE SET NULL",
         "application": "application TEXT NOT NULL DEFAULT ''",
@@ -627,6 +634,8 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
         "hero_photo": "hero_photo TEXT NOT NULL DEFAULT ''",
         "mixed_on": "mixed_on TEXT NOT NULL DEFAULT ''",
         "project_id": "project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL",
+        # Per-recipe dry-material SG for the bucket window's estimates (schema 23).
+        "dry_material_sg": "dry_material_sg REAL",
     })
     _backfill_inventory_ledger(conn)
     _record_schema_version(conn)
