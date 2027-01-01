@@ -11,12 +11,14 @@ from __future__ import annotations
 import sqlite3
 from typing import Optional
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QEvent, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMessageBox,
     QPushButton,
+    QStyleOptionViewItem,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -47,6 +49,33 @@ COL_SHARE = 7
 COL_NOTES = 8
 
 
+class _WrapRecipeDelegate(QStyledItemDelegate):
+    """Wrap the Recipe text so the cannot-reach marker shows in full.
+
+    compact_table turns word wrap off for the table, so this delegate asks
+    for wrapping on the Recipe column only and reports the wrapped height.
+    """
+
+    def initStyleOption(self, option: QStyleOptionViewItem, index) -> None:
+        super().initStyleOption(option, index)
+        option.features |= QStyleOptionViewItem.ViewItemFeature.WrapText
+
+    def sizeHint(self, option: QStyleOptionViewItem, index) -> QSize:
+        size = super().sizeHint(option, index)
+        text = index.data(Qt.ItemDataRole.DisplayRole) or ""
+        table = self.parent()
+        if not text or not isinstance(table, QTableWidget):
+            return size
+        width = max(1, table.columnWidth(index.column()) - 8)
+        bounds = option.fontMetrics.boundingRect(
+            QRect(0, 0, width, 10_000),
+            int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft),
+            text,
+        )
+        size.setHeight(max(size.height(), bounds.height() + 8))
+        return size
+
+
 class BucketsScreen(QWidget):
     changed = Signal()
 
@@ -75,15 +104,22 @@ class BucketsScreen(QWidget):
         self.table.setHorizontalHeaderLabels(
             ["Recipe", "", "", "Mixed", "Batch (g)", "SG", "Left (g)", "Left %", "Notes"]
         )
-        compact_table(self.table, stretch_columns=(COL_RECIPE, COL_NOTES))
+        compact_table(self.table, stretch_columns=(COL_RECIPE,))
+        self.table.setItemDelegateForColumn(COL_RECIPE, _WrapRecipeDelegate(self.table))
         self.table.setColumnWidth(COL_EDIT, 45)
         self.table.setColumnWidth(COL_DELETE, 30)
-        self.table.setColumnWidth(COL_MIXED, 85)
-        self.table.setColumnWidth(COL_BATCH, 75)
-        self.table.setColumnWidth(COL_SG, 55)
-        self.table.setColumnWidth(COL_LEFT, 75)
-        self.table.setColumnWidth(COL_SHARE, 60)
+        self.table.setColumnWidth(COL_MIXED, 68)
+        self.table.setColumnWidth(COL_BATCH, 60)
+        self.table.setColumnWidth(COL_SG, 36)
+        self.table.setColumnWidth(COL_LEFT, 54)
+        self.table.setColumnWidth(COL_SHARE, 46)
+        self.table.setColumnWidth(COL_NOTES, 44)
+
         self.table.verticalHeader().setVisible(False)
+        self._rows_timer = QTimer(self)
+        self._rows_timer.setSingleShot(True)
+        self._rows_timer.timeout.connect(self.table.resizeRowsToContents)
+        self.table.viewport().installEventFilter(self)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
 
@@ -93,6 +129,13 @@ class BucketsScreen(QWidget):
         layout.addWidget(self.table)
 
         self.refresh()
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self.table.viewport() and event.type() == QEvent.Type.Resize:
+            # The Recipe column stretches, so its wrapped text needs a new row
+            # height after the column widths settle.
+            self._rows_timer.start(0)
+        return super().eventFilter(watched, event)
 
     def refresh(self) -> None:
         buckets = list_buckets(self._conn)

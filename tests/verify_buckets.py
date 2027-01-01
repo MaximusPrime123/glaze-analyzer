@@ -408,7 +408,7 @@ def run_core_checks() -> None:
 def run_ui_checks() -> None:
     try:
         from PySide6.QtCore import QSettings
-        from PySide6.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication, QStyleOptionViewItem
 
         from ui.bucket_dialog import BucketDialog
         from ui.buckets_screen import BucketsScreen
@@ -471,6 +471,29 @@ def run_ui_checks() -> None:
         "cannot reach target: target SG must be below the dry-material SG 2.5" in default_marked,
         default_marked,
     )
+    screen.resize(548, 580)
+    screen.show()
+    for _ in range(3):
+        app.processEvents()
+    recipe_index = screen.table.model().index(0, 0)
+    recipe_delegate = screen.table.itemDelegateForColumn(0)
+    recipe_option = QStyleOptionViewItem()
+    recipe_option.initFrom(screen.table)
+    recipe_delegate.initStyleOption(recipe_option, recipe_index)
+    wrapped_height = recipe_delegate.sizeHint(recipe_option, recipe_index).height()
+    check(
+        "the tab wraps the Recipe cell tall enough to show the whole cannot-reach marker",
+        default_marked.endswith("dry-material SG 2.5")
+        and wrapped_height > screen.table.fontMetrics().height()
+        and screen.table.rowHeight(0) >= wrapped_height,
+        f"row {screen.table.rowHeight(0)} px, wrapped text needs {wrapped_height} px: {default_marked}",
+    )
+    check(
+        "the tab keeps all columns inside the visible width",
+        screen.table.horizontalHeader().length() <= screen.table.viewport().width(),
+        f"columns {screen.table.horizontalHeader().length()} px, viewport {screen.table.viewport().width()} px",
+    )
+    screen.hide()
     oldest.target_sg = None
     update_bucket(conn, oldest)
 

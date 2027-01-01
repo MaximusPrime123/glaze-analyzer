@@ -445,6 +445,8 @@ because you adjust it after a glaze session. If a bucket's estimate target SG
 (its target SG, else its recorded SG, else 1.45) is at or above the recipe's
 dry-material SG (or 2.5 when the recipe has none), the row says "cannot reach
 target: target SG must be below the dry-material SG X" beside the recipe name.
+The Recipe cell wraps the note onto more lines, so the whole note and the
+other columns show together.
 
 When a bucket has a measured SG and an amount left, the bucket window shows a
 top-up line as you type. If the SG is below the target SG, it says how many
