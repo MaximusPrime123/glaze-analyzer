@@ -66,6 +66,7 @@ from core.models import (
     FiringTest,
     Material,
     Recipe,
+    RecipeItem,
     add_clay_body,
     add_firing_test,
     add_material,
@@ -320,6 +321,38 @@ def main() -> int:
             "the sheet names the chosen bucket, not the newest",
             "2026-08-01" in older_page and "1.30" in older_page and "2026-08-19" not in older_page,
             "chosen bucket not named",
+        )
+
+        print("== Water to add limit note ==")
+        material_ids = sorted(window.cache.as_dict())[:2]
+        unreachable_recipe = Recipe(
+            id=None,
+            name="Unreachable sheet",
+            target_cone="cone 6",
+            items=[
+                RecipeItem(id=None, recipe_id=0, material_id=material_ids[0], amount=60.0),
+                RecipeItem(id=None, recipe_id=0, material_id=material_ids[1], amount=40.0),
+            ],
+            dry_material_sg=2.0,
+        )
+        reachable_bucket = Bucket(
+            recipe_id=0, mixed_on="2026-08-24", batch_grams=1000, specific_gravity=1.42, target_sg=1.5
+        )
+        reachable_page = window._bench_sheet_page(unreachable_recipe, reachable_bucket)
+        check(
+            "the sheet shows Water to add when the bucket target SG is below the dry-material SG",
+            "Water to add" in reachable_page and "Target SG must be below" not in reachable_page,
+            "Water to add missing" if "Water to add" not in reachable_page else "limit note shown",
+        )
+        unreachable_bucket = Bucket(
+            recipe_id=0, mixed_on="2026-08-25", batch_grams=1000, specific_gravity=1.42, target_sg=2.0
+        )
+        unreachable_page = window._bench_sheet_page(unreachable_recipe, unreachable_bucket)
+        check(
+            "the sheet shows the limit note instead of Water to add when the bucket target SG cannot be reached",
+            "Water to add" not in unreachable_page
+            and "Target SG must be below the dry-material SG 2." in unreachable_page,
+            "limit note missing" if "Target SG must be below the dry-material SG 2." not in unreachable_page else "water row shown",
         )
 
         print("== menus ==")

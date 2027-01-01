@@ -2614,7 +2614,7 @@ bucket's target. The window says when an old bucket has no target SG and uses
 its recorded SG as the estimate target. Editing the measured SG on such a
 bucket moves that target and the note follows it.
 
-All 5961 automated checks pass across 97 suites.
+All 5963 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 
