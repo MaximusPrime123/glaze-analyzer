@@ -23,7 +23,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.buckets import Bucket, delete_bucket, list_buckets, remaining_percent
+from core.buckets import (
+    Bucket,
+    bucket_cannot_reach_note,
+    delete_bucket,
+    list_buckets,
+    remaining_percent,
+)
 from core.models import list_recipes
 from ui.bucket_dialog import BucketDialog
 from ui.error_reporting import report_write_failure
@@ -90,11 +96,11 @@ class BucketsScreen(QWidget):
 
     def refresh(self) -> None:
         buckets = list_buckets(self._conn)
-        names = {recipe.id: recipe.name for recipe in list_recipes(self._conn)}
+        recipes = {recipe.id: recipe for recipe in list_recipes(self._conn)}
         self.count_label.setText(
             f"{len(buckets)} bucket{'s' if len(buckets) != 1 else ''}"
         )
-        has_recipes = bool(names)
+        has_recipes = bool(recipes)
         self.add_button.setEnabled(has_recipes)
         self.add_button.setToolTip(
             "" if has_recipes else "Save a recipe first: a bucket holds one."
@@ -102,8 +108,15 @@ class BucketsScreen(QWidget):
 
         self.table.setRowCount(len(buckets))
         for row, bucket in enumerate(buckets):
+            recipe = recipes.get(bucket.recipe_id)
+            name = recipe.name if recipe is not None else "Unknown recipe"
+            note = bucket_cannot_reach_note(
+                bucket, recipe.dry_material_sg if recipe is not None else None
+            )
             self.table.setItem(
-                row, COL_RECIPE, QTableWidgetItem(names.get(bucket.recipe_id, "Unknown recipe"))
+                row,
+                COL_RECIPE,
+                QTableWidgetItem(name if note is None else f"{name}  \u00b7  {note}"),
             )
 
             edit_btn = QPushButton("Edit", self.table)
@@ -115,7 +128,7 @@ class BucketsScreen(QWidget):
             delete_btn = QPushButton("✕", self.table)
             delete_btn.setToolTip("Delete this bucket record")
             delete_btn.clicked.connect(
-                lambda checked=False, bucket_id=bucket.id, name=names.get(bucket.recipe_id, "this bucket"): self._on_delete_clicked(bucket_id, name)
+                lambda checked=False, bucket_id=bucket.id, name=recipe.name if recipe is not None else "this bucket": self._on_delete_clicked(bucket_id, name)
             )
             self.table.setCellWidget(row, COL_DELETE, delete_btn)
 

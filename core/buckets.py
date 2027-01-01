@@ -167,12 +167,26 @@ def bucket_choice_label(
         parts.append(f"recorded SG {bucket.specific_gravity:g}")
     if bucket.grams_left is not None:
         parts.append(f"{bucket.grams_left:,.0f} g left")
-    dry_sg = DEFAULT_DRY_MATERIAL_SG if dry_material_sg is None else dry_material_sg
-    if estimate_sg >= dry_sg:
-        parts.append(
-            f"cannot reach target: target SG must be below the dry-material SG {dry_sg:g}"
-        )
+    note = bucket_cannot_reach_note(bucket, dry_material_sg)
+    if note is not None:
+        parts.append(note)
     return " \u00b7 ".join(parts)
+
+
+def bucket_cannot_reach_note(
+    bucket: Bucket, dry_material_sg: Optional[float] = None
+) -> Optional[str]:
+    """The cannot-reach marker for a bucket, or None when its SG is reachable.
+
+    `dry_material_sg` is the recipe's dry-material SG; None uses the default
+    average. The estimate SG is the bucket's target SG, else its recorded SG,
+    else 1.45 (see bucket_estimate_sg).
+    """
+    estimate_sg, _ = bucket_estimate_sg(bucket)
+    dry_sg = DEFAULT_DRY_MATERIAL_SG if dry_material_sg is None else dry_material_sg
+    if estimate_sg < dry_sg:
+        return None
+    return f"cannot reach target: target SG must be below the dry-material SG {dry_sg:g}"
 
 
 def bucket_choice_dry_sg_note(dry_material_sg: Optional[float]) -> Optional[str]:

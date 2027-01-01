@@ -442,6 +442,38 @@ def run_ui_checks() -> None:
     )
     check("the count reads as one bucket", screen.count_label.text() == "1 bucket", screen.count_label.text())
 
+    print("== unreachable buckets are marked in the tab ==")
+    set_recipe_dry_material_sg(conn, recipe_id, 1.5)
+    screen.refresh()
+    check(
+        "the tab does not mark a bucket below the recipe's dry-material SG",
+        screen.table.item(0, 0).text() == "Celadon Base",
+        screen.table.item(0, 0).text(),
+    )
+    oldest = list_buckets(conn)[0]
+    oldest.target_sg = 1.5
+    update_bucket(conn, oldest)
+    screen.refresh()
+    at_limit = screen.table.item(0, 0).text()
+    check(
+        "the tab marks a bucket whose target SG equals the recipe's dry-material SG",
+        at_limit.startswith("Celadon Base")
+        and "cannot reach target: target SG must be below the dry-material SG 1.5" in at_limit,
+        at_limit,
+    )
+    set_recipe_dry_material_sg(conn, recipe_id, None)
+    oldest.target_sg = 2.5
+    update_bucket(conn, oldest)
+    screen.refresh()
+    default_marked = screen.table.item(0, 0).text()
+    check(
+        "the tab uses the average dry-material SG 2.5 when the recipe has none",
+        "cannot reach target: target SG must be below the dry-material SG 2.5" in default_marked,
+        default_marked,
+    )
+    oldest.target_sg = None
+    update_bucket(conn, oldest)
+
     empty_conn = get_connection(Path(tempfile.mkdtemp(prefix="glaze_buckets_empty_")) / "empty.db")
     empty_screen = BucketsScreen(empty_conn)
     check(

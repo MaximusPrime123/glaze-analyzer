@@ -1815,7 +1815,12 @@ that cannot be true -- a negative amount, more left than was mixed, an SG
 outside 0.5-3.0, a date that is not a date -- are refused on the form with a
 message, and nothing is saved. The table also shows how much of the batch is
 left as a percentage when both weights are known. Every field can be edited
-later, since a bucket is often entered from the label on the side.
+later, since a bucket is often entered from the label on the side. A bucket
+whose estimate SG (its target SG, else its recorded SG, else 1.45) is at or
+above its recipe's dry-material SG (the saved value, otherwise 2.5) marks
+its row "cannot reach target: target SG must be below the dry-material SG X"
+beside the recipe name (`bucket_cannot_reach_note`), so an impossible target
+shows before the next print or bench run.
 
 The tab follows the recipe list: a save, delete, duplicate, blend or restore
 refreshes it with the other library views. Schema version is 6; an older
@@ -2614,7 +2619,7 @@ bucket's target. The window says when an old bucket has no target SG and uses
 its recorded SG as the estimate target. Editing the measured SG on such a
 bucket moves that target and the note follows it.
 
-All 5963 automated checks pass across 97 suites.
+All 5966 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 

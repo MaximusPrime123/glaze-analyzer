@@ -441,7 +441,10 @@ mode, where each row is already a weight.
 **Glaze Buckets tab** keeps the buckets you have mixed. One row per bucket:
 recipe, date mixed, batch size, specific gravity, amount left. **+ New bucket…**
 adds one. **Edit** changes it. The amount left is a plain editable field,
-because you adjust it after a glaze session.
+because you adjust it after a glaze session. If a bucket's estimate target SG
+(its target SG, else its recorded SG, else 1.45) is at or above the recipe's
+dry-material SG (or 2.5 when the recipe has none), the row says "cannot reach
+target: target SG must be below the dry-material SG X" beside the recipe name.
 
 When a bucket has a measured SG and an amount left, the bucket window shows a
 top-up line as you type. If the SG is below the target SG, it says how many
