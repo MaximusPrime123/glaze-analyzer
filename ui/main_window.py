@@ -112,6 +112,7 @@ from ui.buckets_screen import BucketsScreen
 from core.buckets import (
     BUCKET_SG_DEFAULT_SOURCE,
     Bucket,
+    bucket_choice_dry_sg_note,
     bucket_choice_label,
     bucket_estimate_sg,
     bucket_sheet_label,
@@ -1463,10 +1464,14 @@ class MainWindow(QMainWindow):
             bucket_choice_label(bucket, dry_material_sg=recipe.dry_material_sg)
             for bucket in buckets
         ]
+        prompt = f"{recipe.name} is in {len(buckets)} buckets. {question}"
+        dry_sg_note = bucket_choice_dry_sg_note(recipe.dry_material_sg)
+        if dry_sg_note is not None:
+            prompt = f"{prompt}\n{dry_sg_note}"
         choice, ok = QInputDialog.getItem(
             self,
             "Which bucket?",
-            f"{recipe.name} is in {len(buckets)} buckets. {question}",
+            prompt,
             labels,
             0,
             False,

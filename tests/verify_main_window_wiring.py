@@ -48,7 +48,7 @@ import ui.firing_history_panel as firing_history_panel_module
 import ui.main_window as main_window_module
 import ui.recipe_editor as recipe_editor
 from core import phone_import
-from core.buckets import Bucket, add_bucket, bucket_choice_label, delete_bucket, list_buckets_for_recipe
+from core.buckets import Bucket, add_bucket, bucket_choice_dry_sg_note, bucket_choice_label, delete_bucket, list_buckets_for_recipe
 from core.database import init_db
 from core.specific_gravity import DEFAULT_TARGET_SG
 from core.library_health import (
@@ -273,12 +273,18 @@ def main() -> int:
         with patch(
             "ui.main_window.QInputDialog.getItem",
             return_value=(bucket_choice_label(older), True),
-        ):
+        ) as ask:
             picked, proceed = window._choose_bucket(get_recipe(window.conn, recipe_id))
         check(
             "the picker returns the bucket the user chose",
             proceed and picked is not None and picked.id == older.id,
             "None" if picked is None else str(picked.id),
+        )
+        dry_note = bucket_choice_dry_sg_note(None)
+        check(
+            "the picker question holds the dry-material SG note when the recipe has none",
+            ask.called and dry_note is not None and dry_note in ask.call_args.args[2],
+            str(ask.call_args.args[2]) if ask.called else "not called",
         )
         with patch("ui.main_window.QInputDialog.getItem", return_value=("", False)):
             picked, proceed = window._choose_bucket(get_recipe(window.conn, recipe_id))
@@ -294,13 +300,18 @@ def main() -> int:
             ) as labeler, patch(
                 "ui.main_window.QInputDialog.getItem",
                 return_value=(bucket_choice_label(older, 1.5), True),
-            ):
+            ) as ask_dry:
                 window._choose_bucket(get_recipe(window.conn, recipe_id))
             check(
                 "the picker compares each bucket with the recipe's dry-material SG",
                 labeler.called
                 and labeler.call_args.kwargs.get("dry_material_sg") == 1.5,
                 str(labeler.call_args) if labeler.called else "not called",
+            )
+            check(
+                "the picker question leaves the note out once the recipe has its own dry-material SG",
+                ask_dry.called and dry_note is not None and dry_note not in ask_dry.call_args.args[2],
+                str(ask_dry.call_args.args[2]) if ask_dry.called else "not called",
             )
         finally:
             set_recipe_dry_material_sg(window.conn, recipe_id, None)

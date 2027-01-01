@@ -25,6 +25,7 @@ from core.buckets import (
     Bucket,
     add_bucket,
     apply_top_up,
+    bucket_choice_dry_sg_note,
     bucket_choice_label,
     bucket_estimate_sg,
     delete_bucket,
@@ -337,6 +338,20 @@ def run_core_checks() -> None:
         "a bucket with no SG uses the default dry-material SG for the cannot-reach note",
         "cannot reach target" in no_dry_choice and "dry-material SG 2.5" in no_dry_choice,
         no_dry_choice,
+    )
+    default_note = bucket_choice_dry_sg_note(None)
+    check(
+        "the picker note names the average dry-material SG when the recipe has none",
+        default_note is not None
+        and "no saved dry-material SG" in default_note
+        and "average dry-material SG of 2.5" in default_note,
+        str(default_note),
+    )
+    own_dry_note = bucket_choice_dry_sg_note(2.0)
+    check(
+        "the picker note stays away when the recipe has its own dry-material SG",
+        own_dry_note is None,
+        str(own_dry_note),
     )
     check(
         "the cannot-reach note follows the recipe's dry-material SG",

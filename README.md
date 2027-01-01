@@ -1838,7 +1838,9 @@ recorded SG and amount left (`bucket_choice_label`). A bucket's target SG
 leads when set because it sets the Water to add estimate, and a bucket with
 no SG says that 1.45 is used. A bucket whose estimate SG is at or above the
 recipe's dry-material SG (its saved value, otherwise the 2.5 average) gets a
-"cannot reach target" note on its line. One record is used without asking;
+"cannot reach target" note on its line. When the recipe has no saved
+dry-material SG, the picker question says that the choices use an average
+dry-material SG of 2.5. One record is used without asking;
 cancelling the picker prints nothing. The sheet's header names the bucket it
 used ("mixed 2026-11-01 · 500 g batch") above its SG and amount-left rows, so
 two sheets for one recipe can be told apart. The recipe book still uses each
@@ -2612,7 +2614,7 @@ bucket's target. The window says when an old bucket has no target SG and uses
 its recorded SG as the estimate target. Editing the measured SG on such a
 bucket moves that target and the note follows it.
 
-All 5957 automated checks pass across 97 suites.
+All 5961 automated checks pass across 97 suites.
 
 ## Not built yet / known limitations
 

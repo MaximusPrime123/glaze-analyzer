@@ -175,6 +175,20 @@ def bucket_choice_label(
     return " \u00b7 ".join(parts)
 
 
+def bucket_choice_dry_sg_note(dry_material_sg: Optional[float]) -> Optional[str]:
+    """Picker note when the recipe has no saved dry-material SG, else None.
+
+    The choices then compare each bucket with the default average, so the
+    note says which value they use.
+    """
+    if dry_material_sg is not None:
+        return None
+    return (
+        "This recipe has no saved dry-material SG, so the choices use "
+        f"an average dry-material SG of {DEFAULT_DRY_MATERIAL_SG:g}."
+    )
+
+
 def latest_bucket(conn: sqlite3.Connection, recipe_id: Optional[int]) -> Optional[Bucket]:
     """The newest bucket holding this recipe, or None when there is no record."""
     if recipe_id is None:
